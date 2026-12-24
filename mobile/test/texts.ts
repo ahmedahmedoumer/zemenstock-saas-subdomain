@@ -34,10 +34,13 @@ function sentences(node: ts.Node): string[] {
   if (ts.isConditionalExpression(node)) return [...sentences(node.whenTrue), ...sentences(node.whenFalse)];
   if (ts.isBinaryExpression(node)) return [...sentences(node.left), ...sentences(node.right)];
   if (ts.isParenthesizedExpression(node)) return sentences(node.expression);
+  if (ts.isObjectLiteralExpression(node)) {
+    return node.properties.flatMap((item) => (ts.isPropertyAssignment(item) && item.name.getText() === "message" ? sentences(item.initializer) : []));
+  }
   return [];
 }
 
-const ERRORS = /(Exception|^Error|ApiError|setError|setExportError|^fail)$/;
+const ERRORS = /(Exception|^Error|ApiError|NetworkError|setError|setExportError|^fail)$/;
 
 /** Every text given to `tr`, and every error message, in these files. */
 export function textsIn(files: string[]): { labels: Found[]; errors: Found[] } {

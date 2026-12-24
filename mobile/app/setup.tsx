@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Switch, Text, View } from "react-native";
 import { AccessScreen } from "@/components/stock-access";
 import { Button, Field, Notice } from "@/components/ui";
-import { getCompanySettings, getWarehouses, saveCompanySettings, updateWarehouse } from "@/lib/api";
+import { getCompanySettings, getPeople, getWarehouses, saveCompanySettings, updateWarehouse } from "@/lib/api";
 import { tr } from "@/lib/i18n-text";
 import { useTheme } from "@/lib/theme";
 
@@ -23,7 +23,7 @@ export default function SetupScreen() {
 
   const save = useMutation({
     mutationFn: async () => {
-      const [settings, warehouses] = await Promise.all([getCompanySettings(), getWarehouses()]);
+      const [settings, warehouses, customers] = await Promise.all([getCompanySettings(), getWarehouses(), getPeople("customer")]);
       const [warehouse] = warehouses;
       if (warehouse && warehouseName.trim()) await updateWarehouse(warehouse.id, { ...warehouse, name: warehouseName.trim() });
       await saveCompanySettings({
@@ -34,7 +34,9 @@ export default function SetupScreen() {
         address: address.trim(),
         taxDiscountEnabled: tax,
         allowNegativeSale: oversell,
-        defaultWarehouseId: warehouse?.id ?? null,
+        defaultWarehouseId: settings.defaultWarehouseId ?? warehouse?.id ?? null,
+        // A new stock comes with a walk-in customer, so a first sale needs only a product.
+        defaultCustomerId: settings.defaultCustomerId ?? customers[0]?.id ?? null,
       });
     },
     onSuccess: async () => {

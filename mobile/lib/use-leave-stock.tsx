@@ -46,12 +46,14 @@ export function useLeaveStock() {
   const sheet = (
     <FormSheet visible={warning !== null} title={tr("Changes not sent yet")} onClose={() => setWarning(null)}>
       <Text className="text-[15px] leading-[22px] text-muted">
-        {tr("{count} changes are only on this phone. Signing out deletes them for good. Connect to the internet and sync first to keep them.", {
-          count: warning?.count ?? 0,
-        })}
+        {warning?.count === 1
+          ? tr("1 change is only on this phone. Signing out deletes it for good. Connect to the internet and sync first to keep it.")
+          : tr("{count} changes are only on this phone. Signing out deletes them for good. Connect to the internet and sync first to keep them.", {
+              count: warning?.count ?? 0,
+            })}
       </Text>
       <Button label={tr("Stay signed in")} onPress={() => setWarning(null)} />
-      <Button label={tr("Delete them and sign out")} tone="plain" onPress={() => void go(warning ?? {})} />
+      <Button label={tr("Delete and sign out")} tone="plain" onPress={() => void go(warning ?? {})} />
     </FormSheet>
   );
 

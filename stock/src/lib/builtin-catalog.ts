@@ -2000,7 +2000,7 @@ export const builtinCatalogs: Record<string, LocaleCatalog> = {
     businessNameTaken: '{address} ቀድሞውኑ አለ። ሌላ ስም ይሞክሩ።',
     addressAvailable: '{address} ተገኝቷል።',
     addressLabel: 'አድራሻ፦ {address}',
-    subdomainAvailable: 'ይህ አድራሻ ተገኝቷል።',
+    subdomainAvailable: 'ይህ አድራሻ ክፍት ነው።',
     subdomainTaken: 'ይህ አድራሻ ቀድሞውኑ አለ። ሌላ ስም ይሞክሩ።',
     subdomainChecking: 'አድራሻው መገኘቱን በመመርመር ላይ…',
     businessNameTwoChars: 'ቢያንስ ሁለት ፊደል ወይም ቁጥር ያለው የንግድ ስም ይጠቀሙ።',

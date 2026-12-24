@@ -55,7 +55,7 @@ export default function SyncScreen() {
           {signedOut ? (
             <Button label={tr("Sign in again")} onPress={() => router.push("/login?again=1")} />
           ) : (
-            <Button label={syncing ? tr("Syncing...") : tr("Sync now")} disabled={!online || syncing} onPress={() => void syncNow()} />
+            <Button label={syncing ? tr("Syncing...") : tr("Sync now")} disabled={syncing} onPress={() => void syncNow()} />
           )}
         </View>
       </View>

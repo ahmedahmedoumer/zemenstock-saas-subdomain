@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useLocalSearchParams, useNavigation } from "expo-router";
 import { useEffect, useState } from "react";
-import { ScrollView, Text, View } from "react-native";
+import { FlatList, Text, View } from "react-native";
 import { ExportColumnsSheet } from "@/components/export-columns-sheet";
 import { ListActions } from "@/components/filter-sheet";
 import { withRecordModule } from "@/components/module-gate";
@@ -70,34 +70,44 @@ function AccountDetailScreen() {
   }
 
   return (
-    <ScrollView className="flex-1 bg-canvas" contentContainerClassName="gap-3 p-4 pb-10">
-      <View style={shadow} className="rounded-2xl bg-card px-4 py-3">
-        <Text className="text-lg font-semibold text-ink">{bank.name}</Text>
-        <Text className="text-sm text-muted">
-          {bank.kind === "cash" ? tr("Cash") : tr("Bank")} · {bank.accountNumber || tr("No number")}
-        </Text>
-        <Text className={`mt-2 text-base font-semibold ${bank.balance < 0 ? "text-bad" : "text-ink"}`}>{money(bank.balance)}</Text>
-      </View>
-      <ListActions
-        onExport={() => {
-          setExportError(null);
-          setExportOpen(true);
-        }}
-        onExcel={() => {
-          setExportError(null);
-          setExportOpen(true);
-        }}
+    <View className="flex-1 bg-canvas">
+      <FlatList
+        className="flex-1"
+        contentContainerClassName="gap-3 p-4 pb-10"
+        data={rows}
+        keyExtractor={(row) => row.id}
+        ListHeaderComponent={
+          <View className="gap-3">
+            <View style={shadow} className="rounded-2xl bg-card px-4 py-3">
+              <Text className="text-lg font-semibold text-ink">{bank.name}</Text>
+              <Text className="text-sm text-muted">
+                {bank.kind === "cash" ? tr("Cash") : tr("Bank")} · {bank.accountNumber || tr("No number")}
+              </Text>
+              <Text className={`mt-2 text-base font-semibold ${bank.balance < 0 ? "text-bad" : "text-ink"}`}>{money(bank.balance)}</Text>
+            </View>
+            <ListActions
+              onExport={() => {
+                setExportError(null);
+                setExportOpen(true);
+              }}
+              onExcel={() => {
+                setExportError(null);
+                setExportOpen(true);
+              }}
+            />
+            {rows.length === 0 ? <Text className="text-sm text-muted">{tr("No payments have been posted to this account yet.")}</Text> : null}
+          </View>
+        }
+        renderItem={({ item: row }) => (
+          <View style={shadow} className="rounded-2xl bg-card px-4 py-3">
+            <Text className="text-base font-semibold text-ink">{row.reference}</Text>
+            <Text className="text-sm text-muted">
+              {label(row.source)} · {row.partyName} · {row.method === "bank" ? tr("Transfer") : tr("Cash")} · {row.direction === "in" ? tr("In") : tr("Out")} · {money(row.amount)}
+            </Text>
+            <Text className="text-sm text-muted">{prettyDay(row.createdAt)}</Text>
+          </View>
+        )}
       />
-      {rows.length === 0 ? <Text className="text-sm text-muted">{tr("No payments have been posted to this account yet.")}</Text> : null}
-      {rows.map((row) => (
-        <View key={row.id} style={shadow} className="rounded-2xl bg-card px-4 py-3">
-          <Text className="text-base font-semibold text-ink">{row.reference}</Text>
-          <Text className="text-sm text-muted">
-            {label(row.source)} · {row.partyName} · {row.method === "bank" ? tr("Transfer") : tr("Cash")} · {row.direction === "in" ? tr("In") : tr("Out")} · {money(row.amount)}
-          </Text>
-          <Text className="text-sm text-muted">{prettyDay(row.createdAt)}</Text>
-        </View>
-      ))}
       <ExportColumnsSheet
         visible={exportOpen}
         title={tr("Export transactions")}
@@ -122,7 +132,7 @@ function AccountDetailScreen() {
           setExportOpen(false);
         }}
       />
-    </ScrollView>
+    </View>
   );
 }
 

@@ -101,7 +101,7 @@ function RecordsScreen() {
   if (kind && menus[kind]) {
     return (
       <ScrollView className="flex-1 bg-canvas" contentContainerClassName="gap-3 p-4 pb-10">
-        <Text className="text-lg font-semibold text-ink">{titles[kind]}</Text>
+        <Text className="text-lg font-semibold text-ink">{tr(titles[kind] ?? "Records")}</Text>
         {menus[kind].map((item) => (
           <View key={item.title} style={shadow} className="rounded-2xl bg-card px-4 py-3">
             <Text className="text-base font-semibold text-ink">{item.title}</Text>

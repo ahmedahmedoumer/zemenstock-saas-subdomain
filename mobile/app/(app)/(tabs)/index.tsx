@@ -13,6 +13,7 @@ import { SelectField } from "@/components/select-field";
 import { PayButton } from "@/components/trade-row";
 import { Message, shadow } from "@/components/ui";
 import { DashboardPoint, PaymentStatus, Product } from "@/lib/api";
+import { useSyncStore } from "@/lib/offline/sync-store";
 import { tr } from "@/lib/i18n-text";
 import { usePackage } from "@/lib/package";
 import { useScanPref } from "@/lib/scan-pref";
@@ -52,6 +53,7 @@ export default function DashboardScreen() {
   const [paying, setPaying] = useState<PaymentTarget | null>(null);
   const rangeError = from > to ? tr("Start date must be on or before the end date.") : null;
   const prior = previousRange(from, to);
+  const online = useSyncStore((state) => state.online);
   const dashboard = useDashboard({ from, to, warehouseId: warehouseId || undefined }, !rangeError);
   const previous = useDashboard({ from: prior.from, to: prior.to, warehouseId: warehouseId || undefined }, !rangeError);
   const report = dashboard.data;
@@ -102,7 +104,7 @@ export default function DashboardScreen() {
           <Text className="text-[30px] font-bold leading-9 text-ink">{tr("Dashboard")}</Text>
           <Text className="mt-1 text-sm text-muted">
             {prettyDay(from)} – {prettyDay(to)}
-            <Text className="font-semibold text-good">  ·  {dashboard.isFetching ? tr("Updating") : tr("Live")}</Text>
+            {online ? <Text className="font-semibold text-good">  ·  {dashboard.isFetching ? tr("Updating") : tr("Live")}</Text> : null}
           </Text>
         </View>
         <View className="flex-row gap-2.5">

@@ -30,7 +30,7 @@ describe("the Amharic app", () => {
   });
 
   /** Sentences the server puts together from pieces, checked below in their finished form. */
-  const pieced = [/this role\. Give them another role first/, /This draft is already/, /\/(create|update)$/];
+  const pieced = [/this role\. Give them another role first/, /This draft is already/, /\/(create|update)$/, /This stock's package ended/, /Your package allows/];
 
   it("has every error the server can answer the phone with", () => {
     // The online shop, translations, and production are used from the website only.
@@ -38,7 +38,7 @@ describe("the Amharic app", () => {
     const files = sourceFiles(path.join(root, "../api/src"), /\.ts$/).filter((file) => !elsewhere.test(file));
     expect(missing(textsIn(files).errors).filter((text) => !pieced.some((piece) => piece.test(text)))).toEqual([]);
     setTextLanguage("am");
-    for (const message of ["2 users have this role. Give them another role first", "This draft is already approved", "Unsupported sync operation bank/update"]) {
+    for (const message of ["2 users have this role. Give them another role first", "This draft is already approved", "Unsupported sync operation bank/update", "This stock's package ended. Contact Zemen Stock to renew it.", "This stock's package ended on 1 May 2026. Contact Zemen Stock to renew it."]) {
       expect(trMessage(message)).not.toBe(message);
     }
   });

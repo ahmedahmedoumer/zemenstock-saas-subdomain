@@ -1,4 +1,4 @@
-import { ApiError, lastSeenTenantId } from "@/lib/http";
+import { ApiError, NetworkError, lastSeenTenantId } from "@/lib/http";
 import { forgetWhenAccessChanged, refreshAccess } from "@/lib/offline/access";
 import { RecordWriter } from "@/lib/offline/apply";
 import { asNumber, hideRecords, nowIso, requireDatabase, tableOf } from "@/lib/offline/context";
@@ -22,6 +22,8 @@ let failures = 0;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let lastError: string | null = null;
 let signedOut = false;
+/** The phone has a connection, but the server did not answer over it. To the person that is offline too. */
+let unreachable = false;
 let revision = 0;
 let progress: { done: number; total: number } | null = null;
 /** What the last pulls wrote. The server repeats the newest changes, and those need no second write. */
@@ -60,6 +62,7 @@ export async function stopSynchronizing() {
   await inflight?.catch(() => undefined);
   lastError = null;
   signedOut = false;
+  unreachable = false;
   failures = 0;
   pulled = new Map();
   notify();
@@ -79,6 +82,7 @@ async function runOnce() {
     await db.run("UPDATE sync_metadata SET last_synced_at = ?, last_error = NULL WHERE tenant_id = ?", [nowIso(), db.slug]);
     lastError = null;
     signedOut = false;
+    unreachable = false;
     failures = 0;
     const next = await db.get<{ at: string | null }>("SELECT MIN(next_attempt_at) as at FROM sync_queue WHERE status = 'failed'");
     if (next?.at) retryIn = Math.max(new Date(next.at).getTime() - Date.now(), 1000);
@@ -86,6 +90,7 @@ async function runOnce() {
     lastError = error instanceof Error ? error.message : "Synchronization failed";
     const status = error instanceof ApiError ? error.status : 0;
     signedOut = status === 401;
+    unreachable = error instanceof NetworkError;
     // A refusal is the same a second later. A lost connection or a busy server is worth another try.
     failures += 1;
     if (status === 0 || status === 408 || status === 429 || status >= 500) retryIn = backoffMs(failures);
@@ -291,7 +296,7 @@ async function pullAll(db: OfflineDatabase) {
 }
 
 export async function readSyncSnapshot(online: boolean): Promise<SyncSnapshot> {
-  const base = { online, syncing: running, progress, signedOut, revision };
+  const base = { online: online && !unreachable, syncing: running, progress, signedOut, revision };
   try {
     const { db } = await requireDatabase();
     const counts = await queueCounts(db);

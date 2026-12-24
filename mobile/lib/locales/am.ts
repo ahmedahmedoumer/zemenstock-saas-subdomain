@@ -215,7 +215,9 @@ const screens: Record<string, string> = {
   "{count} changes are only on this phone. Signing out deletes them for good. Connect to the internet and sync first to keep them.":
     "{count} ለውጦች በዚህ ስልክ ብቻ አሉ። ከወጡ ለዘለቄታው ይጠፋሉ። እንዲቆዩ በመጀመሪያ ከኢንተርኔት ጋር ይገናኙ እና ያመሳስሉ።",
   "Stay signed in": "ሳልወጣ ልቆይ",
-  "Delete them and sign out": "ሰርዛቸው እና ውጣ",
+  "1 change is only on this phone. Signing out deletes it for good. Connect to the internet and sync first to keep it.":
+    "1 ለውጥ በዚህ ስልክ ብቻ አለ። ከወጡ ለዘለቄታው ይጠፋል። እንዲቆይ በመጀመሪያ ከኢንተርኔት ጋር ይገናኙ እና ያመሳስሉ።",
+  "Delete and sign out": "ሰርዝ እና ውጣ",
   Person: "ሰው",
   Withdrawal: "ወጪ",
 
@@ -758,6 +760,8 @@ const screens: Record<string, string> = {
 
 const messages: Record<string, string> = {
   // Connection and sign-in
+  "Cannot reach the server. Check the internet connection and try again.": "ሰርቨሩን ማግኘት አልተቻለም። የኢንተርኔት ግንኙነትዎን ያረጋግጡ እና እንደገና ይሞክሩ።",
+  "The server sent an answer the app could not read. Try again.": "መተግበሪያው የሰርቨሩን መልስ ማንበብ አልቻለም። እንደገና ይሞክሩ።",
   "Cannot reach the server. Check the connection.": "ሰርቨሩን ማግኘት አልተቻለም። ግንኙነትዎን ያረጋግጡ።",
   "The phone cannot reach {address}. Check the internet connection and try again.": "ስልኩ {address} ማግኘት አልቻለም። የኢንተርኔት ግንኙነትዎን ያረጋግጡ እና እንደገና ይሞክሩ።",
   "The phone cannot reach {address}. Use the same Wi-Fi as the computer, and keep the stock site running.":

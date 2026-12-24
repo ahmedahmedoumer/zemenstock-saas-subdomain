@@ -9,6 +9,7 @@ import { SignedOutBanner, SyncEffects } from "@/components/sync-banner";
 import { Loading } from "@/components/ui";
 import { useActor } from "@/lib/actor";
 import { getAccess, getPeople, onPackageExpired } from "@/lib/api";
+import { useI18n } from "@/lib/i18n";
 import { tr } from "@/lib/i18n-text";
 import { startConnectivity } from "@/lib/offline/connectivity";
 import { prepareLocalStore } from "@/lib/offline/gateway";
@@ -54,6 +55,11 @@ export default function AppLayout() {
       cancelled = true;
     };
   }, [signedIn]);
+
+  // The stock's own wording can only be read after signing in.
+  useEffect(() => {
+    if (storeReady) void useI18n.getState().hydrate();
+  }, [storeReady]);
 
   useEffect(() => {
     if (!userId || !email || !savedStock || !storeReady) {
