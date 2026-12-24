@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { SymbolView } from "expo-symbols";
-import { Pressable, Text, TextInput, View } from "react-native";
+import { Pressable, Switch, Text, TextInput, View } from "react-native";
 import { FlashList } from "@shopify/flash-list";
 import { withModule } from "@/components/module-gate";
 import { ActionBar, Fab } from "@/components/fab";
@@ -15,12 +15,14 @@ import {
   PersonRole,
   createPerson,
   deletePerson,
+  setPersonActive,
   updatePerson,
 } from "@/lib/api";
+import { useActor } from "@/lib/actor";
 import { money } from "@/lib/format";
 import { tr } from "@/lib/i18n-text";
-import type { PermissionGroup } from "@/lib/permissions";
-import { queryKeys, usePeople, useWarehouses } from "@/lib/queries";
+import { roleAllows, type PermissionGroup } from "@/lib/permissions";
+import { queryKeys, useAccess, usePeople, useWarehouses } from "@/lib/queries";
 import { peopleImport } from "@/lib/samples";
 import { readPermissionGroups } from "@/lib/roles";
 import { exportPdf } from "@/lib/table-file";
@@ -131,6 +133,19 @@ function PeopleScreen() {
       setOpen(false);
       setDraft(emptyDraft());
       setError(null);
+    },
+    onError: (cause: Error) => setError(cause.message),
+  });
+
+  const access = useAccess().data;
+  const actorId = useActor((state) => state.actorId);
+  const chosen = people.data?.find((person) => person.id === draft.id);
+  const maySwitch = role === "user" && Boolean(chosen) && !chosen?.owner && chosen?.id !== (access?.actorId ?? actorId) && roleAllows(access, "user-role", "edit");
+  const switchMutation = useMutation({
+    mutationFn: (active: boolean) => setPersonActive(draft.id ?? "", active),
+    onSuccess: async () => {
+      setError(null);
+      await client.invalidateQueries({ queryKey: queryKeys.people(role) });
     },
     onError: (cause: Error) => setError(cause.message),
   });
@@ -321,6 +336,20 @@ function PeopleScreen() {
             <Text className="text-xs text-muted">{tr("Optional on mobile. Use the web app to require warehouse assignment.")}</Text>
           </>
         ) : null}
+        {maySwitch ? (
+          <View className="flex-row items-center justify-between gap-3 rounded-xl border border-line px-3 py-3">
+            <View className="min-w-0 flex-1">
+              <Text className="text-base font-semibold text-ink">{tr("Account is on")}</Text>
+              <Text className="text-xs text-muted">{tr("Off signs this person out on every device and stops them signing in.")}</Text>
+            </View>
+            <Switch
+              accessibilityLabel={tr("Account is on")}
+              value={switchMutation.isPending ? switchMutation.variables : chosen?.active !== false}
+              disabled={switchMutation.isPending}
+              onValueChange={(active) => switchMutation.mutate(active)}
+            />
+          </View>
+        ) : null}
         {error ? <Notice text={error} /> : null}
         <Button label={saveMutation.isPending ? tr("Saving...") : tr("Save")} disabled={saveMutation.isPending || removeMutation.isPending} onPress={save} />
         {editing && !people.data?.find((person) => person.id === draft.id)?.owner ? (
@@ -407,6 +436,11 @@ function PersonRow({
                 <View className="rounded-full bg-[#f3f4f6] px-2.5 py-1">
                   <Text className="text-[12px] font-semibold text-ink">{groupName || tr("No role")}</Text>
                 </View>
+                {person.active === false ? (
+                  <View className="rounded-full bg-bad/15 px-2.5 py-1">
+                    <Text className="text-[12px] font-semibold text-bad">{tr("Switched off")}</Text>
+                  </View>
+                ) : null}
               </View>
 
               <Text className="mt-2 text-[12px] text-muted" numberOfLines={1}>

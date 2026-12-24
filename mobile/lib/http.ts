@@ -1,5 +1,7 @@
+import { useAccountStatus } from "@/lib/account-status";
 import { apiUrl } from "@/lib/config";
 import { sessionToken } from "@/lib/auth-client";
+import { requestAccount } from "@/lib/request-account";
 import { readTenantSlug } from "@/lib/tenant";
 
 let lastTenantId: string | null = null;
@@ -26,6 +28,8 @@ export async function request<T>(path: string, init?: RequestInit, timeoutMs = T
   const slug = await readTenantSlug();
   if (!slug) throw new Error("Enter the stock address.");
   headers.set("x-tenant-slug", slug);
+  const account = requestAccount();
+  if (account) headers.set("x-account-id", account);
   if (typeof init?.body === "string" && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
@@ -50,9 +54,11 @@ export async function request<T>(path: string, init?: RequestInit, timeoutMs = T
   if (tenantId) lastTenantId = tenantId;
   if (!response.ok) {
     const failure = readFailure(response.status, body);
+    if (response.status === 401) useAccountStatus.getState().setOff(failure.code === "account_disabled");
     if (failure.code === "package_expired") for (const listener of expiredListeners) listener();
     throw new ApiError(failure.message, failure.code, response.status);
   }
+  useAccountStatus.getState().setOff(false);
   try {
     return JSON.parse(body) as T;
   } catch {

@@ -2,11 +2,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Redirect, Stack } from "expo-router";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
+import { AccountOff } from "@/components/account-off";
 import { AppNotificationsProvider } from "@/components/app-notifications";
 import { Assistant } from "@/components/assistant";
 import { PackageExpired } from "@/components/module-gate";
 import { SignedOutBanner, SyncEffects } from "@/components/sync-banner";
 import { Loading } from "@/components/ui";
+import { useAccountStatus } from "@/lib/account-status";
 import { useActor } from "@/lib/actor";
 import { getAccess, getPeople, onPackageExpired } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
@@ -32,6 +34,7 @@ export default function AppLayout() {
   const entitlements = useEntitlements(signedIn && storeReady);
   const access = useAccess(signedIn && storeReady);
   const pack = usePackage();
+  const switchedOff = useAccountStatus((state) => state.off);
   const expired = Boolean(entitlements.data?.expired);
 
   useEffect(
@@ -91,6 +94,7 @@ export default function AppLayout() {
 
   const waiting = isPending || savedStock === undefined || Boolean(session && savedStock && (!storeReady || !actorReady || entitlements.isPending || access.isPending));
   if (!waiting && (!savedStock || !session)) return <Redirect href="/login" />;
+  if (!waiting && switchedOff) return <AccountOff />;
   if (!waiting && expired) return <PackageExpired />;
 
   return (

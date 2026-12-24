@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Product, Trade, TradeInput } from "@/lib/api";
-import { onWeb, registerStock, signIn, startPhone, type Login, type Phone } from "./phone";
+import { addStaff, onWeb, registerStock, signIn, startPhone, type Login, type Phone } from "./phone";
 
 const unique = Date.now().toString(36);
 let owner: Login;
@@ -226,7 +226,83 @@ describe("changes made elsewhere", () => {
   });
 });
 
+describe("the same rules as the website", () => {
+  it("dates a sale made offline on the day it was made", async () => {
+    const yesterday = new Date(Date.now() - 86_400_000).toISOString();
+    const day = yesterday.slice(0, 10);
+    phone.connect("down");
+    const made = await phone.api.createSale(sale(2, { date: day }));
+    const db = await phone.database();
+    await db.run("UPDATE sync_queue SET created_at = ? WHERE entity_id = ?", [yesterday, made.id]);
+    phone.connect("up");
+    expect(await phone.sync()).toMatchObject(clean);
+    const [onServerSale] = (await onWeb<(Trade & { createdAt: string })[]>(owner, "GET", "/sales")).filter((row) => row.date === day);
+    expect(onServerSale.createdAt).toBe(yesterday);
+    const [payment] = await phone.api.getSalePayments(made.id);
+    expect(payment.createdAt).toBe(yesterday);
+  });
+
+  it("gives a product made offline the general category and brand, and its first stock", async () => {
+    phone.connect("down");
+    const made = await phone.api.createProduct({ name: "Salt", code: "SALT", unit: "pcs", cost: "1", price: "2", warehouseId: ids.warehouse, initialQty: "7" });
+    expect(made).toMatchObject({ category: "General Category", brand: "General Brand", totalQty: 7 });
+    phone.connect("up");
+    expect(await phone.sync()).toMatchObject(clean);
+    const web = (await onWeb<Product[]>(owner, "GET", "/products")).find((product) => product.code === "SALT");
+    expect(web).toMatchObject({ category: "General Category", brand: "General Brand", totalQty: 7 });
+    const moves = await onWeb<{ kind: string; change: number }[]>(owner, "GET", `/stock-movements?productId=${web!.id}`);
+    expect(moves).toMatchObject([{ kind: "opening", change: 7 }]);
+  });
+
+  it("filters every report by day and warehouse", async () => {
+    const all = { from: "1970-01-01", to: today(), warehouseId: "" };
+    const kinds = ["profit", "sale", "purchase", "sale-return", "purchase-return", "expense", "payment", "product", "customer", "supplier", "warehouse", "stock", "alerts"] as const;
+    for (const kind of kinds) {
+      const report = await phone.report(kind, all);
+      for (const row of report.rows) expect(row.cells, kind).toHaveLength(report.headers.length);
+    }
+    const sales = await onWeb<Trade[]>(owner, "GET", "/sales");
+    const warehouses = await phone.api.getWarehouses();
+    const shop = warehouses.find((warehouse) => warehouse.name === "Shop")!;
+    const count = async (filters: Partial<typeof all>) => (await phone.report("sale", { ...all, ...filters })).rows.length;
+    expect(await count({})).toBe(sales.length);
+    expect(await count({ from: today() })).toBe(sales.filter((row) => row.date === today()).length);
+    expect(await count({ warehouseId: shop.id })).toBe(sales.filter((row) => row.warehouseName === "Shop").length);
+    expect(await count({ to: "2000-01-01" })).toBe(0);
+    expect((await phone.report("stock", all)).headers).toContain("Closing");
+    phone.connect("down");
+    expect((await phone.report("stock", { ...all, from: "2001-01-01" })).note).toBeTruthy();
+    phone.connect("up");
+  });
+});
+
 describe("logins and stocks", () => {
+  it("closes the app of a person whose account is switched off, and keeps their work", async () => {
+    const staff = await addStaff(owner, `staff-${unique}`);
+    const theirs = await startPhone(staff);
+    expect(await theirs.sync()).toMatchObject(clean);
+    expect(theirs.switchedOff()).toBe(false);
+    await phone.sync();
+    const person = (await phone.api.getPeople("user")).find((row) => row.email === staff.email)!;
+    expect(person.active).toBe(true);
+    theirs.connect("down");
+    await theirs.api.createSale(sale(1));
+    await phone.api.setPersonActive(person.id, false);
+    expect((await phone.api.getPeople("user")).find((row) => row.id === person.id)?.active).toBe(false);
+
+    theirs.connect("up");
+    expect(await theirs.sync()).toMatchObject({ signedOut: true, pendingCount: 1 });
+    expect(theirs.switchedOff()).toBe(true);
+    await expect(signIn(owner.slug, staff.email, staff.password)).rejects.toThrow("switched off");
+
+    await phone.api.setPersonActive(person.id, true);
+    // The old login stays ended. A new one sends what was waiting.
+    expect(await theirs.sync()).toMatchObject({ signedOut: true });
+    expect(theirs.switchedOff()).toBe(false);
+    await theirs.signInAs(await signIn(owner.slug, staff.email, staff.password));
+    expect(await theirs.sync()).toMatchObject(clean);
+  });
+
   it("keeps the queue when the login expires", async () => {
     phone.connect("down");
     await phone.api.createSale(sale(1));

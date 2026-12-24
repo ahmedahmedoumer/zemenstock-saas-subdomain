@@ -123,6 +123,12 @@ async function bindRequest(dataSource: DataSource, req: Request, res: Response, 
       runAnonymously(tenant.id, next);
       return;
     }
+    // Switching an account off ends its sessions. An app that says who was signed in learns why, so it can close.
+    const claimed = sessionToken ? headerValue(req.headers['x-account-id']) : '';
+    if (claimed && (await resolveStaffAccess(dataSource, tenant.id, claimed)) === ACCOUNT_DISABLED) {
+      refuseDisabled(res);
+      return;
+    }
     res.status(401).json({ message: 'Your session is not authorized. Sign in again.' });
     return;
   }

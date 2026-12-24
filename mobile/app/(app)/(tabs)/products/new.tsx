@@ -9,7 +9,7 @@ import { createProduct, getCompanySettings, getUnits } from "@/lib/api";
 import { tr } from "@/lib/i18n-text";
 import { queryKeys, useProducts, useWarehouses } from "@/lib/queries";
 
-const defaultUnits = ["pc", "box", "strip", "btl", "pk", "kg", "l"];
+const defaultUnits = ["pcs", "box", "strip", "btl", "pk", "kg", "l"];
 
 function names(values: Array<string | null | undefined>) {
   return [...new Set(values.map((value) => value?.trim()).filter((value): value is string => Boolean(value)))];
@@ -25,21 +25,21 @@ export default function NewProductScreen() {
   const charges = company.data?.taxDiscountEnabled !== false;
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
-  const [unit, setUnit] = useState("pc");
-  const [purchaseUnit, setPurchaseUnit] = useState("pc");
-  const [salesUnit, setSalesUnit] = useState("pc");
+  const [unit, setUnit] = useState("pcs");
+  const [purchaseUnit, setPurchaseUnit] = useState("pcs");
+  const [salesUnit, setSalesUnit] = useState("pcs");
   const [discount, setDiscount] = useState("0");
   const [orderTax, setOrderTax] = useState("0");
   const [taxType, setTaxType] = useState("exclusive");
   const [cost, setCost] = useState("");
   const [price, setPrice] = useState("");
   const [qty, setQty] = useState("0");
-  const [category, setCategory] = useState("");
-  const [brand, setBrand] = useState("");
+  const [category, setCategory] = useState("General Category");
+  const [brand, setBrand] = useState("General Brand");
   const [warehouseId, setWarehouseId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const categories = useMemo(() => names((products.data ?? []).map((product) => product.category)), [products.data]);
-  const brands = useMemo(() => names((products.data ?? []).map((product) => product.brand)), [products.data]);
+  const categories = useMemo(() => names(["General Category", ...(products.data ?? []).map((product) => product.category)]), [products.data]);
+  const brands = useMemo(() => names(["General Brand", ...(products.data ?? []).map((product) => product.brand)]), [products.data]);
   useEffect(() => {
     if (company.data?.defaultWarehouseId) setWarehouseId((current) => current || company.data?.defaultWarehouseId || null);
   }, [company.data]);

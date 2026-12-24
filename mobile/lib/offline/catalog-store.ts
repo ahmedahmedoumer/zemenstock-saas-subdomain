@@ -167,6 +167,10 @@ export async function listBatches(productId: string, warehouseId?: string) {
   }));
 }
 
+/** Every stock has these two, and the server uses them for a product that names none. */
+export const GENERAL_CATEGORY = "General Category";
+export const GENERAL_BRAND = "General Brand";
+
 export async function createLocalProduct(body: ProductWrite): Promise<Product> {
   const { db } = await requireDatabase();
   const name = body.name.trim();
@@ -199,15 +203,15 @@ export async function createLocalProduct(body: ProductWrite): Promise<Product> {
         code,
         round2(Number(body.cost) || 0),
         round2(Number(body.price) || 0),
-        body.unit.trim() || "pc",
+        body.unit.trim() || "pcs",
         emptyToNull(body.purchaseUnit) ?? body.unit,
         emptyToNull(body.salesUnit) ?? body.unit,
         round2(Number(body.discount) || 0),
         round2(Number(body.orderTax) || 0),
         body.taxType === "inclusive" ? "inclusive" : "exclusive",
         warehouse.id,
-        emptyToNull(body.category),
-        emptyToNull(body.brand),
+        emptyToNull(body.category) ?? GENERAL_CATEGORY,
+        emptyToNull(body.brand) ?? GENERAL_BRAND,
         body.stockAlert == null || body.stockAlert === "" ? null : round2(Number(body.stockAlert)),
         stamped,
         stamped,
@@ -475,6 +479,7 @@ function toPerson(row: SqlRow, warehouses: Map<string, string>, due: number): Pe
     warehouseName: asBool(row.all_warehouses) ? "All warehouses" : names.join(", ") || null,
     permissionGroupId: asText(row.permission_group_id),
     owner: asBool(row.owner),
+    active: asBool(row.active),
   };
 }
 

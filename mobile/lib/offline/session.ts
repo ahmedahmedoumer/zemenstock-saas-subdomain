@@ -1,4 +1,5 @@
 import { readStored, writeStored, deleteStored } from "@/lib/device-store";
+import { useAccountStatus } from "@/lib/account-status";
 import { bindTenant, currentSession, releaseTenant } from "@/lib/offline/context";
 import { deleteTenantDatabase } from "@/lib/offline/db";
 import { stopSynchronizing } from "@/lib/offline/engine";
@@ -34,6 +35,7 @@ export async function readOfflineSession() {
 export async function clearOfflineSession() {
   const slug = currentSession()?.slug ?? (await readOfflineSession())?.tenantSlug;
   await deleteStored(SESSION_KEY);
+  useAccountStatus.getState().setOff(false);
   await stopSynchronizing();
   await releaseTenant();
   if (slug) await deleteTenantDatabase(slug);

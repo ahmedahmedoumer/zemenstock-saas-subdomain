@@ -36,7 +36,7 @@ import {
   type ProductWrite,
 } from "@/lib/offline/catalog-store";
 import { assertAllowed, readAccess, refreshAccess } from "@/lib/offline/access";
-import { currentSession, requireDatabase } from "@/lib/offline/context";
+import { currentSession, dayOf, requireDatabase } from "@/lib/offline/context";
 import { isOnline } from "@/lib/offline/connectivity";
 import { localDashboard } from "@/lib/offline/dashboard";
 import { synchronize } from "@/lib/offline/engine";
@@ -178,7 +178,7 @@ export async function localTransactions(): Promise<NamedRecord[]> {
     reference: row.reference,
     partyName: row.partyName,
     amount: row.amount,
-    date: row.createdAt.slice(0, 10),
+    date: dayOf(row.createdAt),
     createdAt: row.createdAt,
   }));
 }
@@ -251,6 +251,12 @@ export async function readThrough<T>(path: string) {
 export async function sendThrough<T>(method: "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown) {
   await prepareLocalStore();
   return sendOnline<T>(method, path, body);
+}
+
+/** Sent right away and then read back, so the list shows what the server has. */
+export async function switchAccount(id: string, active: boolean) {
+  await sendThrough("PATCH", `/people/${id}/status`, { active });
+  await synchronize();
 }
 
 export async function localSalePayments(id: string) {

@@ -17,14 +17,14 @@ export async function localDashboard(query: { from: string; to: string; warehous
     listExpenses(),
     db.all<{ id: string; cost: number }>("SELECT id, cost FROM products"),
     db.all<SqlRow>(
-      `SELECT SUBSTR(created_at, 1, 10) as day, direction, SUM(amount) as amount FROM payments
-       WHERE tenant_id = ? AND deleted_at IS NULL AND SUBSTR(created_at, 1, 10) BETWEEN ? AND ?${inWarehouse} GROUP BY day, direction`,
+      `SELECT DATE(created_at, '+3 hours') as day, direction, SUM(amount) as amount FROM payments
+       WHERE tenant_id = ? AND deleted_at IS NULL AND DATE(created_at, '+3 hours') BETWEEN ? AND ?${inWarehouse} GROUP BY day, direction`,
       params,
     ),
     db.all<SqlRow>(
       `SELECT r.kind as kind, SUM(ROUND(i.qty * i.unit_price - i.discount, 2)) as amount, SUM(i.qty * COALESCE(p.cost, 0)) as cost
        FROM stock_returns r JOIN stock_return_items i ON i.return_id = r.id LEFT JOIN products p ON p.id = i.product_id
-       WHERE r.tenant_id = ? AND r.deleted_at IS NULL AND SUBSTR(r.created_at, 1, 10) BETWEEN ? AND ?${inWarehouse.replace("warehouse_id", "r.warehouse_id")}
+       WHERE r.tenant_id = ? AND r.deleted_at IS NULL AND DATE(r.created_at, '+3 hours') BETWEEN ? AND ?${inWarehouse.replace("warehouse_id", "r.warehouse_id")}
        GROUP BY r.kind`,
       params,
     ),

@@ -63,6 +63,19 @@ export async function onWeb<T = Record<string, never>>(login: Login, method: str
   return (await response.json()) as T;
 }
 
+/** Adds a user with a login the way the website's People page does. */
+export async function addStaff(owner: Login, name: string, permissionGroupId = "admin"): Promise<Login & { personId: string }> {
+  const email = `${name}@phone.test`;
+  const response = await realFetch(`${WEB}/api/backend/people`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-tenant-slug": owner.slug, Authorization: `Bearer ${owner.token}` },
+    body: JSON.stringify({ role: "user", name, email, password: owner.password, allWarehouses: true, permissionGroupId }),
+  });
+  if (!response.ok) throw new Error(`Could not add staff: ${response.status} ${await response.text()}`);
+  const { id } = (await response.json()) as { id: string };
+  return { ...(await signIn(owner.slug, email, owner.password)), personId: id };
+}
+
 let count = 0;
 
 /** A phone with its own storage and its own copy of the app's code. Pass `folder` to restart one. */
@@ -87,19 +100,24 @@ export async function startPhone(login: Login, options: { connection?: Connectio
   }));
   vi.doMock("@/lib/offline/connectivity", () => ({ isOnline: () => state.connection !== "down", onConnectivity: () => () => undefined }));
 
-  const [api, engine, session, conflicts, unsynced, context] = await Promise.all([
+  const [api, engine, session, conflicts, unsynced, context, reports, account] = await Promise.all([
     import("@/lib/api"),
     import("@/lib/offline/engine"),
     import("@/lib/offline/session"),
     import("@/lib/offline/conflicts"),
     import("@/lib/offline/unsynced"),
     import("@/lib/offline/context"),
+    import("@/lib/reports"),
+    import("@/lib/account-status"),
   ]);
   // Loaded while this phone's stand-ins are in place, since the app loads it on first use.
   await import("@/lib/offline/gateway");
   await session.persistOfflineSession({ userId: login.userId, email: login.email, name: null, tenantSlug: login.slug });
+  await api.getUnits();
   return {
     api,
+    report: reports.buildReport,
+    switchedOff: () => account.useAccountStatus.getState().off,
     conflicts,
     folder,
     requests: state.requests,

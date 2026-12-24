@@ -1,6 +1,6 @@
 import type { Bank, LedgerTransaction, PaymentStatus, Trade, TradeInput, TradeLine } from "@/lib/api";
 import { readCompanySettings } from "@/lib/offline/catalog-store";
-import { asNumber, asText, groupRows, nowIso, requireDatabase, type LocalSession } from "@/lib/offline/context";
+import { asNumber, asText, dayOf, groupRows, nowIso, requireDatabase, type LocalSession } from "@/lib/offline/context";
 import type { OfflineDatabase, SqlRow, SqlValue } from "@/lib/offline/db";
 import { uuidv7 } from "@/lib/offline/ids";
 import { applyMovement } from "@/lib/offline/ledger";
@@ -18,7 +18,7 @@ const TABLES = {
 type TradePayment = { amount: number; paymentMethod: "cash" | "bank"; bankId?: string | null; payslipUrl?: string | null };
 
 /** The day a document counts for. */
-export const DOCUMENT_DAY = "COALESCE(NULLIF(d.date, ''), SUBSTR(d.created_at, 1, 10))";
+export const DOCUMENT_DAY = "COALESCE(NULLIF(d.date, ''), DATE(d.created_at, '+3 hours'))";
 
 function movesStock(kind: Kind, status: unknown) {
   if (kind === "purchase") return !status || status === "received";
@@ -587,7 +587,7 @@ function toTrade(row: SqlRow, items: SqlRow[]): Trade {
     paymentStatus: String(row.payment_status) as PaymentStatus,
     fulfillmentStatus: asText(row.fulfillment_status) ?? undefined,
     notes: asText(row.notes),
-    date: asText(row.date) || String(row.created_at).slice(0, 10),
+    date: asText(row.date) || dayOf(String(row.created_at)),
     returned: asNumber(row.returned) === 1,
     syncStatus: String(row.sync_status ?? "synced"),
     confirmation: row.confirmation === "server" ? "server" : "local",
@@ -606,6 +606,7 @@ function toPayment(row: SqlRow): LedgerTransaction {
     accountNumber: asText(row.account_number),
     accountKind: row.account_kind === "cash" ? "cash" : row.account_kind === "bank" ? "bank" : null,
     payslipUrl: asText(row.payslip_url),
+    warehouseId: asText(row.warehouse_id),
     direction: row.direction === "out" ? "out" : "in",
     amount: asNumber(row.amount),
     createdAt: String(row.created_at),

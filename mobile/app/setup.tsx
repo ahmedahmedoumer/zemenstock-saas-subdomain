@@ -50,7 +50,7 @@ export default function SetupScreen() {
       <Field label={tr("Company name")} value={company} onChangeText={setCompany} />
       <Field label={tr("Phone number")} value={phone} onChangeText={setPhone} keyboard="phone-pad" placeholder="+2519…" />
       <Field label={tr("Address")} value={address} onChangeText={setAddress} placeholder={tr("Bole, Addis Ababa")} />
-      <Field label={tr("Name of your shop or warehouse")} value={warehouseName} onChangeText={setWarehouseName} placeholder={tr("Main warehouse")} />
+      <Field label={tr("Name of your shop or warehouse")} value={warehouseName} onChangeText={setWarehouseName} placeholder={tr("Main Warehouse")} />
       <Choice label={tr("Use tax and discount")} value={tax} onChange={setTax} line={colors.line} brand={colors.brand} />
       <Choice label={tr("Allow selling more than what is in stock")} value={oversell} onChange={setOversell} line={colors.line} brand={colors.brand} />
       {save.error ? <Notice text={save.error.message} /> : null}

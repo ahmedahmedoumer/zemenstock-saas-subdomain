@@ -6,6 +6,7 @@ import { StatusBar } from "expo-status-bar";
 import { colorScheme } from "nativewind";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
+import { useAccountStatus } from "@/lib/account-status";
 import { useI18n } from "@/lib/i18n";
 import { useScanPref } from "@/lib/scan-pref";
 import { themeVars, useTheme } from "@/lib/theme";
@@ -32,6 +33,7 @@ export default function RootLayout() {
     void hydrateI18n();
     void hydrateTheme();
     void hydrateScanPref();
+    void useAccountStatus.getState().hydrate();
   }, [hydrateI18n, hydrateTheme, hydrateScanPref]);
 
   useEffect(() => {

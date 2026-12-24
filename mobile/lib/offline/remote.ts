@@ -38,6 +38,8 @@ export function pushOperations(deviceId: string, rows: SqlRow[]) {
     entityType: String(row.entity_type),
     entityId: String(row.entity_id),
     operationType: String(row.operation_type),
+    // A sale made offline yesterday belongs to yesterday, whenever it is sent.
+    madeAt: String(row.created_at),
     // The server knows the ids this phone made up, so they go as they are.
     payload: parseJson<unknown>(row.payload, {}),
   }));

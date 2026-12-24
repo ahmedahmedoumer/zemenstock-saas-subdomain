@@ -30,6 +30,8 @@ export type Person = {
   warehouseName?: string | null;
   permissionGroupId?: string | null;
   owner?: boolean;
+  /** Whether a user's account is switched on. */
+  active?: boolean;
 };
 
 import type { PermissionMap } from "@/lib/permissions";
@@ -194,6 +196,7 @@ export type LedgerTransaction = {
   accountNumber?: string | null;
   accountKind?: "bank" | "cash" | null;
   payslipUrl: string | null;
+  warehouseId?: string | null;
   direction: "in" | "out";
   amount: number;
   createdAt: string;
@@ -274,8 +277,10 @@ export type Entitlements = {
   maxWarehouses: number | null;
 };
 
-async function local() {
-  return import("@/lib/offline/gateway");
+let gateway: Promise<typeof import("@/lib/offline/gateway")> | null = null;
+
+function local() {
+  return (gateway ??= import("@/lib/offline/gateway"));
 }
 
 /** For pages that live on the server only. They can still be read offline once opened. */
@@ -452,6 +457,15 @@ export async function getTransfers(params?: ListFilterParams) {
   return (await local()).localTransfers(params);
 }
 
+export type StockSummary = {
+  recordedSince: string | null;
+  items: { productId: string; opening: number; received: number; issued: number; closing: number }[];
+};
+
+export function getStockSummary(params: { from: string; to: string; warehouseId?: string }) {
+  return readThrough<StockSummary>(withQuery("/stock-movements/summary", params));
+}
+
 export async function getSaleReturns() {
   return (await local()).localSaleReturns();
 }
@@ -509,6 +523,11 @@ export async function createPerson(body: PersonInput) {
 
 export async function updatePerson(id: string, body: Omit<PersonInput, "role"> & { role?: PersonRole }) {
   return (await local()).writePerson({ ...body, role: body.role ?? "customer" }, id);
+}
+
+/** Switches a user's account on or off. Off signs them out everywhere, so it only works with a connection. */
+export async function setPersonActive(id: string, active: boolean) {
+  return (await local()).switchAccount(id, active);
 }
 
 export async function deletePerson(id: string) {

@@ -1,3 +1,4 @@
+import { setRequestAccount } from "@/lib/request-account";
 import { readTenantSlug } from "@/lib/tenant";
 import { closeTenantDatabase, currentDatabase, openTenantDatabase, type OfflineDatabase, type SqlRow } from "@/lib/offline/db";
 
@@ -35,6 +36,7 @@ export async function bindTenant(input: { slug: string; userId?: string | null; 
   const db = await openTenantDatabase(input.slug);
   if (next.userId && next.userId !== same?.userId) await claim(db, next.userId);
   session = next;
+  setRequestAccount(next.userId);
   return { db, session: next };
 }
 
@@ -86,7 +88,18 @@ export async function hideRecords(db: OfflineDatabase) {
 
 export async function releaseTenant() {
   session = null;
+  setRequestAccount(null);
   await closeTenantDatabase();
+}
+
+/** Shops are in Ethiopia, three hours ahead of UTC all year. The server counts its days the same way. */
+const SHOP_OFFSET_MS = 3 * 3_600_000;
+
+/** The shop's calendar day of a moment. A plain day stays as it is. */
+export function dayOf(value: string) {
+  if (value.length <= 10) return value;
+  const time = new Date(value).getTime();
+  return Number.isNaN(time) ? value.slice(0, 10) : new Date(time + SHOP_OFFSET_MS).toISOString().slice(0, 10);
 }
 
 export function nowIso() {

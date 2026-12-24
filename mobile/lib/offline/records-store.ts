@@ -1,6 +1,6 @@
 import type { ListFilterParams, NamedRecord, ReturnSource } from "@/lib/api";
 import { readCompanySettings } from "@/lib/offline/catalog-store";
-import { asNumber, asText, nowIso, requireDatabase } from "@/lib/offline/context";
+import { asNumber, asText, dayOf, nowIso, requireDatabase } from "@/lib/offline/context";
 import type { OfflineDatabase, SqlRow } from "@/lib/offline/db";
 import { uuidv7 } from "@/lib/offline/ids";
 import { applyMovement } from "@/lib/offline/ledger";
@@ -28,7 +28,7 @@ export async function listAdjustments(params?: ListFilterParams): Promise<NamedR
       warehouseName: asText(row.warehouse_name) ?? "Unknown",
       added: round2(asNumber(row.added)),
       reduced: round2(asNumber(row.reduced)),
-      date: dayOf(row),
+      date: documentDay(row),
       createdAt: String(row.created_at),
     }));
 }
@@ -84,7 +84,7 @@ export async function createLocalAdjustment(body: AdjustmentInput) {
         await nextReference(tx, "stock_adjustments", "AD"),
         warehouse.id,
         body.notes ?? null,
-        body.date ?? stamped.slice(0, 10),
+        body.date ?? dayOf(stamped),
         stamped,
         stamped,
         session.userId,
@@ -132,7 +132,7 @@ export async function listTransfers(params?: ListFilterParams): Promise<NamedRec
       fromWarehouseName: asText(row.from_name) ?? "Unknown",
       toWarehouseName: asText(row.to_name) ?? "Unknown",
       status: String(row.status),
-      date: dayOf(row),
+      date: documentDay(row),
       createdAt: String(row.created_at),
     }));
 }
@@ -176,7 +176,7 @@ export async function createLocalTransfer(body: TransferInput) {
         round2(Number(body.discount) || 0),
         round2(Number(body.orderTax) || 0),
         round2(Number(body.shipping) || 0),
-        body.date ?? stamped.slice(0, 10),
+        body.date ?? dayOf(stamped),
         stamped,
         stamped,
         session.userId,
@@ -222,7 +222,7 @@ export async function listReturns(kind: "sale" | "purchase"): Promise<NamedRecor
     warehouseName: asText(row.warehouse_name) ?? "Unknown",
     paymentStatus: String(row.payment_status) as NamedRecord["paymentStatus"],
     grandTotal: round2(asNumber(row.total) - asNumber(row.discount)),
-    date: String(row.created_at).slice(0, 10),
+    date: dayOf(String(row.created_at)),
     createdAt: String(row.created_at),
   }));
 }
@@ -350,11 +350,11 @@ function findProduct(db: OfflineDatabase, id: string) {
   return db.get<{ id: string; name: string }>("SELECT id, name FROM products WHERE (id = ? OR server_id = ?) AND deleted_at IS NULL", [id, id]);
 }
 
-function dayOf(row: SqlRow) {
-  return asText(row.date) || String(row.created_at).slice(0, 10);
+function documentDay(row: SqlRow) {
+  return asText(row.date) || dayOf(String(row.created_at));
 }
 
 function inRange(row: SqlRow, params: ListFilterParams | undefined) {
-  const day = dayOf(row);
+  const day = documentDay(row);
   return (!params?.from || day >= params.from) && (!params?.to || day <= params.to);
 }

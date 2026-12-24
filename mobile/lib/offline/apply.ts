@@ -89,6 +89,7 @@ export class RecordWriter {
           all_warehouses: record.allWarehouses ? 1 : 0,
           permission_group_id: asText(record.permissionGroupId),
           owner: record.owner ? 1 : 0,
+          active: record.active === false ? 0 : 1,
         });
       case "bank":
         return this.save("bank", record, {
@@ -162,7 +163,7 @@ export class RecordWriter {
       code: String(record.code ?? ""),
       cost: asNumber(record.cost),
       price: asNumber(record.price),
-      unit: String(record.unit ?? "pc"),
+      unit: String(record.unit ?? "pcs"),
       purchase_unit: asText(record.purchaseUnit),
       sales_unit: asText(record.salesUnit),
       discount: asNumber(record.discount),

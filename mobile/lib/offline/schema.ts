@@ -570,4 +570,6 @@ ${["warehouses", "people", "purchases", "stock_transfers", "stock_adjustments", 
 export const MIGRATIONS: { version: number; sql: (slug: string) => string }[] = [
   { version: 1, sql: () => FIRST },
   { version: 2, sql: (slug) => SECOND.replaceAll("{slug}", slug.replaceAll("'", "''")) },
+  // Reads everything once more, so accounts already on the phone show whether they are on.
+  { version: 3, sql: () => "ALTER TABLE people ADD COLUMN active INTEGER NOT NULL DEFAULT 1; UPDATE sync_metadata SET cursor = NULL;" },
 ];
