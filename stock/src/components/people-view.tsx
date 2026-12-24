@@ -24,13 +24,17 @@ import {
 import { downloadExcel, printTable } from "@/lib/export";
 import { useAccess } from "@/lib/access";
 import { useAppearance } from "@/lib/appearance";
-import { readPermissionGroups } from "@/lib/preferences";
 import { confirmAction } from "@/components/confirm-dialog";
-import { errorText, queryKeys, useBanks, useInvalidate, usePeople, useWarehouses } from "@/lib/queries";
+import { errorText, queryKeys, useBanks, useInvalidate, usePeople, usePermissionGroups, useWarehouses } from "@/lib/queries";
 
 function roleFromParams(value: string | null): PersonRole {
   if (value === "customer" || value === "user" || value === "supplier") return value;
   return "supplier";
+}
+
+/** A staff record carries a login and a role, so changing one takes the user-role permission as well. */
+function mayManagePeople(access: ReturnType<typeof useAccess>, role: PersonRole, action: "create" | "edit" | "delete") {
+  return access.can("people", action) && (role !== "user" || access.can("user-role", action));
 }
 
 export function PeopleView() {
@@ -38,10 +42,12 @@ export function PeopleView() {
   const { t } = useAppearance();
   const router = useRouter();
   const params = useSearchParams();
-  const groups = readPermissionGroups();
+  const groupsQuery = usePermissionGroups();
+  const groups = groupsQuery.data ?? [];
   const roleParam = params.get("role");
   const actionParam = params.get("action");
   const role = roleFromParams(roleParam);
+  const can = (action: "create" | "edit" | "delete") => mayManagePeople(access, role, action);
   const peopleQuery = usePeople(role);
   const warehousesQuery = useWarehouses();
   const banksQuery = useBanks();
@@ -74,7 +80,7 @@ export function PeopleView() {
     setTelegramUsername("");
     setPassword("");
     setActionError(null);
-    setOpen(actionParam === "create" && access.can("people", "create"));
+    setOpen(actionParam === "create" && mayManagePeople(access, role, "create"));
   }, [roleParam, actionParam]);
 
   function load() {
@@ -183,7 +189,7 @@ export function PeopleView() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-semibold text-zinc-800">{label}</h1>
-        {access.can("people", "create") ? (
+        {can("create") ? (
           <ToolbarButton
             tone="purpleSolid"
             onClick={() => {
@@ -285,6 +291,7 @@ export function PeopleView() {
                 <select
                   name="permissionGroupId"
                   required
+                  key={groupsQuery.isPending ? "loading" : "ready"}
                   defaultValue={editing?.permissionGroupId ?? ""}
                   className={`${fieldClass} mt-1`}
                 >
@@ -415,12 +422,12 @@ export function PeopleView() {
                     {t("payAllReturnDue")}
                   </ToolbarButton>
                 ) : null}
-                {access.can("people", "edit") && !person.owner ? (
+                {can("edit") && !person.owner ? (
                   <ToolbarButton tone="blue" onClick={() => openEdit(person)}>
                     {t("edit")}
                   </ToolbarButton>
                 ) : null}
-                {access.can("people", "delete") && !person.owner ? (
+                {can("delete") && !person.owner ? (
                   <RowAction tone="red" label={t("delete")} onClick={() => onDelete(person)}>
                     <CloseIcon />
                   </RowAction>

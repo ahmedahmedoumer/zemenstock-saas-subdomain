@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import type { PackageModule } from "@/lib/api";
-import { useEntitlements } from "@/lib/queries";
+import { roleAllows } from "@/lib/permissions";
+import { useAccess, useEntitlements } from "@/lib/queries";
 
 export const moduleLabels: Record<PackageModule, string> = {
   products: "Products",
@@ -40,22 +41,27 @@ export function recordModule(kind: string | undefined): PackageModule | null {
 }
 
 /**
- * What the stock's package allows. Everything is open when the stock has no package or the
- * package could not be read; the API still refuses anything the package leaves out.
+ * What the stock's package and the person's role allow together. Everything is open when neither
+ * could be read; the API still refuses anything they leave out.
  */
 export function usePackage() {
   const query = useEntitlements();
+  const access = useAccess().data;
   const data = query.data;
   return useMemo(() => {
     const restricted = Boolean(data?.restricted);
     const modules = new Set(data?.modules ?? []);
+    const included = (module: PackageModule | null) => !restricted || !module || modules.has(module);
+    // The assistant has no permission of its own.
+    const inRole = (module: PackageModule | null) => !module || module === "ai" || roleAllows(access, module, "open");
     return {
       ready: !query.isPending,
       restricted,
       expired: Boolean(data?.expired),
       packageName: data?.packageName ?? null,
       expiresAt: data?.expiresAt ?? null,
-      has: (module: PackageModule | null) => !restricted || !module || modules.has(module),
+      included,
+      has: (module: PackageModule | null) => included(module) && inRole(module),
     };
-  }, [data, query.isPending]);
+  }, [access, data, query.isPending]);
 }

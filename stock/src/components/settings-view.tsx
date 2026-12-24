@@ -3,6 +3,7 @@
 import { usePathname, useSearchParams } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
 import { DataTable, ToolbarButton, ToolbarLink } from "@/components/data-table";
+import { errorText, queryKeys, useInvalidate, usePermissionGroups } from "@/lib/queries";
 import { confirmAction } from "@/components/confirm-dialog";
 import {
   CompanySettings,
@@ -14,6 +15,7 @@ import {
   getCompanySettings,
   getPeople,
   getStoreSettings,
+  deletePermissionGroup,
   getWarehouses,
   saveCompanySettings,
   saveStoreSaleSettings,
@@ -30,11 +32,9 @@ import {
   TelegramChat,
   TelegramSettings,
   readCurrencies,
-  readPermissionGroups,
   readSystemSettings,
   readTelegramSettings,
   saveCurrencies,
-  savePermissionGroups,
   saveSystemSettings,
   saveTelegramSettings,
 } from "@/lib/preferences";
@@ -488,22 +488,28 @@ function SystemTab() {
 function PermissionTab() {
   const access = useAccess();
   const { t } = useAppearance();
-  const [groups, setGroups] = useState<PermissionGroup[]>([]);
+  const groupsQuery = usePermissionGroups();
+  const refresh = useInvalidate(queryKeys.permissionGroups);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const error = actionError ?? errorText(groupsQuery.error, t("couldNotLoadSettings"));
 
-  useEffect(() => {
-    setGroups(readPermissionGroups());
-  }, []);
-
-  function persist(next: PermissionGroup[]) {
-    setGroups(next);
-    savePermissionGroups(next);
+  async function onDelete(group: PermissionGroup) {
+    if (!(await confirmAction(`${t("delete")} ${group.name}?`, { title: t("roles"), confirmLabel: t("delete") }))) return;
+    setActionError(null);
+    try {
+      await deletePermissionGroup(group.id);
+      await refresh();
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : t("somethingWrong"));
+    }
   }
 
   return (
     <div className="space-y-4">
+      {error ? <p className="text-sm text-rose-500">{error}</p> : null}
       <DataTable
         title={t("roles")}
-        rows={groups}
+        rows={groupsQuery.data ?? []}
         minWidth={640}
         getRowId={(group) => group.id}
         searchText={(group) => `${group.name} ${group.description}`}
@@ -524,8 +530,8 @@ function PermissionTab() {
                       {t("edit")}
                     </ToolbarLink>
                   ) : null}
-                  {access.can("user-role", "delete") ? (
-                    <button type="button" className="text-sm text-[#ef5350]" onClick={() => persist(groups.filter((item) => item.id !== group.id))}>
+                  {access.can("user-role", "delete") && !group.builtIn ? (
+                    <button type="button" className="text-sm text-[#ef5350]" onClick={() => void onDelete(group)}>
                       {t("delete")}
                     </button>
                   ) : null}

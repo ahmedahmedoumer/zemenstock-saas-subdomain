@@ -1,3 +1,4 @@
+import type { PermissionGroup, PermissionMap } from "@/lib/preferences";
 import { pushAlert } from "@/lib/alerts";
 import {
   backendUrl,
@@ -5,11 +6,10 @@ import {
   readError,
   request,
   sameStock,
-  setRequestActor,
   withTenant,
 } from "@/lib/http";
 
-export { packageExpiredEvent, setRequestActor };
+export { packageExpiredEvent };
 
 export type Warehouse = {
   id: string;
@@ -97,6 +97,46 @@ export async function getEntitlements(): Promise<Entitlements> {
   const response = await fetch(backendUrl("/entitlements"), { cache: "no-store", credentials: "include", headers });
   if (!response.ok) throw new Error(await readError(response));
   return (await response.json()) as Entitlements;
+}
+
+export type StaffAccess = {
+  owner: boolean;
+  /** The id this person's records are signed with. */
+  actorId: string | null;
+  permissions: PermissionMap;
+  allWarehouses: boolean;
+  warehouseIds: string[];
+};
+
+/** What the signed-in person may do. The API enforces it, and the pages use it to hide the rest. */
+export async function getMyAccess(): Promise<StaffAccess> {
+  const headers = new Headers();
+  await withTenant(headers);
+  const response = await fetch(backendUrl("/access/me"), { cache: "no-store", credentials: "include", headers });
+  if (!response.ok) throw new Error(await readError(response));
+  return (await response.json()) as StaffAccess;
+}
+
+type RoleBody = { name: string; description: string; permissions: PermissionMap };
+
+export function getPermissionGroups() {
+  return request<PermissionGroup[]>("/permission-groups", { noStore: true });
+}
+
+export function createPermissionGroup(body: RoleBody & { id?: string }) {
+  return request<PermissionGroup>("/permission-groups", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+}
+
+export function updatePermissionGroup(id: string, body: RoleBody) {
+  return request<PermissionGroup>(`/permission-groups/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export function deletePermissionGroup(id: string) {
+  return request<{ deleted: boolean }>(`/permission-groups/${id}`, { method: "DELETE" });
 }
 
 export function getWarehouses() {

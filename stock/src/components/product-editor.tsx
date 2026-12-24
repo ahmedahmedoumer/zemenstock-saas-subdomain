@@ -3,9 +3,11 @@
 import { useEffect, useState } from "react";
 import { ProductForm } from "@/components/product-form";
 import { Product, Warehouse, getProduct, getWarehouses } from "@/lib/api";
+import { useAccess } from "@/lib/access";
 import { useAppearance } from "@/lib/appearance";
 
 export function ProductEditor({ id }: { id?: string }) {
+  const access = useAccess();
   const { t } = useAppearance();
   const [warehouses, setWarehouses] = useState<Warehouse[] | null>(null);
   const [product, setProduct] = useState<Product | null>(null);
@@ -34,5 +36,7 @@ export function ProductEditor({ id }: { id?: string }) {
   if (!warehouses || (id && !product)) {
     return <p className="text-sm text-zinc-400">{t("loadingProductForm")}</p>;
   }
-  return <ProductForm warehouses={warehouses} product={product ?? undefined} />;
+  // Saving an existing product rewrites the alerts of every warehouse, so it needs the whole list.
+  const choices = id ? warehouses : warehouses.filter((warehouse) => access.allowsWarehouse(warehouse.id));
+  return <ProductForm warehouses={choices} product={product ?? undefined} />;
 }

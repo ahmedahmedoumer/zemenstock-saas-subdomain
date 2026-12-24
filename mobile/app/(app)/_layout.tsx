@@ -8,11 +8,12 @@ import { PackageExpired } from "@/components/module-gate";
 import { SyncEffects } from "@/components/sync-banner";
 import { Loading } from "@/components/ui";
 import { useActor } from "@/lib/actor";
-import { getPeople, onPackageExpired } from "@/lib/api";
+import { getAccess, getPeople, onPackageExpired } from "@/lib/api";
 import { startConnectivity } from "@/lib/offline/connectivity";
 import { prepareLocalStore } from "@/lib/offline/gateway";
 import { usePackage } from "@/lib/package";
-import { queryKeys, useEntitlements } from "@/lib/queries";
+import { queryKeys, useAccess, useEntitlements } from "@/lib/queries";
+import { uploadDeviceRoles } from "@/lib/roles";
 import { useTheme } from "@/lib/theme";
 import { useAppSession } from "@/lib/use-app-session";
 
@@ -27,6 +28,7 @@ export default function AppLayout() {
   const email = session?.user.email;
   const signedIn = Boolean(userId && savedStock);
   const entitlements = useEntitlements(signedIn && storeReady);
+  const access = useAccess(signedIn && storeReady);
   const pack = usePackage();
   const expired = Boolean(entitlements.data?.expired);
 
@@ -65,6 +67,9 @@ export default function AppLayout() {
         if (cancelled) return;
         const person = people.find((item) => (item.email ?? "").trim().toLowerCase() === email.trim().toLowerCase());
         setActorId(person?.id ?? userId);
+        void getAccess()
+          .then((access) => (access?.owner ? uploadDeviceRoles(people) : undefined))
+          .catch(() => undefined);
       })
       .catch(() => {
         if (!cancelled) setActorId(userId);
@@ -77,7 +82,7 @@ export default function AppLayout() {
     };
   }, [email, savedStock, setActorId, storeReady, userId]);
 
-  const waiting = isPending || savedStock === undefined || Boolean(session && savedStock && (!storeReady || !actorReady || entitlements.isPending));
+  const waiting = isPending || savedStock === undefined || Boolean(session && savedStock && (!storeReady || !actorReady || entitlements.isPending || access.isPending));
   if (!waiting && (!savedStock || !session)) return <Redirect href="/login" />;
   if (!waiting && expired) return <PackageExpired />;
 

@@ -16,6 +16,8 @@ export type PermissionGroup = {
   name: string;
   description: string;
   permissions: PermissionMap;
+  /** Admin and Cashier come with every stock and cannot be deleted. */
+  builtIn?: boolean;
 };
 
 export const permissionCatalog: { id: string; label: string; actions: PermissionAction[] }[] = [
@@ -93,4 +95,17 @@ export function defaultPermissionGroups(): PermissionGroup[] {
       permissions: cashier,
     },
   ];
+}
+
+type AccessRules = { owner: boolean; permissions: PermissionMap };
+
+/**
+ * Whether a role allows an action. `open` passes with any action in the module, which is what shows
+ * it in the menus. Null means the phone has never been able to ask, so the server decides later.
+ */
+export function roleAllows(access: AccessRules | null | undefined, module: string, action: PermissionAction | "open") {
+  if (!access || access.owner) return true;
+  const flags = access.permissions[module];
+  if (!flags) return false;
+  return action === "open" ? permissionActions.some((item) => flags[item]) : flags[action];
 }

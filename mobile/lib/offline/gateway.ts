@@ -35,6 +35,7 @@ import {
   writeCompanySettings,
   type ProductWrite,
 } from "@/lib/offline/catalog-store";
+import { assertAllowed, readAccess, refreshAccess } from "@/lib/offline/access";
 import { bindTenant, currentSession, requireDatabase } from "@/lib/offline/context";
 import { isOnline } from "@/lib/offline/connectivity";
 import { synchronize } from "@/lib/offline/engine";
@@ -198,6 +199,12 @@ export async function localSettings() {
   return readCompanySettings();
 }
 
+export async function localAccess() {
+  await prepareLocalStore();
+  if (!isOnline()) return readAccess();
+  return refreshAccess().catch(() => readAccess());
+}
+
 export async function localEntitlements(): Promise<Entitlements> {
   await prepareLocalStore();
   if (isOnline()) {
@@ -237,71 +244,86 @@ export async function localReturnSource(kind: "sale" | "purchase", sourceId: str
 
 export async function writeProduct(body: ProductWrite): Promise<Product> {
   await prepareLocalStore();
+  await assertAllowed("products", "create");
   return createLocalProduct(body);
 }
 
 export async function writeSale(body: TradeInput, editingId?: string): Promise<Trade> {
   await prepareLocalStore();
+  await assertAllowed("sales", editingId ? "edit" : "create");
   return saveTrade("sale", body, editingId);
 }
 
 export async function writePurchase(body: TradeInput, editingId?: string): Promise<Trade> {
   await prepareLocalStore();
+  await assertAllowed("purchases", editingId ? "edit" : "create");
   return saveTrade("purchase", body, editingId);
 }
 
 export async function removeSale(id: string) {
   await prepareLocalStore();
+  await assertAllowed("sales", "delete");
   return deleteTrade("sale", id);
 }
 
 export async function removePurchase(id: string) {
   await prepareLocalStore();
+  await assertAllowed("purchases", "delete");
   return deleteTrade("purchase", id);
 }
 
 export async function paySale(id: string, body: { amount: number; paymentMethod: "cash" | "bank"; bankId?: string | null; payslipUrl?: string | null }) {
   await prepareLocalStore();
+  await assertAllowed("sales", "edit");
   return addTradePayment("sale", id, body);
 }
 
 export async function payPurchase(id: string, body: { amount: number; paymentMethod: "cash" | "bank"; bankId?: string | null; payslipUrl?: string | null }) {
   await prepareLocalStore();
+  await assertAllowed("purchases", "edit");
   return addTradePayment("purchase", id, body);
 }
 
 export async function writeWarehouse(body: WarehouseInput, id?: string): Promise<Warehouse> {
   await prepareLocalStore();
+  await assertAllowed("setting", id ? "edit" : "create");
   return saveWarehouse(body, id);
 }
 
 export async function dropWarehouse(id: string) {
   await prepareLocalStore();
+  await assertAllowed("setting", "delete");
   return removeWarehouse(id);
 }
 
 export async function writePerson(body: PersonInput, id?: string): Promise<Person> {
   await prepareLocalStore();
+  await assertAllowed("people", id ? "edit" : "create");
+  if (body.role === "user") await assertAllowed("user-role", id ? "edit" : "create");
   return savePerson(body, id);
 }
 
 export async function dropPerson(id: string) {
   await prepareLocalStore();
+  await assertAllowed("people", "delete");
   return removePerson(id);
 }
 
 export async function writeBank(body: { name: string; accountNumber?: string; openingBalance?: number }): Promise<Bank> {
   await prepareLocalStore();
+  await assertAllowed("accounting", "create");
   return saveBank(body);
 }
 
 export async function dropBank(id: string) {
   await prepareLocalStore();
+  await assertAllowed("accounting", "delete");
   return removeBank(id);
 }
 
 export async function writeSettings(body: CompanySettings) {
   await prepareLocalStore();
+  await assertAllowed("setting", "edit");
   return writeCompanySettings(body);
 }
 
@@ -312,6 +334,7 @@ export async function writeAdjustment(body: {
   lines: { productId: string; actualQty: number }[];
 }) {
   await prepareLocalStore();
+  await assertAllowed("adjustment", "create");
   return createLocalAdjustment(body);
 }
 
@@ -327,11 +350,13 @@ export async function writeTransfer(body: {
   lines: { productId: string; qty: number; unitCost?: number; discount?: number; tax?: number }[];
 }) {
   await prepareLocalStore();
+  await assertAllowed("transfer", "create");
   return createLocalTransfer(body);
 }
 
 export async function writeReturn(kind: "sale" | "purchase", body: { sourceId: string; notes?: string | null; lines: { productId: string; qty: number }[] }) {
   await prepareLocalStore();
+  await assertAllowed(kind === "sale" ? "sales-return" : "purchase-return", "create");
   return createLocalReturn(kind, body);
 }
 

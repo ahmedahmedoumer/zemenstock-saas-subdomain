@@ -3,21 +3,17 @@
 import { CircleAlert } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
-import { setRequestActor } from "@/lib/api";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { createContext, useContext, useEffect, useMemo } from "react";
+import { Button } from "@/components/ui/button";
+import { getMyAccess, type StaffAccess } from "@/lib/api";
 import { toAppPath } from "@/lib/telegram";
 import { authClient } from "@/lib/auth-client";
+import { uploadBrowserRoles } from "@/lib/browser-roles";
 import { usePackage } from "@/lib/package";
 import { packageModules } from "@/lib/package-modules";
-import { usePeople } from "@/lib/queries";
-import {
-  PermissionAction,
-  PermissionMap,
-  blankPermissions,
-  permissionCatalog,
-  permissionsEvent,
-  readPermissionGroups,
-} from "@/lib/preferences";
+import { queryKeys } from "@/lib/queries";
+import { permissionCatalog, type PermissionAction } from "@/lib/preferences";
 
 export type RecordScope = {
   module: string;
@@ -47,6 +43,8 @@ type AccessValue = {
   canSeeRecord: (record: RecordScope) => boolean;
   dashboardScope: () => { actorId?: string; warehouseIds?: string; includeProfit: boolean };
   owner: boolean;
+  /** Set when the role could not be read, so the page can offer another try. */
+  retry: (() => void) | null;
 };
 
 const openAccess: AccessValue = {
@@ -63,6 +61,7 @@ const openAccess: AccessValue = {
   canSeeRecord: () => true,
   dashboardScope: () => ({ includeProfit: true }),
   owner: false,
+  retry: null,
 };
 
 const closedAccess: AccessValue = {
@@ -130,87 +129,80 @@ const listPaths = new Set([
   "/purchase-payments",
 ]);
 
-export function AccessProvider({ children }: { children: React.ReactNode }) {
-  const { data: session, isPending } = authClient.useSession();
-  const peopleQuery = usePeople("user");
-  const pack = usePackage();
-  const [groupsReady, setGroupsReady] = useState(false);
-  const [groups, setGroups] = useState(readPermissionGroups);
-
-  useEffect(() => {
-    function load() {
-      setGroups(readPermissionGroups());
-      setGroupsReady(true);
-    }
-    load();
-    window.addEventListener(permissionsEvent, load);
-    window.addEventListener("storage", load);
-    return () => {
-      window.removeEventListener(permissionsEvent, load);
-      window.removeEventListener("storage", load);
-    };
-  }, []);
-
-  const roleAccess = useMemo<AccessValue>(() => {
-    const ready = !isPending && groupsReady && !peopleQuery.isPending;
-    if (!ready) {
-      return { ...openAccess, ready: false, can: () => false, canOpen: () => false, canOpenAny: () => false, allowsWarehouse: () => false, canSeeRecord: () => false };
-    }
-    const email = session?.user.email?.trim().toLowerCase() ?? "";
-    const person = (peopleQuery.data ?? []).find((item) => (item.email ?? "").trim().toLowerCase() === email);
-    if (!person || person.owner) {
-      const actorId = person?.id ?? session?.user.id ?? null;
-      return { ...openAccess, actorId, owner: Boolean(person?.owner) };
-    }
-    const group = groups.find((item) => item.id === person.permissionGroupId);
-    const permissions: PermissionMap = group?.permissions ?? blankPermissions(false);
-    const allWarehouses = person.allWarehouses;
-    const warehouseIds = person.warehouseIds ?? [];
-    const actorId = person.id;
-    const allowsWarehouse = (warehouseId: string) => allWarehouses || warehouseIds.includes(warehouseId);
-    const can = (moduleId: string, action: PermissionAction) => Boolean(permissions[moduleId]?.[action]);
-    const canOpen = (moduleId: string) => {
-      const item = permissionCatalog.find((entry) => entry.id === moduleId);
-      return Boolean(item?.actions.some((action) => can(moduleId, action)));
-    };
-    const canSeeRecord = (record: RecordScope) => {
+export function toAccess(data: StaffAccess): AccessValue {
+  if (data.owner) return { ...openAccess, actorId: data.actorId, owner: true };
+  const { actorId, allWarehouses, warehouseIds, permissions } = data;
+  const allowsWarehouse = (warehouseId: string) => allWarehouses || warehouseIds.includes(warehouseId);
+  const can = (moduleId: string, action: PermissionAction) => Boolean(permissions[moduleId]?.[action]);
+  const canOpen = (moduleId: string) => {
+    const item = permissionCatalog.find((entry) => entry.id === moduleId);
+    return Boolean(item?.actions.some((action) => can(moduleId, action)));
+  };
+  return {
+    ready: true,
+    unrestricted: false,
+    actorId,
+    allWarehouses,
+    warehouseIds,
+    can,
+    canOpen,
+    canOpenAny: (moduleIds) => moduleIds.some((moduleId) => canOpen(moduleId)),
+    inPackage: () => true,
+    allowsWarehouse,
+    canSeeRecord: (record) => {
       if (!canOpen(record.module)) return false;
       const ids = [record.warehouseId, ...(record.warehouseIds ?? [])].filter((id): id is string => Boolean(id));
-      if (ids.length && !allWarehouses && !ids.some((id) => warehouseIds.includes(id))) return false;
-      if (record.shared) return true;
-      if (can("view-others", "view")) return true;
+      if (ids.length && !ids.some(allowsWarehouse)) return false;
+      if (record.shared || can("view-others", "view")) return true;
       return Boolean(record.createdById) && record.createdById === actorId;
-    };
-    return {
-      ready: true,
-      unrestricted: false,
-      actorId,
-      allWarehouses,
-      warehouseIds,
-      can,
-      canOpen,
-      canOpenAny: (moduleIds) => moduleIds.some((moduleId) => canOpen(moduleId)),
-      inPackage: () => true,
-      allowsWarehouse,
-      canSeeRecord,
-      dashboardScope: () => ({
-        actorId: can("view-others", "view") ? undefined : actorId,
-        warehouseIds: allWarehouses ? undefined : warehouseIds.join(","),
-        includeProfit: can("profit", "view"),
-      }),
-      owner: false,
-    };
-  }, [groups, groupsReady, isPending, peopleQuery.data, peopleQuery.isPending, session?.user.email, session?.user.id]);
+    },
+    dashboardScope: () => ({
+      actorId: can("view-others", "view") ? undefined : (actorId ?? undefined),
+      warehouseIds: allWarehouses ? undefined : warehouseIds.join(","),
+      includeProfit: can("profit", "view"),
+    }),
+    owner: false,
+    retry: null,
+  };
+}
+
+export function AccessProvider({ children }: { children: React.ReactNode }) {
+  const { data: session, isPending } = authClient.useSession();
+  const pack = usePackage();
+  const client = useQueryClient();
+  const userId = session?.user.id ?? null;
+  const query = useQuery({
+    queryKey: [...queryKeys.access, userId],
+    queryFn: getMyAccess,
+    enabled: Boolean(userId),
+    staleTime: 60_000,
+    refetchInterval: 5 * 60_000,
+    retry: 1,
+  });
+  const { data, isError, refetch } = query;
+
+  const roleAccess = useMemo<AccessValue>(() => {
+    if (isPending) return closedAccess;
+    if (!userId) return { ...closedAccess, ready: true };
+    if (data) return toAccess(data);
+    return isError ? { ...closedAccess, retry: () => void refetch() } : closedAccess;
+  }, [data, isError, isPending, refetch, userId]);
+
+  const owner = Boolean(data?.owner);
+  useEffect(() => {
+    if (!owner) return;
+    uploadBrowserRoles()
+      .then((uploaded) => (uploaded ? client.invalidateQueries({ queryKey: queryKeys.permissionGroups }) : undefined))
+      .catch(() => {
+        // The roles stay in this browser, and the next visit tries again.
+      });
+  }, [client, owner]);
 
   const value = useMemo<AccessValue>(() => {
     if (!pack.ready) return { ...closedAccess, inPackage: () => false };
     if (!roleAccess.ready || !pack.restricted) return roleAccess;
     return withinPackage(roleAccess, pack.has);
   }, [pack.ready, pack.restricted, pack.has, roleAccess]);
-
-  useEffect(() => {
-    setRequestActor(value.ready ? value.actorId : null);
-  }, [value.actorId, value.ready]);
 
   return <AccessContext.Provider value={value}>{children}</AccessContext.Provider>;
 }
@@ -293,7 +285,20 @@ export function PageGuard({ children }: { children: React.ReactNode }) {
   const hold = !access.ready || blocked;
   return (
     <>
-      {!access.ready ? <p className="text-sm text-zinc-400" suppressHydrationWarning>Loading...</p> : null}
+      {!access.ready && access.retry ? (
+        <Alert variant="destructive" className="bg-white px-4 py-4">
+          <CircleAlert />
+          <AlertTitle>Could not check your role</AlertTitle>
+          <AlertDescription>
+            <p>The server did not answer, so this page stays closed.</p>
+            <Button type="button" variant="outline" className="mt-2" onClick={access.retry}>
+              Try again
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : !access.ready ? (
+        <p className="text-sm text-zinc-400" suppressHydrationWarning>Loading...</p>
+      ) : null}
       {blocked ? outside && rule ? <NotInPackage modules={rule.modules} /> : <NotAuthorized /> : null}
       <div hidden={hold}>{children}</div>
     </>

@@ -2,12 +2,7 @@ import { apiUrl } from "@/lib/config";
 import { sessionToken } from "@/lib/auth-client";
 import { readTenantSlug } from "@/lib/tenant";
 
-let actorId: string | null = null;
 let lastTenantId: string | null = null;
-
-export function setRequestActor(id: string | null) {
-  actorId = id;
-}
 
 export function lastSeenTenantId() {
   return lastTenantId;
@@ -17,7 +12,6 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   const token = await sessionToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);
-  if (actorId) headers.set("x-actor-id", actorId);
   const slug = await readTenantSlug();
   if (!slug) throw new Error("Enter the stock address.");
   headers.set("x-tenant-slug", slug);

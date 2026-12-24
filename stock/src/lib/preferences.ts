@@ -73,6 +73,10 @@ export type PermissionGroup = {
   name: string;
   description: string;
   permissions: PermissionMap;
+  /** Admin and Cashier come with every stock and cannot be deleted. */
+  builtIn: boolean;
+  /** False while a built-in role still has its original permissions. */
+  saved: boolean;
 };
 
 export function blankPermissions(allowed = false): PermissionMap {
@@ -104,8 +108,6 @@ export type TelegramSettings = {
 const systemKey = "zemen-system-settings";
 const currencyKey = "zemen-currencies";
 const unitKey = "zemen-units";
-const groupKey = "zemen-permission-groups";
-export const permissionsEvent = "zemen-permissions";
 const telegramKey = "zemen-telegram";
 
 export type StockUnit = { name: string; shortName: string };
@@ -198,53 +200,6 @@ function normalizeUnit(value: unknown): StockUnit | null {
   const shortName = typeof record.shortName === "string" ? record.shortName.trim().toLowerCase().replace(/[^a-z0-9]/g, "") : "";
   if (!name || !shortName) return null;
   return { name, shortName };
-}
-
-export function readPermissionGroups(): PermissionGroup[] {
-  const cashier = blankPermissions(false);
-  for (const id of ["sales", "sales-return", "purchases", "purchase-return", "people"]) {
-    cashier[id] = { view: true, create: true, edit: false, delete: false };
-  }
-  const fallback: PermissionGroup[] = [
-    { id: "admin", name: "Admin", description: "Full access to every part of the stock system.", permissions: blankPermissions(true) },
-    { id: "cashier", name: "Cashier", description: "Sales, purchases, returns, and the people those documents use.", permissions: cashier },
-  ];
-  const stored = read<Array<PermissionGroup & { access?: Record<string, boolean> }>>(groupKey, fallback);
-  const groups = stored.map((group) => {
-    if (group.id === "admin") return fallback[0];
-    const permissions = group.id === "cashier" ? { ...cashier } : blankPermissions(false);
-    if (group.permissions) {
-      for (const item of permissionCatalog) {
-        const current = group.permissions[item.id];
-        if (current) {
-          permissions[item.id] = {
-            view: item.actions.includes("view") && Boolean(current.view),
-            create: item.actions.includes("create") && Boolean(current.create),
-            edit: item.actions.includes("edit") && Boolean(current.edit),
-            delete: item.actions.includes("delete") && Boolean(current.delete),
-          };
-        }
-      }
-    }
-    return {
-      id: group.id,
-      name: group.name,
-      description: group.description || "No description",
-      permissions,
-    };
-  });
-  if (!groups.some((group) => group.id === "admin")) groups.unshift(fallback[0]);
-  return groups;
-}
-
-export function savePermissionGroups(value: PermissionGroup[]) {
-  const admin = readPermissionGroups().find((group) => group.id === "admin");
-  const next = value.some((group) => group.id === "admin") ? value : admin ? [admin, ...value] : value;
-  write(
-    groupKey,
-    next.map((group) => (group.id === "admin" && admin ? admin : group)),
-  );
-  if (typeof window !== "undefined") window.dispatchEvent(new Event(permissionsEvent));
 }
 
 export function readTelegramSettings(): TelegramSettings {

@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { useAccess } from "@/lib/access";
 import { useAppearance } from "@/lib/appearance";
 import {
   Bank,
@@ -36,6 +37,7 @@ function blankPayment(amount = ""): PosPayment {
 }
 
 export function PosView() {
+  const access = useAccess();
   const { t } = useAppearance();
   const searchRef = useRef<HTMLInputElement>(null);
   const overAlert = useRef("");
@@ -81,8 +83,9 @@ export function PosView() {
   useEffect(() => {
     let active = true;
     Promise.all([getProducts(), getPeople("customer"), getWarehouses(), getBanks(), getCompanySettings().catch(() => null)])
-      .then(([productRows, people, warehouseRows, bankRows, settings]) => {
+      .then(([productRows, people, allWarehouses, bankRows, settings]) => {
         if (!active) return;
+        const warehouseRows = allWarehouses.filter((warehouse) => access.allowsWarehouse(warehouse.id));
         setProducts(productRows);
         setCustomers(people);
         setWarehouses(warehouseRows);
@@ -102,7 +105,7 @@ export function PosView() {
     return () => {
       active = false;
     };
-  }, [t]);
+  }, [access, t]);
 
   useEffect(() => {
     setPayments((current) => {

@@ -1,7 +1,7 @@
 import { apiUrl } from "@/lib/config";
-import { ApiError, onPackageExpired, request, setRequestActor } from "@/lib/http";
+import { ApiError, onPackageExpired, request } from "@/lib/http";
 
-export { ApiError, onPackageExpired, request, setRequestActor };
+export { ApiError, onPackageExpired, request };
 
 export type Warehouse = {
   id: string;
@@ -31,6 +31,8 @@ export type Person = {
   permissionGroupId?: string | null;
   owner?: boolean;
 };
+
+import type { PermissionMap } from "@/lib/permissions";
 
 export type { PermissionGroup } from "@/lib/permissions";
 
@@ -274,6 +276,19 @@ export type Entitlements = {
 
 async function local() {
   return import("@/lib/offline/gateway");
+}
+
+export type StaffAccess = {
+  owner: boolean;
+  actorId: string | null;
+  permissions: PermissionMap;
+  allWarehouses: boolean;
+  warehouseIds: string[];
+};
+
+/** What the signed-in person may do, or null on a phone that has never been able to ask. */
+export async function getAccess() {
+  return (await local()).localAccess();
 }
 
 export async function getEntitlements() {

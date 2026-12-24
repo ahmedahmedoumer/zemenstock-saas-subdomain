@@ -176,7 +176,9 @@ export function TransferView() {
                 <Decision
                   transfer={transfer}
                   users={users.filter(
-                    (user) => user.allWarehouses || user.warehouseIds?.includes(transfer.toWarehouseId) || user.warehouseId === transfer.toWarehouseId,
+                    // Only the owner can record a decision for somebody else.
+                    (user) => (access.owner || user.id === access.actorId) &&
+                      (user.allWarehouses || user.warehouseIds?.includes(transfer.toWarehouseId) || user.warehouseId === transfer.toWarehouseId),
                   )}
                   onDone={() => void refresh()}
                   onError={setActionError}

@@ -27,12 +27,11 @@ import {
   Currency,
   TelegramSettings,
   readCurrencies,
-  readPermissionGroups,
   readTelegramSettings,
   saveCurrencies,
-  savePermissionGroups,
   saveTelegramSettings,
 } from "@/lib/settings-store";
+import { createRole, deleteRole, readPermissionGroups, updateRole } from "@/lib/roles";
 import { useScanPref } from "@/lib/scan-pref";
 import { useTheme, type ColorMode } from "@/lib/theme";
 
@@ -380,6 +379,7 @@ function PermissionsPanel() {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [permissions, setPermissions] = useState<PermissionMap>(blankPermissions(false));
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function load() {
@@ -414,33 +414,28 @@ function PermissionsPanel() {
     }));
   }
 
-  async function saveGroup() {
+  async function run(work: () => Promise<unknown>) {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await work();
+      await load();
+      setEditing(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not save the role.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function saveGroup() {
     if (!name.trim()) {
       setError("Enter a role name.");
       return;
     }
-    const nextGroup: PermissionGroup = {
-      id: editing && editing !== "new" ? editing.id : `role-${Date.now()}`,
-      name: name.trim(),
-      description: description.trim() || "Custom permission group",
-      permissions,
-    };
-    const next =
-      editing && editing !== "new"
-        ? groups.map((group) => (group.id === editing.id ? nextGroup : group))
-        : [...groups, nextGroup];
-    await savePermissionGroups(next);
-    setGroups(next);
-    setEditing(null);
-    setError(null);
-  }
-
-  async function removeGroup(id: string) {
-    if (id === "admin") return;
-    const next = groups.filter((group) => group.id !== id);
-    await savePermissionGroups(next);
-    setGroups(next);
-    if (editing && editing !== "new" && editing.id === id) setEditing(null);
+    const body = { name: name.trim(), description: description.trim(), permissions };
+    void run(() => (editing && editing !== "new" ? updateRole(editing.id, body) : createRole(body)));
   }
 
   function enabledCount(group: PermissionGroup) {
@@ -506,9 +501,9 @@ function PermissionsPanel() {
           ))}
         </View>
         {error ? <Notice text={error} /> : null}
-        <Button label="Save role" onPress={() => void saveGroup()} />
-        {editing !== "new" ? (
-          <Button label="Delete role" tone="plain" onPress={() => void removeGroup(editing.id)} />
+        <Button label={busy ? "Saving…" : "Save role"} disabled={busy} onPress={saveGroup} />
+        {editing !== "new" && !editing.builtIn ? (
+          <Button label="Delete role" tone="plain" disabled={busy} onPress={() => void run(() => deleteRole(editing.id))} />
         ) : null}
       </>
     );

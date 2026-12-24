@@ -388,6 +388,15 @@ CREATE TABLE IF NOT EXISTS entitlements_cache (
   updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS reply_cache (
+  tenant_id TEXT NOT NULL,
+  reply_key TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (tenant_id, reply_key, user_id)
+);
+
 CREATE TABLE IF NOT EXISTS id_map (
   tenant_id TEXT NOT NULL,
   entity_type TEXT NOT NULL,

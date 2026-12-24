@@ -12,10 +12,10 @@ import { day, prettyDay } from "@/lib/format";
 import { moduleLabels, recordModule, usePackage } from "@/lib/package";
 import { queryKeys } from "@/lib/queries";
 
-/** Shows the screen only when the stock's package includes the module. */
+/** Shows the screen only when the stock's package and the person's role include the module. */
 export function ModuleGate({ module, children }: { module: PackageModule | null; children: ReactNode }) {
   const pack = usePackage();
-  if (!pack.has(module)) return <NotInPackage module={module} />;
+  if (!pack.has(module)) return <Closed module={module} byRole={pack.included(module)} />;
   return children;
 }
 
@@ -42,7 +42,7 @@ export function withRecordModule<Props extends object>(Screen: ComponentType<Pro
   };
 }
 
-function NotInPackage({ module }: { module: PackageModule | null }) {
+function Closed({ module, byRole }: { module: PackageModule | null; byRole: boolean }) {
   const router = useRouter();
   const label = module ? moduleLabels[module] : "This page";
   return (
@@ -52,9 +52,11 @@ function NotInPackage({ module }: { module: PackageModule | null }) {
           <View className="h-14 w-14 items-center justify-center rounded-full bg-brand/10">
             <SymbolView name={{ ios: "lock.fill", android: "lock", web: "lock" }} tintColor="#7c5cfc" size={26} />
           </View>
-          <Text className="mt-4 text-center text-xl font-bold text-ink">Not in your package</Text>
+          <Text className="mt-4 text-center text-xl font-bold text-ink">{byRole ? "Not in your role" : "Not in your package"}</Text>
           <Text className="mb-5 mt-2 text-center text-[15px] leading-[22px] text-muted">
-            {label} is not included in the package for this stock. Contact Zemen Stock to add it.
+            {byRole
+              ? `${label} is not part of your role. Ask the owner of this stock to add it.`
+              : `${label} is not included in the package for this stock. Contact Zemen Stock to add it.`}
           </Text>
           <View className="w-full">
             <Button label="Go to dashboard" onPress={() => router.replace("/")} />

@@ -9,6 +9,7 @@ import {
   getExpenseCategories,
   getExpenses,
   getPeople,
+  getPermissionGroups,
   getProducts,
   getProductsPage,
   getPurchasePaymentList,
@@ -46,6 +47,8 @@ export const queryKeys = {
   productsPage: (params: ProductsListParams) => ["products", "page", params] as const,
   people: (role?: string) => ["people", role ?? "all"] as const,
   banks: ["banks"] as const,
+  permissionGroups: ["permission-groups"] as const,
+  access: ["access"] as const,
   sales: ["sales"] as const,
   salesPage: (params: TradesListParams) => ["sales", "page", params] as const,
   purchases: ["purchases"] as const,
@@ -119,6 +122,10 @@ export function useProductsPage(params: ProductsListParams) {
 
 export function usePeople(role?: PersonRole) {
   return useQuery({ queryKey: queryKeys.people(role), queryFn: () => getPeople(role), staleTime: REFERENCE_STALE });
+}
+
+export function usePermissionGroups() {
+  return useQuery({ queryKey: queryKeys.permissionGroups, queryFn: getPermissionGroups, staleTime: LIST_STALE });
 }
 
 export function useBanks() {

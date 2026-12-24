@@ -21,7 +21,7 @@ import { money } from "@/lib/format";
 import type { PermissionGroup } from "@/lib/permissions";
 import { queryKeys, usePeople, useWarehouses } from "@/lib/queries";
 import { peopleImport } from "@/lib/samples";
-import { readPermissionGroups } from "@/lib/settings-store";
+import { readPermissionGroups } from "@/lib/roles";
 import { exportPdf } from "@/lib/table-file";
 
 const roles: { id: PersonRole; label: string }[] = [

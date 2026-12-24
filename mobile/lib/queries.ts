@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import {
+  getAccess,
   getAdjustments,
   getDashboard,
   getEntitlements,
@@ -19,6 +20,7 @@ import {
 import { currentMonth } from "@/lib/format";
 
 export const queryKeys = {
+  access: ["access"] as const,
   entitlements: ["entitlements"] as const,
   warehouses: ["warehouses"] as const,
   products: ["products"] as const,
@@ -38,6 +40,11 @@ export const queryKeys = {
 /** What the stock's package allows. Checked again every few minutes so an expiry or a change shows up. */
 export function useEntitlements(enabled = true) {
   return useQuery({ queryKey: queryKeys.entitlements, queryFn: getEntitlements, enabled, staleTime: 60_000, refetchInterval: 5 * 60_000 });
+}
+
+/** The signed-in person's role. The server enforces it, and the screens use it to hide the rest. */
+export function useAccess(enabled = true) {
+  return useQuery({ queryKey: queryKeys.access, queryFn: getAccess, enabled, staleTime: 60_000, refetchInterval: 5 * 60_000 });
 }
 
 export function useWarehouses(enabled = true) {

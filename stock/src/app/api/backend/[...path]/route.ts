@@ -18,11 +18,18 @@ function stockJson(body: unknown, status: number, slug: string, tenantId?: strin
   return NextResponse.json(body, { status, headers });
 }
 
+type SaveCheck = { role: string; name: string; email: string | null; previousEmail: string | null };
+
+/**
+ * Saving a staff record also creates or changes that person's login. The API decides first whether
+ * the save is allowed, so a refused save leaves the login alone.
+ */
 async function preparePeopleBody(
   request: NextRequest,
   path: string[],
   tenantId: string,
   slug: string,
+  identity: Headers,
 ): Promise<{ body: Uint8Array; error?: never } | { error: NextResponse; body?: never }> {
   const raw = new Uint8Array(await request.arrayBuffer());
   const isCreate = request.method === "POST" && path.length === 1 && path[0] === "people";
@@ -41,53 +48,37 @@ async function preparePeopleBody(
 
   const password = typeof payload.password === "string" ? payload.password : null;
   delete payload.password;
+  const body = JSON.stringify(payload);
 
-  let email = typeof payload.email === "string" ? payload.email.trim() : "";
-  let name = typeof payload.name === "string" ? payload.name.trim() : "";
-  let previousEmail: string | null = null;
-  let isStaffUser = typeof payload.role === "string" && payload.role === "user";
-
-  if (isUpdate) {
-    const personId = path[1];
-    try {
-      const token = internalApiToken();
-      const lookup = await fetch(`${backendBaseUrl()}/people`, {
-        headers: {
-          "x-tenant-slug": slug,
-          "x-internal-token": token ?? "",
-        },
-        cache: "no-store",
-      });
-      if (lookup.ok) {
-        const people = (await lookup.json()) as { id: string; email?: string | null; name?: string; role?: string }[];
-        const current = people.find((person) => person.id === personId);
-        if (current?.role === "user") {
-          isStaffUser = true;
-          previousEmail = current.email?.trim() ?? null;
-          if (!email) email = previousEmail ?? "";
-          if (!name) name = current.name?.trim() ?? "";
-        }
-      }
-    } catch {
-      /* fall through with client fields */
-    }
+  const headers = new Headers(identity);
+  headers.set("content-type", "application/json");
+  let check: Response;
+  try {
+    check = await fetch(`${API_URL}/people/${isUpdate ? `${encodeURIComponent(path[1])}/` : ""}check`, {
+      method: "POST",
+      headers,
+      body,
+      cache: "no-store",
+    });
+  } catch {
+    return { error: stockJson({ message: "Cannot reach the server. The connection failed." }, 502, slug, tenantId) };
   }
+  const result = (await check.json().catch(() => ({ message: "The server could not check this record." }))) as SaveCheck;
+  if (!check.ok) return { error: stockJson(result, check.status, slug, tenantId) };
 
-  if (isStaffUser) {
+  if (result.role === "user") {
     const synced = await ensureStaffLogin({
-      email,
-      previousEmail,
-      name,
+      email: result.email ?? "",
+      previousEmail: result.previousEmail,
+      name: result.name,
       password,
       tenantId,
       requirePassword: isCreate,
     });
-    if (synced.error) {
-      return { error: stockJson({ message: synced.error }, 400, slug, tenantId) };
-    }
+    if (synced.error) return { error: stockJson({ message: synced.error }, 400, slug, tenantId) };
   }
 
-  return { body: new TextEncoder().encode(JSON.stringify(payload)) };
+  return { body: new TextEncoder().encode(body) };
 }
 
 async function forward(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
@@ -122,13 +113,11 @@ async function forward(request: NextRequest, context: { params: Promise<{ path: 
     return stockJson({ message: "That request is not valid." }, 400, slug, row.id);
   }
   const target = `${API_URL}/${path.map(encodeURIComponent).join("/")}${request.nextUrl.search}`;
-  const headers = new Headers();
+  // The API trusts this id only together with the token. Nothing the browser sent is passed on as identity.
+  const identity = new Headers({ "x-tenant-slug": slug, "x-internal-token": token, "x-auth-user-id": session.user.id });
+  const headers = new Headers(identity);
   const contentType = request.headers.get("content-type");
   if (contentType) headers.set("content-type", contentType);
-  const actor = request.headers.get("x-actor-id");
-  if (actor) headers.set("x-actor-id", actor);
-  headers.set("x-tenant-slug", slug);
-  headers.set("x-internal-token", token);
   if (path[0] === "store" && path[1] === "admin") {
     const storeKey = process.env.STOREFRONT_ADMIN_KEY?.trim();
     if (storeKey) headers.set("x-store-key", storeKey);
@@ -136,7 +125,7 @@ async function forward(request: NextRequest, context: { params: Promise<{ path: 
 
   const init: RequestInit = { method: request.method, headers, cache: "no-store" };
   if (request.method !== "GET" && request.method !== "HEAD") {
-    const prepared = await preparePeopleBody(request, path, row.id, slug);
+    const prepared = await preparePeopleBody(request, path, row.id, slug, identity);
     if (prepared.error) return prepared.error;
     init.body = prepared.body as BodyInit;
   }

@@ -65,6 +65,7 @@ const TENANT_TABLES = [
   "stock_movements",
   "company_settings",
   "entitlements_cache",
+  "reply_cache",
   "id_map",
   "sync_queue",
   "sync_metadata",

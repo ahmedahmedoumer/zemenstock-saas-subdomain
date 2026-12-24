@@ -1,4 +1,5 @@
 import { nowIso, requireDatabase } from "@/lib/offline/context";
+import { forgetWhenAccessChanged } from "@/lib/offline/access";
 import { applyPullPage, markSynced } from "@/lib/offline/apply";
 import { resolveOutboundId } from "@/lib/offline/map";
 import { backoffMs, dependenciesReady, markQueueStatus, pendingOperations, queueCounts } from "@/lib/offline/queue";
@@ -153,6 +154,7 @@ async function pushAll() {
 }
 
 async function pullAll() {
+  await forgetWhenAccessChanged();
   const { db, session } = await requireDatabase();
   let meta = await db.get<{ cursor: string | null }>("SELECT cursor FROM sync_metadata WHERE tenant_id = ? OR tenant_id = ?", [
     session.tenantId,

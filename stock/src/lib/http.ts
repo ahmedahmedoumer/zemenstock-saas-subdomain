@@ -3,12 +3,6 @@ import { requestTenantSlug } from "@/lib/tenant";
 
 export const packageExpiredEvent = "zemen:package-expired";
 
-let actorId: string | null = null;
-
-export function setRequestActor(id: string | null) {
-  actorId = id;
-}
-
 export function backendUrl(path: string) {
   const normalized = path.startsWith("/") ? path : `/${path}`;
   if (typeof window === "undefined") {
@@ -19,7 +13,6 @@ export function backendUrl(path: string) {
 }
 
 export async function withTenant(headers: Headers) {
-  if (actorId) headers.set("x-actor-id", actorId);
   const slug = await requestTenantSlug();
   if (!slug) throw new Error("Open this stock from its address.");
   headers.set("x-tenant-slug", slug);
