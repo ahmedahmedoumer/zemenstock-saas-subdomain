@@ -5,6 +5,7 @@ import { withModule } from "@/components/module-gate";
 import { Button, Field, Loading, Message, Notice, shadow } from "@/components/ui";
 import { PayRunDetail, deletePayroll, generatePayroll, getPayroll, getPayrollRuns, getSalaries, payPayroll, saveSalaries } from "@/lib/api";
 import { day, money } from "@/lib/format";
+import { tr } from "@/lib/i18n-text";
 
 function PayrollScreen() {
   const client = useQueryClient();
@@ -77,13 +78,13 @@ function PayrollScreen() {
   }
 
   if (salaries.isPending || runs.isPending) return <Loading />;
-  if (salaries.isError) return <Message title="Could not load salaries" detail={salaries.error.message} />;
-  if (runs.isError) return <Message title="Could not load payroll" detail={runs.error.message} />;
+  if (salaries.isError) return <Message title={tr("Could not load salaries")} detail={salaries.error.message} />;
+  if (runs.isError) return <Message title={tr("Could not load payroll")} detail={runs.error.message} />;
 
   return (
     <ScrollView className="flex-1 bg-canvas" contentContainerClassName="gap-3 p-4 pb-10">
       {error ? <Notice text={error} /> : null}
-      <Text className="text-base font-semibold text-ink">Monthly salary</Text>
+      <Text className="text-base font-semibold text-ink">{tr("Monthly salary")}</Text>
       {(salaries.data ?? []).map((row) => (
         <Field
           key={row.personId}
@@ -93,16 +94,16 @@ function PayrollScreen() {
           keyboard="decimal-pad"
         />
       ))}
-      <Button label={save.isPending ? "Saving…" : "Save salaries"} disabled={save.isPending} onPress={() => save.mutate()} />
-      <Field label="Pay month" value={month} onChangeText={setMonth} placeholder="2026-12" />
-      <Button label={generate.isPending ? "Generating…" : "Generate payroll"} disabled={generate.isPending} onPress={() => generate.mutate()} />
-      <Text className="mt-2 text-base font-semibold text-ink">Pay runs</Text>
-      {(runs.data ?? []).length === 0 ? <Text className="text-sm text-muted">No payroll yet.</Text> : null}
+      <Button label={save.isPending ? tr("Saving…") : tr("Save salaries")} disabled={save.isPending} onPress={() => save.mutate()} />
+      <Field label={tr("Pay month")} value={month} onChangeText={setMonth} placeholder="2026-12" />
+      <Button label={generate.isPending ? tr("Generating…") : tr("Generate payroll")} disabled={generate.isPending} onPress={() => generate.mutate()} />
+      <Text className="mt-2 text-base font-semibold text-ink">{tr("Pay runs")}</Text>
+      {(runs.data ?? []).length === 0 ? <Text className="text-sm text-muted">{tr("No payroll yet.")}</Text> : null}
       {(runs.data ?? []).map((run) => (
         <Pressable key={run.id} onPress={() => void openRun(run.id)} style={shadow} className="rounded-2xl bg-card px-4 py-3">
           <Text className="font-semibold text-ink">{run.month}</Text>
           <Text className="mt-1 text-sm text-muted">
-            {run.status} · {run.staffCount} staff · {money(run.totalNet)}
+            {tr("{status} · {staffCount} staff · {totalNet}", { status: tr(run.status), staffCount: run.staffCount, totalNet: money(run.totalNet) })}
           </Text>
         </Pressable>
       ))}
@@ -111,19 +112,18 @@ function PayrollScreen() {
           <Text className="text-base font-semibold text-ink">
             {detail.month} · {detail.status}
           </Text>
-          <Text className="text-sm text-muted">Net {money(detail.totalNet)}</Text>
+          <Text className="text-sm text-muted">{tr("Net {totalNet}", { totalNet: money(detail.totalNet) })}</Text>
           {detail.lines.map((line) => (
             <View key={line.id} className="border-t border-line pt-2">
               <Text className="font-semibold text-ink">{line.personName}</Text>
-              <Text className="text-sm text-muted">
-                Salary {money(line.salary)} · unpaid {line.unpaidDays} · net {money(line.netPay)}
+              <Text className="text-sm text-muted">{tr("Salary {salary} · unpaid {unpaidDays} · net {netPay}", { salary: money(line.salary), unpaidDays: line.unpaidDays, netPay: money(line.netPay) })}
               </Text>
             </View>
           ))}
           {detail.status === "draft" ? (
             <View className="mt-2 gap-2">
-              <Button label={pay.isPending ? "Saving…" : "Mark paid"} disabled={pay.isPending} onPress={() => pay.mutate(detail.id)} />
-              <Button label="Delete draft" tone="plain" disabled={remove.isPending} onPress={() => remove.mutate(detail.id)} />
+              <Button label={pay.isPending ? tr("Saving…") : tr("Mark paid")} disabled={pay.isPending} onPress={() => pay.mutate(detail.id)} />
+              <Button label={tr("Delete draft")} tone="plain" disabled={remove.isPending} onPress={() => remove.mutate(detail.id)} />
             </View>
           ) : null}
         </View>

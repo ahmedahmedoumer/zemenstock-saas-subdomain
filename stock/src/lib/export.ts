@@ -12,7 +12,7 @@ export function printTable(title: string, headers: string[], rows: string[][]) {
 }
 
 export function downloadExcel(filename: string, headers: string[], rows: string[][]) {
-  const title = filename.replace(/\.[^.]+$/, "").replaceAll("-", " ");
+  const title = filename.replace(/\.[^.]+$/, "").replace(/(\D)-(\D)/g, "$1 $2");
   void downloadExport({ format: "excel", title, filename, headers, rows }).catch((error: unknown) => {
     window.alert(error instanceof Error ? error.message : "Could not download the Excel file");
   });

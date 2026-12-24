@@ -129,7 +129,7 @@ export function CreateStockForm() {
 
   return (
     <form onSubmit={onSubmit} className="space-y-4">
-      <label className="block text-sm text-zinc-600">
+      <label className="block text-sm font-medium text-foreground">
         {t("businessName")}
         <Input
           name="stockName"
@@ -138,44 +138,44 @@ export function CreateStockForm() {
           autoComplete="organization"
           value={stockName}
           onChange={(event) => setStockName(event.target.value)}
-          className="mt-1.5 h-10"
+          className="mt-1.5 h-11"
           placeholder="Abebe Shop"
         />
       </label>
       <div
         className={`rounded-xl px-3 py-2 text-sm ${
           statusTone === "taken"
-            ? "bg-[#fff6f6] text-[#ef5350]"
+            ? "bg-rose-500/10 text-rose-600"
             : statusTone === "free"
-              ? "bg-emerald-50 text-emerald-700"
-              : "bg-[#f4f6fb] text-zinc-500"
+              ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+              : "bg-muted text-muted-foreground"
         }`}
       >
         {address ? <p className="break-all font-semibold">{address}</p> : null}
         <p className={address ? "mt-1" : undefined}>{statusMessage}</p>
       </div>
-      <label className="block text-sm text-zinc-600">
+      <label className="block text-sm font-medium text-foreground">
         {t("phoneNumber")}
-        <Input name="phone" type="tel" required autoComplete="tel" className="mt-1.5 h-10" placeholder="+2519…" />
+        <Input name="phone" type="tel" required autoComplete="tel" className="mt-1.5 h-11" placeholder="+2519…" />
       </label>
-      <label className="block text-sm text-zinc-600">
+      <label className="block text-sm font-medium text-foreground">
         {t("businessEmail")}
-        <Input name="email" type="email" required autoComplete="email" className="mt-1.5 h-10" />
+        <Input name="email" type="email" required autoComplete="email" className="mt-1.5 h-11" />
       </label>
-      <label className="block text-sm text-zinc-600">
+      <label className="block text-sm font-medium text-foreground">
         {t("ownerEmail")}
         <Input
           name="ownerEmail"
           type="email"
           required
           autoComplete="username"
-          className="mt-1.5 h-10"
+          className="mt-1.5 h-11"
           placeholder={t("ownerEmailSignInHint")}
         />
       </label>
-      <label className="block text-sm text-zinc-600">
+      <label className="block text-sm font-medium text-foreground">
         {t("password")}
-        <Input name="password" type="password" required minLength={8} autoComplete="new-password" className="mt-1.5 h-10" />
+        <Input name="password" type="password" required minLength={8} autoComplete="new-password" className="mt-1.5 h-11" />
       </label>
       {error ? (
         <p className="rounded-xl bg-[#fff6f6] px-3 py-2 text-sm text-[#ef5350]" role="alert">
@@ -185,7 +185,7 @@ export function CreateStockForm() {
       <Button
         type="submit"
         disabled={pending || Boolean(nameProblem) || taken || checking}
-        className="h-10 w-full bg-[var(--theme)] text-white hover:bg-[color-mix(in_srgb,var(--theme)_85%,black)]"
+        className="h-11 w-full bg-[var(--theme)] text-white hover:bg-[color-mix(in_srgb,var(--theme)_85%,black)]"
       >
         {pending ? t("creatingStock") : t("createStock")}
       </Button>

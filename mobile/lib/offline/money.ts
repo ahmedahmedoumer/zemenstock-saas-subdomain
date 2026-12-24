@@ -37,13 +37,3 @@ export function resolveLineTax(input: {
   const tax = omitted ? taxOnNet(net, input.productRate, taxType) : round2(Number.isFinite(supplied) ? supplied : Number.NaN);
   return { discount, net, tax, taxType, payable: payableAmount(net, tax, taxType) };
 }
-
-export function nextReference(documents: { reference: string }[], prefix: string) {
-  const pattern = new RegExp(`^${prefix}_(\\d+)$`);
-  let max = 0;
-  for (const document of documents) {
-    const match = pattern.exec(document.reference);
-    if (match) max = Math.max(max, Number(match[1]));
-  }
-  return `${prefix}_${String(max + 1).padStart(4, "0")}`;
-}

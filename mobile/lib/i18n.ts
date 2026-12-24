@@ -1,5 +1,7 @@
 import { create } from "zustand";
-import { apiUrl } from "@/lib/config";
+import { setTextLanguage } from "@/lib/i18n-text";
+import { sessionToken } from "@/lib/auth-client";
+import { request } from "@/lib/http";
 import { readLanguage, writeLanguage } from "@/lib/prefs";
 import { readTenantSlug } from "@/lib/tenant";
 
@@ -88,7 +90,7 @@ const builtin: Record<string, Record<string, string>> = {
     registerStock: "አዲስ ስቶክ ይመዝገቡ",
     nameUniqueAddress: "ስሙ የግል አድራሻ ይሆናል እና ልዩ መሆን አለበት።",
     subdomainChecking: "አድራሻው መገኘቱን በመመርመር ላይ…",
-    subdomainAvailable: "ይህ አድራሻ ተገኝቷል።",
+    subdomainAvailable: "ይህ አድራሻ ክፍት ነው።",
     subdomainTaken: "ይህ አድራሻ ቀድሞውኑ አለ። ሌላ ስም ይሞክሩ።",
     businessNameTwoChars: "ቢያንስ ሁለት ፊደል ወይም ቁጥር ያለው የንግድ ስም ይጠቀሙ።",
     company: "ኩባንያ",
@@ -118,35 +120,24 @@ type I18nState = {
   t: (key: string) => string;
 };
 
-async function tenantHeaders() {
-  const slug = await readTenantSlug();
-  return slug ? { "x-tenant-slug": slug } : null;
+/** Wording the stock changed on the website. Only a signed-in person can read it, so nothing is asked before that. */
+async function fromServer<T>(path: string): Promise<T | null> {
+  try {
+    if (!(await readTenantSlug()) || !(await sessionToken())) return null;
+    return await request<T>(path);
+  } catch {
+    return null;
+  }
 }
 
 async function fetchCatalog(language: string) {
-  const headers = await tenantHeaders();
-  if (!headers) return builtin[language] ?? builtin.en;
-  try {
-    const response = await fetch(`${apiUrl()}/i18n/catalog?locale=${encodeURIComponent(language)}`, { headers });
-    if (!response.ok) return builtin[language] ?? builtin.en;
-    const body = (await response.json()) as { strings?: Record<string, string> };
-    return { ...(builtin[language] ?? builtin.en), ...(body.strings ?? {}) };
-  } catch {
-    return builtin[language] ?? builtin.en;
-  }
+  const body = await fromServer<{ strings?: Record<string, string> }>(`/i18n/catalog?locale=${encodeURIComponent(language)}`);
+  return { ...(builtin[language] ?? builtin.en), ...(body?.strings ?? {}) };
 }
 
 async function fetchLocales() {
-  const headers = await tenantHeaders();
-  if (!headers) return ["en", "am"];
-  try {
-    const response = await fetch(`${apiUrl()}/i18n/locales`, { headers });
-    if (!response.ok) return ["en", "am"];
-    const body = (await response.json()) as string[];
-    return body.length ? body : ["en", "am"];
-  } catch {
-    return ["en", "am"];
-  }
+  const body = await fromServer<string[]>("/i18n/locales");
+  return body?.length ? body : ["en", "am"];
 }
 
 export const useI18n = create<I18nState>((set, get) => ({
@@ -156,13 +147,18 @@ export const useI18n = create<I18nState>((set, get) => ({
   ready: false,
   async hydrate() {
     const language = await readLanguage().catch(() => "en");
+    setTextLanguage(language);
+    // The words that come with the app show at once. The server's own wording follows when it answers.
+    if (get().language !== language || !get().ready) set({ language, strings: builtin[language] ?? builtin.en, ready: true });
     const [strings, locales] = await Promise.all([fetchCatalog(language), fetchLocales()]);
-    set({ language, strings, locales, ready: true });
+    if (get().language === language) set({ strings, locales });
   },
   async setLanguage(next) {
     await writeLanguage(next);
+    setTextLanguage(next);
+    set({ language: next, strings: builtin[next] ?? builtin.en });
     const strings = await fetchCatalog(next);
-    set({ language: next, strings });
+    if (get().language === next) set({ strings });
   },
   async refreshLocales() {
     const locales = await fetchLocales();

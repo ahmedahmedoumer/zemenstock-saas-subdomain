@@ -1,30 +1,36 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
-import { DataTable, FileIcon, ToolbarButton } from "@/components/data-table";
-import { FilterSelect } from "@/components/filter-select";
+import { useMemo, useState } from "react";
+import { DataTable } from "@/components/data-table";
+import { ReportExports, ReportFilterBar } from "@/components/report-filters";
 import {
   Product,
   Quotation,
   StockAdjustment,
+  StockMovement,
   StockReturn,
   StockTransfer,
   Trade,
-  Warehouse,
-  getAdjustments,
-  getProduct,
-  getPurchases,
-  getQuotations,
-  getReturns,
-  getSales,
-  getTransfers,
   money,
 } from "@/lib/api";
 import { useAppearance } from "@/lib/appearance";
-import { downloadExcel, printTable } from "@/lib/export";
+import {
+  errorText,
+  useAdjustments,
+  useProduct,
+  usePurchases,
+  useQuotations,
+  useReturns,
+  useSales,
+  useStockMovements,
+  useStockSummary,
+  useTransfers,
+} from "@/lib/queries";
+import { dayOf, documentDay, useReportFilters } from "@/lib/report-range";
 
 const features = [
+  { id: "movements", labelKey: "stockMovements" },
   { id: "sales", labelKey: "sales" },
   { id: "quotations", labelKey: "quotations" },
   { id: "purchases", labelKey: "purchases" },
@@ -50,18 +56,21 @@ type HistoryRow = {
 
 export function StockReport({
   products,
-  warehouses,
   loading,
 }: {
   products: Product[];
-  warehouses: Warehouse[];
   loading: boolean;
 }) {
   const { t } = useAppearance();
-  const [warehouseId, setWarehouseId] = useState("");
-  const rows = useMemo(
-    () =>
-      products.map((product) => ({
+  const filters = useReportFilters();
+  const { warehouseId } = filters;
+  const summaryQuery = useStockSummary(filters.ready, { from: filters.from, to: filters.to, warehouseId });
+  const summary = summaryQuery.data;
+  const rows = useMemo(() => {
+    const moved = new Map((summary?.items ?? []).map((item) => [item.productId, item]));
+    return products
+      .filter((product) => !warehouseId || product.stocks.some((stock) => stock.warehouseId === warehouseId))
+      .map((product) => ({
         id: product.id,
         code: product.code,
         name: product.name,
@@ -69,32 +78,32 @@ export function StockReport({
         price: product.price,
         stock: currentStock(product, warehouseId),
         unit: product.unit,
-      })),
-    [products, warehouseId],
-  );
-  const headers = [t("code"), t("name"), t("category"), t("price"), t("currentStock")];
+        opening: moved.get(product.id)?.opening ?? 0,
+        received: moved.get(product.id)?.received ?? 0,
+        issued: moved.get(product.id)?.issued ?? 0,
+        closing: moved.get(product.id)?.closing ?? 0,
+      }));
+  }, [products, summary, warehouseId]);
+  const headers = [t("code"), t("name"), t("category"), t("price"), t("openingStock"), t("receivedStock"), t("issuedStock"), t("closingStock"), t("currentStock")];
 
   function exportRows(items: typeof rows) {
-    return items.map((row) => [row.code, row.name, row.category, row.price.toFixed(2), stockText(row.stock, row.unit)]);
+    return items.map((row) => [row.code, row.name, row.category, row.price.toFixed(2), qtyText(row.opening), qtyText(row.received), qtyText(row.issued), qtyText(row.closing), stockText(row.stock, row.unit)]);
   }
 
   return (
     <div className="space-y-3">
-      <FilterSelect
-        label={t("warehouse")}
-        value={warehouseId}
-        onValueChange={setWarehouseId}
-        emptyLabel={t("chooseWarehouse")}
-        placeholder={t("chooseWarehouse")}
-        className="w-full sm:ml-auto sm:max-w-xs"
-        options={warehouses.map((warehouse) => ({ value: warehouse.id, label: warehouse.name }))}
-      />
+      {summaryQuery.error ? <p className="text-sm text-rose-500">{errorText(summaryQuery.error, t("couldNotLoadReports"))}</p> : null}
+      <ReportFilterBar />
+      {summary?.recordedSince && filters.from < dayOf(summary.recordedSince) ? (
+        <p className="text-xs text-muted-foreground">{t("movementsSince").replace("{date}", dayOf(summary.recordedSince))}</p>
+      ) : null}
       <DataTable
-        rows={loading ? [] : rows}
-        minWidth={860}
+        title={t("stockReportTitle")}
+        rows={loading || summaryQuery.isPending ? [] : rows}
+        minWidth={1040}
         getRowId={(row) => row.id}
         searchText={(row) => [row.code, row.name, row.category, row.price.toFixed(2), stockText(row.stock, row.unit)].join(" ")}
-        empty={loading ? t("loading") : t("noProductsFound")}
+        empty={loading || summaryQuery.isPending ? t("loading") : t("noProductsFound")}
         columns={[
           { id: "code", header: t("code"), sortable: true, sortValue: (row) => row.code, cell: (row) => row.code },
           { id: "name", header: t("name"), sortable: true, sortValue: (row) => row.name, cell: (row) => row.name },
@@ -106,6 +115,13 @@ export function StockReport({
             sortValue: (row) => row.price,
             cell: (row) => row.price.toFixed(2),
           },
+          ...(["opening", "received", "issued", "closing"] as const).map((id) => ({
+            id,
+            header: t(`${id}Stock`),
+            sortable: true,
+            sortValue: (row: (typeof rows)[number]) => row[id],
+            cell: (row: (typeof rows)[number]) => <span className="tabular-nums">{qtyText(row[id])}</span>,
+          })),
           {
             id: "stock",
             header: t("currentStock"),
@@ -124,14 +140,7 @@ export function StockReport({
           },
         ]}
         toolbar={(visible) => (
-          <>
-            <ToolbarButton tone="green" onClick={() => printTable(t("stockReportTitle"), headers, exportRows(visible))}>
-              <FileIcon /> {t("pdf")}
-            </ToolbarButton>
-            <ToolbarButton tone="red" onClick={() => downloadExcel("stock-report.xls", headers, exportRows(visible))}>
-              <FileIcon /> {t("excel")}
-            </ToolbarButton>
-          </>
+          <ReportExports title={t("stockReportTitle")} headers={headers} rows={() => exportRows(visible)} />
         )}
       />
     </div>
@@ -140,58 +149,61 @@ export function StockReport({
 
 export function StockProductReport({ productId }: { productId: string }) {
   const { t } = useAppearance();
-  const [product, setProduct] = useState<Product | null>(null);
-  const [sales, setSales] = useState<Trade[]>([]);
-  const [purchases, setPurchases] = useState<Trade[]>([]);
-  const [quotations, setQuotations] = useState<Quotation[]>([]);
-  const [saleReturns, setSaleReturns] = useState<StockReturn[]>([]);
-  const [purchaseReturns, setPurchaseReturns] = useState<StockReturn[]>([]);
-  const [transfers, setTransfers] = useState<StockTransfer[]>([]);
-  const [adjustments, setAdjustments] = useState<StockAdjustment[]>([]);
-  const [feature, setFeature] = useState<FeatureId>("sales");
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([
-      getProduct(productId),
-      getSales(),
-      getPurchases(),
-      getQuotations(),
-      getReturns("sale"),
-      getReturns("purchase"),
-      getTransfers(),
-      getAdjustments(),
-    ])
-      .then(([item, saleRows, purchaseRows, quotationRows, saleReturnRows, purchaseReturnRows, transferRows, adjustmentRows]) => {
-        setProduct(item);
-        setSales(saleRows);
-        setPurchases(purchaseRows);
-        setQuotations(quotationRows);
-        setSaleReturns(saleReturnRows);
-        setPurchaseReturns(purchaseReturnRows);
-        setTransfers(transferRows);
-        setAdjustments(adjustmentRows);
-        setError(null);
-      })
-      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : t("couldNotLoadThisProduct")))
-      .finally(() => setLoading(false));
-  }, [productId]);
+  const [feature, setFeature] = useState<FeatureId>("movements");
+  const { from, to, warehouseId, ready } = useReportFilters();
+  const range = { from, to, warehouseId };
+  const productQuery = useProduct(productId);
+  const product = productQuery.data ?? null;
+  // Only the open tab is read. Going back to a tab shows it from the cache.
+  const on = (id: FeatureId) => ready && feature === id;
+  const movementsQuery = useStockMovements(on("movements"), { ...range, productId });
+  const salesQuery = useSales(on("sales"), range);
+  const purchasesQuery = usePurchases(on("purchases"), range);
+  const quotationsQuery = useQuotations(range, on("quotations"));
+  const saleReturnsQuery = useReturns("sale", on("sale-returns"), range);
+  const purchaseReturnsQuery = useReturns("purchase", on("purchase-returns"), range);
+  const transfersQuery = useTransfers(on("transfers"), range);
+  const adjustmentsQuery = useAdjustments(range, on("adjustments"));
+  const open = {
+    movements: movementsQuery,
+    sales: salesQuery,
+    purchases: purchasesQuery,
+    quotations: quotationsQuery,
+    "sale-returns": saleReturnsQuery,
+    "purchase-returns": purchaseReturnsQuery,
+    transfers: transfersQuery,
+    adjustments: adjustmentsQuery,
+  }[feature];
+  const loading = productQuery.isPending || open.isPending;
+  const error = errorText(productQuery.error ?? open.error, t("couldNotLoadThisProduct"));
 
   const rows = useMemo(() => {
     if (!product) return [];
     const unit = product.unit;
-    if (feature === "sales") return tradeHistory(sales, product, unit, "sale");
-    if (feature === "purchases") return tradeHistory(purchases, product, unit, "purchase");
-    if (feature === "quotations") return quotationHistory(quotations, product, unit);
-    if (feature === "sale-returns") return returnHistory(saleReturns, product, unit, "sale");
-    if (feature === "purchase-returns") return returnHistory(purchaseReturns, product, unit, "purchase");
-    if (feature === "transfers") return transferHistory(transfers, product, unit);
-    return adjustmentHistory(adjustments, product, unit, t);
-  }, [adjustments, feature, product, purchaseReturns, purchases, quotations, saleReturns, sales, t, transfers]);
+    if (feature === "movements") return movementHistory(movementsQuery.data ?? [], unit, t);
+    if (feature === "sales") return tradeHistory(salesQuery.data ?? [], product, unit, "sale");
+    if (feature === "purchases") return tradeHistory(purchasesQuery.data ?? [], product, unit, "purchase");
+    if (feature === "quotations") return quotationHistory(quotationsQuery.data ?? [], product, unit);
+    if (feature === "sale-returns") return returnHistory(saleReturnsQuery.data ?? [], product, unit, "sale");
+    if (feature === "purchase-returns") return returnHistory(purchaseReturnsQuery.data ?? [], product, unit, "purchase");
+    if (feature === "transfers") return transferHistory(transfersQuery.data ?? [], product, unit);
+    return adjustmentHistory(adjustmentsQuery.data ?? [], product, unit, t);
+  }, [
+    adjustmentsQuery.data,
+    feature,
+    movementsQuery.data,
+    product,
+    purchaseReturnsQuery.data,
+    purchasesQuery.data,
+    quotationsQuery.data,
+    saleReturnsQuery.data,
+    salesQuery.data,
+    t,
+    transfersQuery.data,
+  ]);
 
   const partyHeader =
+    feature === "movements" ? t("movementKind") :
     feature === "purchases" || feature === "purchase-returns"
       ? t("supplier")
       : feature === "transfers"
@@ -200,8 +212,9 @@ export function StockProductReport({ productId }: { productId: string }) {
           ? t("warehouse")
           : t("customer");
   const placeHeader = feature === "transfers" ? t("to") : feature === "adjustments" ? t("action") : t("warehouse");
-  const amountHeader = feature === "adjustments" ? t("difference") : t("subtotal");
-  const headers = [t("date"), t("reference"), t("productName"), partyHeader, placeHeader, t("quantity"), amountHeader];
+  const amountHeader = feature === "movements" ? t("movementBalance") : feature === "adjustments" ? t("difference") : t("subtotal");
+  const quantityHeader = feature === "movements" ? t("movementChange") : t("quantity");
+  const headers = [t("date"), t("reference"), t("productName"), partyHeader, placeHeader, quantityHeader, amountHeader];
 
   return (
     <div className="space-y-4">
@@ -216,6 +229,7 @@ export function StockProductReport({ productId }: { productId: string }) {
         </p>
       </div>
       {error ? <p className="text-sm text-rose-500">{error}</p> : null}
+      <ReportFilterBar />
       <h2 className="text-center text-lg text-[#222]">{product?.name ?? (loading ? t("loading") : t("product"))}</h2>
       <div className="max-w-md overflow-hidden rounded-md border border-[#ececec] bg-white">
         <table className="w-full text-sm">
@@ -262,7 +276,7 @@ export function StockProductReport({ productId }: { productId: string }) {
           minWidth={900}
           getRowId={(row) => row.id}
           searchText={(row) => [row.date, row.reference, row.product, row.party, row.place, row.quantity, row.amount].join(" ")}
-          empty={loading ? t("loading") : t("noHistoryForProduct")}
+          empty={loading ? t("loading") : feature === "movements" ? t("noStockMovements") : t("noHistoryForProduct")}
           columns={[
             { id: "date", header: t("date"), sortable: true, sortValue: (row) => row.date, cell: (row) => row.date },
             {
@@ -270,45 +284,27 @@ export function StockProductReport({ productId }: { productId: string }) {
               header: t("reference"),
               sortable: true,
               sortValue: (row) => row.reference,
-              cell: (row) => (
-                <Link href={row.href} className="font-medium text-[var(--theme)]">
-                  {row.reference}
-                </Link>
-              ),
+              cell: (row) =>
+                row.href ? (
+                  <Link href={row.href} className="font-medium text-[var(--theme)]">
+                    {row.reference}
+                  </Link>
+                ) : (
+                  row.reference
+                ),
             },
             { id: "product", header: t("productName"), sortable: true, sortValue: (row) => row.product, cell: (row) => row.product },
             { id: "party", header: partyHeader, sortable: true, sortValue: (row) => row.party, cell: (row) => row.party },
             { id: "place", header: placeHeader, sortable: true, sortValue: (row) => row.place, cell: (row) => row.place },
-            { id: "quantity", header: t("quantity"), sortable: true, sortValue: (row) => row.quantity, cell: (row) => row.quantity },
+            { id: "quantity", header: quantityHeader, sortable: true, sortValue: (row) => row.quantity, cell: (row) => row.quantity },
             { id: "amount", header: amountHeader, sortable: true, sortValue: (row) => row.amount, cell: (row) => row.amount },
           ]}
           toolbar={(visible) => (
-            <>
-              <ToolbarButton
-                tone="green"
-                onClick={() =>
-                  printTable(
-                    product?.name ?? t("productReportShort"),
-                    headers,
-                    visible.map((row) => [row.date, row.reference, row.product, row.party, row.place, row.quantity, row.amount]),
-                  )
-                }
-              >
-                <FileIcon /> {t("pdf")}
-              </ToolbarButton>
-              <ToolbarButton
-                tone="red"
-                onClick={() =>
-                  downloadExcel(
-                    "product-report.xls",
-                    headers,
-                    visible.map((row) => [row.date, row.reference, row.product, row.party, row.place, row.quantity, row.amount]),
-                  )
-                }
-              >
-                <FileIcon /> {t("excel")}
-              </ToolbarButton>
-            </>
+            <ReportExports
+              title={`${product?.name ?? t("productReportShort")} - ${t(features.find((item) => item.id === feature)?.labelKey ?? "sales")}`}
+              headers={headers}
+              rows={() => visible.map((row) => [row.date, row.reference, row.product, row.party, row.place, row.quantity, row.amount])}
+            />
           )}
         />
       </section>
@@ -331,13 +327,53 @@ function lineQty(qty: number, unit: string) {
   return unit ? `${amount} ${unit}` : amount;
 }
 
+/** Three decimals are kept, because weights and lengths are sold in parts. */
+function qtyText(qty: number) {
+  return String(Math.round(qty * 1000) / 1000);
+}
+
+const movementLabels: Record<string, string> = {
+  start: "movementStart",
+  opening: "movementOpening",
+  sale: "movementSale",
+  purchase: "movementPurchase",
+  "sale-return": "movementSaleReturn",
+  "purchase-return": "movementPurchaseReturn",
+  transfer: "movementTransfer",
+  adjustment: "movementAdjustment",
+  production: "movementProduction",
+  "product-removed": "movementRemoved",
+};
+
+const movementPages: Record<string, string> = {
+  sale: "/sales",
+  purchase: "/purchases",
+  "sale-return": "/sales-return",
+  "purchase-return": "/purchases-return",
+  adjustment: "/adjustment",
+};
+
+function movementHistory(rows: StockMovement[], unit: string, t: (key: string) => string): HistoryRow[] {
+  return rows.map((row) => ({
+    id: row.id,
+    date: dayOf(row.createdAt),
+    reference: row.reference ?? "—",
+    href: row.sourceId && !row.undo && movementPages[row.kind] ? `${movementPages[row.kind]}/${row.sourceId}` : "",
+    product: row.productName,
+    party: `${t(movementLabels[row.kind] ?? "movementOther")}${row.undo ? ` (${t("movementUndone")})` : ""}`,
+    place: row.warehouseName,
+    quantity: `${row.change > 0 ? "+" : ""}${lineQty(row.change, unit)}`,
+    amount: lineQty(row.balance, unit),
+  }));
+}
+
 function tradeHistory(rows: Trade[], product: Product, unit: string, kind: "sale" | "purchase"): HistoryRow[] {
   return rows.flatMap((row) =>
     row.lines
       .filter((line) => line.productId === product.id)
       .map((line) => ({
         id: `${row.id}-${line.key}`,
-        date: row.createdAt.slice(0, 10),
+        date: documentDay(row),
         reference: row.reference,
         href: kind === "sale" ? `/sales/${row.id}` : `/purchases/${row.id}`,
         product: line.productName,
@@ -355,7 +391,7 @@ function quotationHistory(rows: Quotation[], product: Product, unit: string): Hi
       .filter((line) => line.productId === product.id)
       .map((line) => ({
         id: `${row.id}-${line.key}`,
-        date: row.createdAt.slice(0, 10),
+        date: dayOf(row.createdAt),
         reference: row.reference,
         href: `/quotations/${row.id}`,
         product: line.productName,
@@ -373,7 +409,7 @@ function returnHistory(rows: StockReturn[], product: Product, unit: string, kind
       .filter((line) => line.productId === product.id)
       .map((line) => ({
         id: `${row.id}-${line.key}`,
-        date: row.createdAt.slice(0, 10),
+        date: dayOf(row.createdAt),
         reference: row.reference,
         href: kind === "sale" ? `/sales-return/${row.id}` : `/purchases-return/${row.id}`,
         product: line.productName,
@@ -391,7 +427,7 @@ function transferHistory(rows: StockTransfer[], product: Product, unit: string):
       .filter((line) => line.productId === product.id)
       .map((line, index) => ({
         id: `${row.id}-${index}`,
-        date: row.createdAt.slice(0, 10),
+        date: dayOf(row.createdAt),
         reference: row.reference,
         href: "/transfer",
         product: line.productName,
@@ -409,7 +445,7 @@ function adjustmentHistory(rows: StockAdjustment[], product: Product, unit: stri
       .filter((line) => line.productId === product.id)
       .map((line, index) => ({
         id: `${row.id}-${index}`,
-        date: row.createdAt.slice(0, 10),
+        date: dayOf(row.createdAt),
         reference: row.reference,
         href: `/adjustment/${row.id}`,
         product: line.productName,

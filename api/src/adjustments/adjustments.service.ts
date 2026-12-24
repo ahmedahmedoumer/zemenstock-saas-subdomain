@@ -3,10 +3,13 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'node:crypto';
 import { DataSource, In, Repository } from 'typeorm';
 import { assertWarehouse } from '../access/policy.js';
-import { instantOnDay } from '../common/dates.js';
+import { instantOnDay, dayRange } from '../common/dates.js';
 import { asDay, iso, round2 } from '../common/money.js';
-import { nextReference } from '../common/reference.js';
+import { missingAsNull } from '../common/missing.js';
+import { asMap, groupBy } from '../common/lookup.js';
+import { nextReference, takeReference } from '../common/reference.js';
 import { currentActor } from '../common/actor.js';
+import { nameStockSource } from '../common/stock.js';
 import { optionalText } from '../common/text.js';
 import { Product } from '../products/entities/product.entity.js';
 import { Stock } from '../products/entities/stock.entity.js';
@@ -40,9 +43,10 @@ export class AdjustmentsService {
       this.dataSource.getRepository(Warehouse).find(),
       this.dataSource.getRepository(Product).find(),
     ]);
+    const linesOf = groupBy(lines, (line) => line.documentId);
+    const names = asMap(products);
     const warehouseId = query.warehouseId?.trim();
-    const from = query.from?.trim();
-    const to = query.to?.trim();
+    const { from, to } = dayRange(query.from, query.to);
     return rows
       .filter((row) => {
         if (warehouseId && row.warehouseId !== warehouseId) return false;
@@ -51,7 +55,11 @@ export class AdjustmentsService {
         if (to && day && day > to) return false;
         return true;
       })
-      .map((row) => this.present(row, lines, warehouses, products));
+      .map((row) => this.present(row, linesOf.get(row.id) ?? [], warehouses, products, names));
+  }
+
+  findSome(ids: string[]) {
+    return Promise.all(ids.map((id) => this.findOne(id).catch(missingAsNull))).then((rows) => rows.filter((row) => row !== null));
   }
 
   async findOne(id: string) {
@@ -66,23 +74,25 @@ export class AdjustmentsService {
   }
 
   async nextReference() {
-    const rows = await this.adjustments.find();
-    return { reference: nextReference(rows, 'AD') };
+    return {
+      reference: await nextReference(this.adjustments.manager, Adjustment, 'AD'),
+    };
   }
 
   async create(body: CreateAdjustmentDto) {
     return this.dataSource.transaction(async (manager) => {
-      const warehouse = await manager.findOne(Warehouse, { where: { id: body.warehouseId } });
+      const warehouse = await manager.findOne(Warehouse, {
+        where: { id: body.warehouseId ?? '' },
+      });
       if (!warehouse) throw new BadRequestException('Choose a warehouse');
       assertWarehouse(warehouse.id);
       const prepared = await this.prepare(manager, warehouse.id, body.lines);
       const changed = prepared.filter((line) => Math.abs(line.difference) > 0.001);
       if (!changed.length) throw new BadRequestException('Change at least one quantity so stock matches the count');
       const now = instantOnDay(body.date);
-      const existing = await manager.find(Adjustment);
       const id = randomUUID();
-      const reference = nextReference(existing, 'AD');
-      await this.apply(manager, warehouse.id, changed, 1, now);
+      const reference = await takeReference(manager, Adjustment, 'AD');
+      await this.apply(manager, warehouse.id, changed, 1, now, { id, reference });
       const adjustment = await manager.save(Adjustment, {
         id,
         reference,
@@ -102,16 +112,23 @@ export class AdjustmentsService {
           difference: line.difference,
         })),
       );
-      const products = await manager.find(Product);
+      const products = await manager.find(Product, {
+        where: { id: In(changed.map((line) => line.productId)) },
+      });
       return this.present(adjustment, stored, [warehouse], products);
     });
   }
 
   async update(id: string, body: CreateAdjustmentDto) {
     return this.dataSource.transaction(async (manager) => {
-      const adjustment = await manager.findOne(Adjustment, { where: { id } });
+      const adjustment = await manager.findOne(Adjustment, {
+        where: { id },
+        lock: { mode: 'pessimistic_write' },
+      });
       if (!adjustment) throw new NotFoundException('Adjustment not found');
-      const existing = await manager.find(AdjustmentLine, { where: { documentId: id } });
+      const existing = await manager.find(AdjustmentLine, {
+        where: { documentId: id },
+      });
       const now = new Date();
       if (existing.length) {
         await this.apply(
@@ -125,15 +142,18 @@ export class AdjustmentsService {
           })),
           -1,
           now,
+          adjustment,
         );
       }
-      const warehouse = await manager.findOne(Warehouse, { where: { id: body.warehouseId } });
+      const warehouse = await manager.findOne(Warehouse, {
+        where: { id: body.warehouseId ?? '' },
+      });
       if (!warehouse) throw new BadRequestException('Choose a warehouse');
       assertWarehouse(warehouse.id);
       const prepared = await this.prepare(manager, warehouse.id, body.lines);
       const changed = prepared.filter((line) => Math.abs(line.difference) > 0.001);
       if (!changed.length) throw new BadRequestException('Change at least one quantity so stock matches the count');
-      await this.apply(manager, warehouse.id, changed, 1, now);
+      await this.apply(manager, warehouse.id, changed, 1, now, adjustment);
       adjustment.warehouseId = warehouse.id;
       adjustment.notes = optionalText(body.notes);
       if (body.date) adjustment.createdAt = instantOnDay(body.date);
@@ -150,16 +170,23 @@ export class AdjustmentsService {
           difference: line.difference,
         })),
       );
-      const products = await manager.find(Product);
+      const products = await manager.find(Product, {
+        where: { id: In(changed.map((line) => line.productId)) },
+      });
       return this.present(adjustment, stored, [warehouse], products);
     });
   }
 
   async remove(id: string) {
     return this.dataSource.transaction(async (manager) => {
-      const adjustment = await manager.findOne(Adjustment, { where: { id } });
+      const adjustment = await manager.findOne(Adjustment, {
+        where: { id },
+        lock: { mode: 'pessimistic_write' },
+      });
       if (!adjustment) throw new NotFoundException('Adjustment not found');
-      const lines = await manager.find(AdjustmentLine, { where: { documentId: id } });
+      const lines = await manager.find(AdjustmentLine, {
+        where: { documentId: id },
+      });
       await this.apply(
         manager,
         adjustment.warehouseId,
@@ -171,6 +198,7 @@ export class AdjustmentsService {
         })),
         -1,
         new Date(),
+        adjustment,
       );
       await manager.delete(AdjustmentLine, { documentId: id });
       await manager.delete(Adjustment, { id });
@@ -178,14 +206,14 @@ export class AdjustmentsService {
     });
   }
 
-  private async prepare(
-    manager: DataSource['manager'],
-    warehouseId: string,
-    input: CreateAdjustmentDto['lines'],
-  ): Promise<PreparedLine[]> {
+  private async prepare(manager: DataSource['manager'], warehouseId: string, input: CreateAdjustmentDto['lines']): Promise<PreparedLine[]> {
     if (!Array.isArray(input) || input.length === 0) throw new BadRequestException('Add at least one product');
     const ids = [...new Set(input.map((line) => line.productId).filter((id): id is string => Boolean(id)))];
-    const products = await manager.find(Product, { where: { id: In(ids.length ? ids : ['__none__']) } });
+    const products = await manager.find(Product, {
+      where: { id: In(ids) },
+      order: { id: 'ASC' },
+      lock: { mode: 'pessimistic_write' },
+    });
     const stocks = ids.length
       ? await manager
           .createQueryBuilder(Stock, 'stock')
@@ -206,20 +234,24 @@ export class AdjustmentsService {
         throw new BadRequestException(`Counted quantity for ${product.name} must be zero or greater`);
       }
       const systemQty = round2(stocks.find((stock) => stock.productId === product.id)?.qty ?? 0);
-      lines.push({ productId: product.id, systemQty, actualQty, difference: round2(actualQty - systemQty) });
+      lines.push({
+        productId: product.id,
+        systemQty,
+        actualQty,
+        difference: round2(actualQty - systemQty),
+      });
     }
     return lines;
   }
 
-  private async apply(
-    manager: DataSource['manager'],
-    warehouseId: string,
-    lines: PreparedLine[],
-    direction: 1 | -1,
-    now: Date,
-  ) {
+  private async apply(manager: DataSource['manager'], warehouseId: string, lines: PreparedLine[], direction: 1 | -1, now: Date, adjustment: { id: string; reference: string }) {
+    await nameStockSource(manager, { kind: 'adjustment', id: adjustment.id, reference: adjustment.reference, undo: direction < 0 });
     const ids = lines.map((line) => line.productId);
-    const products = await manager.find(Product, { where: { id: In(ids) } });
+    const products = await manager.find(Product, {
+      where: { id: In(ids) },
+      order: { id: 'ASC' },
+      lock: { mode: 'pessimistic_write' },
+    });
     const stocks = await manager
       .createQueryBuilder(Stock, 'stock')
       .setLock('pessimistic_write')
@@ -251,12 +283,10 @@ export class AdjustmentsService {
     await manager.save(products);
   }
 
-  private present(row: Adjustment, lines: AdjustmentLine[], warehouses: Warehouse[], products: Product[]) {
+  private present(row: Adjustment, lines: AdjustmentLine[], warehouses: Warehouse[], products: Product[], names = asMap(products)) {
     const own = lines.filter((line) => line.documentId === row.id);
     const added = round2(own.filter((line) => Number(line.difference) > 0).reduce((sum, line) => sum + Number(line.difference), 0));
-    const reduced = round2(
-      own.filter((line) => Number(line.difference) < 0).reduce((sum, line) => sum + Math.abs(Number(line.difference)), 0),
-    );
+    const reduced = round2(own.filter((line) => Number(line.difference) < 0).reduce((sum, line) => sum + Math.abs(Number(line.difference)), 0));
     return {
       id: row.id,
       reference: row.reference,
@@ -269,7 +299,7 @@ export class AdjustmentsService {
       createdAt: iso(row.createdAt),
       createdById: row.createdById ?? null,
       lines: own.map((line) => {
-        const product = products.find((item) => item.id === line.productId);
+        const product = names.get(line.productId);
         const difference = Number(line.difference);
         return {
           productId: line.productId,

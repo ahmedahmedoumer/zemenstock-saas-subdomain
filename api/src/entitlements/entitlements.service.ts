@@ -1,7 +1,7 @@
 import { ForbiddenException, Injectable, OnModuleInit } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { currentTenantId } from '../tenancy/context.js';
-import { ALL_MODULES, readModules, type PackageModule } from './modules.js';
+import { ALL_MODULES, moduleLabel, readModules, type PackageModule } from './modules.js';
 
 export type Entitlements = {
   /** False when the stock has no package, which leaves everything open. */
@@ -55,6 +55,25 @@ export function toEntitlements(row: SubscriptionRow | undefined, now = new Date(
     maxProducts: limit(row.maxProducts),
     maxWarehouses: limit(row.maxWarehouses),
   };
+}
+
+/** Refuses a package that has ended, or one that leaves out every one of these modules. */
+export function assertPackage(entitlements: Entitlements, modules?: PackageModule[], options: { allowExpired?: boolean } = {}) {
+  if (!entitlements.restricted) return;
+  if (entitlements.expired && !options.allowExpired) {
+    const day = entitlements.expiresAt?.slice(0, 10);
+    throw new ForbiddenException({
+      statusCode: 403,
+      code: 'package_expired',
+      message: `This stock's package ended${day ? ` on ${day}` : ''}. Contact Zemen Stock to renew it.`,
+    });
+  }
+  if (!modules?.length || modules.some((id) => entitlements.modules.includes(id))) return;
+  throw new ForbiddenException({
+    statusCode: 403,
+    code: 'module_disabled',
+    message: `${moduleLabel(modules[0])} is not included in your package. Contact Zemen Stock to add it.`,
+  });
 }
 
 @Injectable()
@@ -114,10 +133,7 @@ export class EntitlementsService implements OnModuleInit {
     const allowed = kind === 'products' ? entitlements.maxProducts : entitlements.maxWarehouses;
     if (allowed == null || existing + adding <= allowed) return;
     const noun = kind === 'products' ? 'products' : 'warehouses';
-    const detail =
-      adding > 1
-        ? `You have ${existing} and this would add ${adding}.`
-        : `You already have ${existing}.`;
+    const detail = adding > 1 ? `You have ${existing} and this would add ${adding}.` : `You already have ${existing}.`;
     throw new ForbiddenException({
       statusCode: 403,
       code: 'limit_reached',

@@ -1,6 +1,7 @@
 import { Column, CreateDateColumn, Entity, PrimaryColumn, Index } from 'typeorm';
 import type { PersonRole } from '../../common/enums.js';
 
+@Index('IDX_people_tenant_role', ['tenantId', 'role'])
 @Entity('people')
 export class Person {
   @PrimaryColumn()
@@ -40,6 +41,10 @@ export class Person {
 
   @Column({ default: false })
   owner: boolean;
+
+  /** Set while the person's login is switched off for this stock. */
+  @Column({ type: 'timestamptz', nullable: true })
+  disabledAt: Date | null;
 
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;

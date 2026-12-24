@@ -277,6 +277,8 @@ export type Person = {
   returnDue: number;
   permissionGroupId: string | null;
   owner?: boolean;
+  /** False while the person's account is switched off. */
+  active?: boolean;
 };
 
 export type Bank = {
@@ -443,8 +445,62 @@ export async function withPayslip<T extends Record<string, unknown>>(method: Pay
   return { ...body, payslipUrl: uploaded.url };
 }
 
-export function getTransactions(params?: { bankId?: string }) {
+export type RangeParams = { from?: string; to?: string; warehouseId?: string };
+
+export function getTransactions(params?: RangeParams & { bankId?: string }) {
   return request<LedgerTransaction[]>(withQuery("/transactions", params));
+}
+
+export type StockMovement = {
+  id: string;
+  productId: string;
+  productName: string;
+  productCode: string;
+  unit: string;
+  warehouseId: string;
+  warehouseName: string;
+  change: number;
+  balance: number;
+  kind: string;
+  undo: boolean;
+  sourceId: string | null;
+  reference: string | null;
+  createdByName: string | null;
+  createdAt: string;
+};
+
+export type StockSummary = {
+  recordedSince: string | null;
+  items: { productId: string; opening: number; received: number; issued: number; closing: number }[];
+};
+
+export function getStockMovements(params: RangeParams & { productId?: string }) {
+  return request<StockMovement[]>(withQuery("/stock-movements", params), { noStore: true });
+}
+
+export function getStockSummary(params: RangeParams) {
+  return request<StockSummary>(withQuery("/stock-movements/summary", params), { noStore: true });
+}
+
+export type AuditLog = {
+  id: string;
+  actorName: string | null;
+  action: string;
+  entityId: string;
+  entityName: string | null;
+  createdAt: string;
+};
+
+export function getAuditLogs(params: { page?: number; limit?: number; entityId?: string } = {}) {
+  return request<PageResult<AuditLog>>(withQuery("/audit-logs", params), { noStore: true });
+}
+
+export function setPersonActive(id: string, active: boolean) {
+  return request<Person>(`/people/${id}/status`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ active }),
+  });
 }
 
 export type TradesListParams = {
@@ -470,8 +526,8 @@ export type ListFilterParams = {
   bankId?: string;
 };
 
-export function getPurchases() {
-  return request<Trade[]>("/purchases");
+export function getPurchases(params?: RangeParams) {
+  return request<Trade[]>(withQuery("/purchases", params));
 }
 
 export function getPurchasesPage(params: TradesListParams) {
@@ -510,8 +566,8 @@ export function deletePurchase(id: string) {
   return request<{ deleted: boolean }>(`/purchases/${id}`, { method: "DELETE" });
 }
 
-export function getSales() {
-  return request<Trade[]>("/sales");
+export function getSales(params?: RangeParams) {
+  return request<Trade[]>(withQuery("/sales", params));
 }
 
 export function getSalesPage(params: TradesListParams) {
@@ -721,8 +777,8 @@ function returnBase(kind: ReturnKind) {
   return kind === "sale" ? "/sale-returns" : "/purchase-returns";
 }
 
-export function getReturns(kind: ReturnKind) {
-  return request<StockReturn[]>(returnBase(kind));
+export function getReturns(kind: ReturnKind, params?: RangeParams) {
+  return request<StockReturn[]>(withQuery(returnBase(kind), params));
 }
 
 export function getReturn(kind: ReturnKind, id: string) {
@@ -1488,6 +1544,7 @@ export type CompanySettings = {
   allowNegativeSale: boolean;
   defaultCustomerId: string | null;
   defaultWarehouseId: string | null;
+  language: string;
 };
 
 export function getCompanySettings() {

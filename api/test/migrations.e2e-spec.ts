@@ -10,7 +10,10 @@ describe('migrations', () => {
   let client: Client;
 
   function source() {
-    return new DataSource({ ...databaseOptions((key) => (key === 'DB_DATABASE' ? database.name : process.env[key])), migrationsRun: false });
+    return new DataSource({
+      ...databaseOptions((key) => (key === 'DB_DATABASE' ? database.name : process.env[key])),
+      migrationsRun: false,
+    });
   }
 
   async function pendingChanges(dataSource: DataSource) {
@@ -41,7 +44,7 @@ describe('migrations', () => {
     await client.query('drop table recipe_lines');
     await client.query(`insert into warehouses (id, name, phone, email, "createdAt") values ('w1', 'Bole', '', '', now())`);
     const dataSource = await source().initialize();
-    expect(await dataSource.runMigrations()).toHaveLength(2);
+    expect(await dataSource.runMigrations()).toHaveLength(8);
     expect(await pendingChanges(dataSource)).toEqual([]);
     expect((await client.query('select name from warehouses')).rows).toEqual([{ name: 'Bole' }]);
     expect(await dataSource.runMigrations()).toEqual([]);

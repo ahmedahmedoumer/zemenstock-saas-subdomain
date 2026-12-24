@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'node:crypto';
 import { Repository } from 'typeorm';
-import { optionalText } from '../common/text.js';
+import { optionalText, requiredText } from '../common/text.js';
 import { referenceCache } from '../common/tenant-cache.js';
 import { EntitlementsService } from '../entitlements/entitlements.service.js';
 import { Stock } from '../products/entities/stock.entity.js';
@@ -81,8 +81,7 @@ export class WarehousesService {
   }
 
   private parse(body: CreateWarehouseDto | UpdateWarehouseDto) {
-    const name = body.name?.trim() ?? '';
-    if (!name) throw new BadRequestException('Warehouse name is required');
+    const name = requiredText(body.name, 'Warehouse name');
     const email = optionalText(body.email);
     if (email && !email.includes('@')) throw new BadRequestException('Enter a valid email');
     return {

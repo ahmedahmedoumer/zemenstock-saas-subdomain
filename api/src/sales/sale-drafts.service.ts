@@ -6,8 +6,9 @@ import { assertWarehouse } from '../access/policy.js';
 import { currentActor } from '../common/actor.js';
 import type { PaymentMethod, PaymentStatus } from '../common/enums.js';
 import { payableAmount, resolveLineTax, taxTypeOf, tradeUnit } from '../common/line-tax.js';
-import { iso, round2 } from '../common/money.js';
-import { nextReference } from '../common/reference.js';
+import { dayOf, iso, round2 } from '../common/money.js';
+import { inOneTransaction } from '../common/one-transaction.js';
+import { holdLock, nextReference, takeReference } from '../common/reference.js';
 import { optionalText } from '../common/text.js';
 import { Person } from '../people/entities/person.entity.js';
 import { Product } from '../products/entities/product.entity.js';
@@ -55,7 +56,10 @@ export class SaleDraftsService {
   async findOne(id: string) {
     const row = await this.require(id);
     const [lines, people, warehouses, products, sales] = await Promise.all([
-      this.lines.find({ where: { documentId: id }, order: { sortOrder: 'ASC' } }),
+      this.lines.find({
+        where: { documentId: id },
+        order: { sortOrder: 'ASC' },
+      }),
       this.people.find(),
       this.warehouses.find(),
       this.products.find(),
@@ -65,19 +69,20 @@ export class SaleDraftsService {
   }
 
   async nextReference() {
-    const rows = await this.drafts.find();
-    return { reference: nextReference(rows, 'SD') };
+    return {
+      reference: await nextReference(this.drafts.manager, SaleDraft, 'SD'),
+    };
   }
 
   async create(body: CreateTradeDto) {
-    const saved = await this.write(null, body);
+    const saved = await inOneTransaction(this.drafts.manager.dataSource, () => this.write(null, body));
     return this.findOne(saved.id);
   }
 
   async update(id: string, body: CreateTradeDto) {
     const current = await this.require(id);
     this.assertPending(current);
-    await this.write(current, body);
+    await inOneTransaction(this.drafts.manager.dataSource, () => this.write(current, body));
     return this.findOne(id);
   }
 
@@ -89,11 +94,23 @@ export class SaleDraftsService {
     return { deleted: true };
   }
 
+  /** The sale and the approval are saved together, and a second approval waits and is then refused. */
   async approve(id: string) {
+    await inOneTransaction(this.drafts.manager.dataSource, async () => {
+      await holdLock(this.drafts.manager, `draft:${id}`);
+      await this.approveNow(id);
+    });
+    return this.findOne(id);
+  }
+
+  private async approveNow(id: string) {
     const owner = await this.requireOwner();
     const current = await this.require(id);
     this.assertPending(current);
-    const lines = await this.lines.find({ where: { documentId: id }, order: { sortOrder: 'ASC' } });
+    const lines = await this.lines.find({
+      where: { documentId: id },
+      order: { sortOrder: 'ASC' },
+    });
     const sale = await this.salesService.create({
       partyId: current.partyId,
       warehouseId: current.warehouseId,
@@ -120,7 +137,6 @@ export class SaleDraftsService {
     current.approvedById = owner.id;
     current.approvedAt = new Date();
     await this.drafts.save(current);
-    return this.findOne(id);
   }
 
   async reject(id: string) {
@@ -135,9 +151,13 @@ export class SaleDraftsService {
   }
 
   private async write(current: SaleDraft | null, body: CreateTradeDto) {
-    const customer = await this.people.findOne({ where: { id: body.partyId, role: 'customer' } });
+    const customer = await this.people.findOne({
+      where: { id: body.partyId ?? '', role: 'customer' },
+    });
     if (!customer) throw new BadRequestException('Choose a customer');
-    const warehouse = await this.warehouses.findOne({ where: { id: body.warehouseId } });
+    const warehouse = await this.warehouses.findOne({
+      where: { id: body.warehouseId ?? '' },
+    });
     if (!warehouse) throw new BadRequestException('Choose a warehouse');
     assertWarehouse(warehouse.id);
     const parsed = await this.parseLines(body.lines);
@@ -149,7 +169,7 @@ export class SaleDraftsService {
     const fulfillment = body.fulfillmentStatus ?? 'delivered';
     if (!fulfillmentStatuses.has(fulfillment)) throw new BadRequestException('Choose a status');
     const id = current?.id ?? randomUUID();
-    const reference = current?.reference ?? nextReference(await this.drafts.find(), 'SD');
+    const reference = current?.reference ?? (await takeReference(this.drafts.manager, SaleDraft, 'SD'));
     await this.drafts.save({
       id,
       reference,
@@ -194,20 +214,33 @@ export class SaleDraftsService {
     const status = body.paymentStatus;
     if (!status || !paymentStatuses.has(status as PaymentStatus)) throw new BadRequestException('Choose a payment status');
     const paymentStatus = status as PaymentStatus;
-    if (paymentStatus === 'pending') return { status: paymentStatus, method: null, bankId: null, paidAmount: 0 };
+    if (paymentStatus === 'pending')
+      return {
+        status: paymentStatus,
+        method: null,
+        bankId: null,
+        paidAmount: 0,
+      };
     const method = body.paymentMethod;
     if (!method || !paymentMethods.has(method as PaymentMethod)) throw new BadRequestException('Choose a payment method');
     const paidAmount = paymentStatus === 'paid' ? grandTotal : round2(Number(body.paidAmount));
     if (paymentStatus === 'partial' && (!Number.isFinite(paidAmount) || paidAmount <= 0 || paidAmount >= grandTotal)) {
       throw new BadRequestException('Partial payment must be more than zero and less than the total');
     }
-    return { status: paymentStatus, method: method as PaymentMethod, bankId: method === 'bank' ? body.bankId ?? null : null, paidAmount };
+    return {
+      status: paymentStatus,
+      method: method as PaymentMethod,
+      bankId: method === 'bank' ? (body.bankId ?? null) : null,
+      paidAmount,
+    };
   }
 
   private async parseLines(input: CreateTradeDto['lines']) {
     if (!Array.isArray(input) || input.length === 0) throw new BadRequestException('Add at least one product');
     const ids = [...new Set(input.map((line) => line.productId).filter((id): id is string => Boolean(id)))];
-    const products = await this.products.find({ where: { id: In(ids.length ? ids : ['__none__']) } });
+    const products = await this.products.find({
+      where: { id: In(ids.length ? ids : ['__none__']) },
+    });
     return input.map((line) => {
       const product = products.find((item) => item.id === line.productId);
       if (!product) throw new BadRequestException('Choose a product');
@@ -262,14 +295,7 @@ export class SaleDraftsService {
     return person;
   }
 
-  private present(
-    row: SaleDraft,
-    lines: SaleDraftLine[],
-    people: Person[],
-    warehouses: Warehouse[],
-    products: Product[],
-    sales: Sale[],
-  ) {
+  private present(row: SaleDraft, lines: SaleDraftLine[], people: Person[], warehouses: Warehouse[], products: Product[], sales: Sale[]) {
     const own = lines.filter((line) => line.documentId === row.id).sort((left, right) => left.sortOrder - right.sortOrder);
     const viewLines = own.map((line, index) => {
       const product = products.find((item) => item.id === line.productId);
@@ -314,7 +340,7 @@ export class SaleDraftsService {
       bankId: row.bankId,
       fulfillmentStatus: row.fulfillmentStatus,
       notes: row.notes,
-      date: row.date ?? iso(row.createdAt).slice(0, 10),
+      date: row.date ?? dayOf(row.createdAt),
       createdAt: iso(row.createdAt),
       createdById: row.createdById,
       status: row.status satisfies SaleDraftStatus,

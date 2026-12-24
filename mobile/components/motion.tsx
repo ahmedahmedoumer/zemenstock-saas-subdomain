@@ -14,6 +14,7 @@ import {
 } from "react-native";
 import Animated, { Easing, FadeInDown, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { tr } from "@/lib/i18n-text";
 import { useTheme } from "@/lib/theme";
 
 export const springy = { damping: 18, stiffness: 220, mass: 0.8 } as const;
@@ -157,7 +158,7 @@ export function BottomSheet({
     <Modal visible transparent animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
       <KeyboardAvoidingView behavior="padding" style={styles.fill}>
         <Animated.View style={[StyleSheet.absoluteFill, styles.backdrop, backdrop]} />
-        <Pressable style={styles.fill} accessibilityLabel="Close" onPress={onClose} />
+        <Pressable style={styles.fill} accessibilityLabel={tr("Close")} onPress={onClose} />
         <Animated.View
           onLayout={(event) => {
             sheetHeight.value = event.nativeEvent.layout.height;
@@ -178,6 +179,9 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   backdrop: { backgroundColor: "#000000" },
   sheet: {
+    width: "100%",
+    maxWidth: 640,
+    alignSelf: "center",
     backgroundColor: "#ffffff",
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,

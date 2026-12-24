@@ -6,6 +6,7 @@ import { StatusBar } from "expo-status-bar";
 import { colorScheme } from "nativewind";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
+import { useAccountStatus } from "@/lib/account-status";
 import { useI18n } from "@/lib/i18n";
 import { useScanPref } from "@/lib/scan-pref";
 import { themeVars, useTheme } from "@/lib/theme";
@@ -20,6 +21,8 @@ export default function RootLayout() {
         },
       }),
   );
+  const language = useI18n((state) => state.language);
+  const languageReady = useI18n((state) => state.ready);
   const hydrateI18n = useI18n((state) => state.hydrate);
   const hydrateTheme = useTheme((state) => state.hydrate);
   const hydrateScanPref = useScanPref((state) => state.hydrate);
@@ -30,6 +33,7 @@ export default function RootLayout() {
     void hydrateI18n();
     void hydrateTheme();
     void hydrateScanPref();
+    void useAccountStatus.getState().hydrate();
   }, [hydrateI18n, hydrateTheme, hydrateScanPref]);
 
   useEffect(() => {
@@ -40,7 +44,9 @@ export default function RootLayout() {
     <QueryClientProvider client={client}>
       <StatusBar style={resolved === "dark" ? "light" : "dark"} />
       <View style={[{ flex: 1, backgroundColor: colors.canvas }, themeVars[resolved]]}>
-      <Stack
+      {/* A new key draws every open screen again in the chosen language, where the person was. */}
+      {languageReady ? <Stack
+        key={language}
         screenOptions={{
           headerShown: false,
           contentStyle: { backgroundColor: colors.canvas },
@@ -51,8 +57,9 @@ export default function RootLayout() {
         <Stack.Screen name="onboarding" />
         <Stack.Screen name="login" />
         <Stack.Screen name="register" />
+        <Stack.Screen name="setup" />
         <Stack.Screen name="(app)" />
-      </Stack>
+      </Stack> : null}
       </View>
     </QueryClientProvider>
   );

@@ -1,10 +1,11 @@
-import { Logger, ValidationPipe } from '@nestjs/common';
+import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { NextFunction, Request, Response } from 'express';
 import { DataSource } from 'typeorm';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { BodyPipe } from './common/body.pipe.js';
 import { bindActor } from './auth/actor-context.js';
 import { AppModule, ObserveInstrument } from './app.module.js';
 import { assertApiProductionConfig, envValue, isProduction, isStorefrontPath, storefrontEnabled } from './production.js';
@@ -58,6 +59,7 @@ async function bootstrap() {
       'Authorization',
       'x-tenant-slug',
       'x-store-key',
+      'x-account-id',
       // Older phone builds still send this. It is accepted from the browser check and then ignored.
       'x-actor-id',
       'x-internal-token',
@@ -86,10 +88,7 @@ async function bootstrap() {
     void bindActor(dataSource, req, res, next);
   });
   app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      transform: true,
-    }),
+    new BodyPipe(),
   );
   mkdirSync(join(process.cwd(), 'uploads'), { recursive: true });
   app.useStaticAssets(join(process.cwd(), 'uploads'), {

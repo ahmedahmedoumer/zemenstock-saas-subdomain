@@ -199,7 +199,7 @@ export class HrmService {
     const allowed = new Set(people.map((person) => person.id));
     const seen = new Set<string>();
     const prepared = lines.map((line) => {
-      const personId = typeof line.personId === 'string' ? line.personId : '';
+      const personId = typeof line?.personId === 'string' ? line.personId : '';
       if (!allowed.has(personId) || seen.has(personId)) throw new BadRequestException('Choose a user.');
       seen.add(personId);
       const clockIn = line.clockIn !== undefined ? timeOrNull(line.clockIn) : line.time === undefined ? undefined : timeOrNull(line.time);
@@ -332,7 +332,7 @@ export class HrmService {
     let leaveTypeName: string | null = null;
     let paid = true;
     if (typeof body.leaveTypeId === 'string' && body.leaveTypeId) {
-      const type = await this.leaveTypes.findOne({ where: { id: body.leaveTypeId } });
+      const type = await this.leaveTypes.findOne({ where: { id: body.leaveTypeId ?? '' } });
       if (!type) throw new BadRequestException('Choose a leave type.');
       const maxDays = type.maxDays || 30;
       if (span > maxDays) throw new BadRequestException(`This leave type allows up to ${maxDays} days.`);
@@ -430,7 +430,7 @@ export class HrmService {
     const byPerson = new Map(existing.map((row) => [row.personId, row]));
     const seen = new Set<string>();
     const prepared = lines.map((line) => {
-      const personId = typeof line.personId === 'string' ? line.personId : '';
+      const personId = typeof line?.personId === 'string' ? line.personId : '';
       if (!allowed.has(personId) || seen.has(personId)) throw new BadRequestException('Choose a user.');
       seen.add(personId);
       const monthlySalary = round2(Number(line.monthlySalary));

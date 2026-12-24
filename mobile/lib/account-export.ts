@@ -1,18 +1,19 @@
 import type { Bank, LedgerTransaction } from "@/lib/api";
 import { money, prettyDay } from "@/lib/format";
+import { tr } from "@/lib/i18n-text";
 
 export const accountExportColumns = [
-  { id: "account", label: "Account" },
-  { id: "accountNumber", label: "Account number" },
-  { id: "accountType", label: "Account type" },
-  { id: "date", label: "Date" },
-  { id: "reference", label: "Reference" },
-  { id: "type", label: "Transaction type" },
-  { id: "party", label: "Party" },
-  { id: "method", label: "Method" },
-  { id: "direction", label: "Direction" },
-  { id: "amount", label: "Amount" },
-  { id: "payslip", label: "Payslip" },
+  { id: "account", get label() { return tr("Account"); } },
+  { id: "accountNumber", get label() { return tr("Account number"); } },
+  { id: "accountType", get label() { return tr("Account type"); } },
+  { id: "date", get label() { return tr("Date"); } },
+  { id: "reference", get label() { return tr("Reference"); } },
+  { id: "type", get label() { return tr("Transaction type"); } },
+  { id: "party", get label() { return tr("Party"); } },
+  { id: "method", get label() { return tr("Method"); } },
+  { id: "direction", get label() { return tr("Direction"); } },
+  { id: "amount", get label() { return tr("Amount"); } },
+  { id: "payslip", get label() { return tr("Payslip"); } },
 ] as const;
 
 export type AccountExportColumn = (typeof accountExportColumns)[number]["id"];
@@ -47,22 +48,22 @@ export function accountExportRows(transactions: LedgerTransaction[], banks: Bank
 function cellValue(column: AccountExportColumn, transaction: LedgerTransaction, bank: Bank | null) {
   if (column === "account") return bank?.name ?? transaction.bankName ?? "";
   if (column === "accountNumber") return bank?.accountNumber ?? "";
-  if (column === "accountType") return (bank?.kind ?? "bank") === "cash" ? "Cash" : "Bank";
+  if (column === "accountType") return (bank?.kind ?? "bank") === "cash" ? tr("Cash") : tr("Bank");
   if (column === "date") return prettyDay(transaction.createdAt);
   if (column === "reference") return transaction.reference;
   if (column === "type") return sourceLabel(transaction.source);
   if (column === "party") return transaction.partyName;
-  if (column === "method") return transaction.method === "bank" ? "Transfer" : "Cash";
-  if (column === "direction") return transaction.direction === "in" ? "In" : "Out";
+  if (column === "method") return transaction.method === "bank" ? tr("Transfer") : tr("Cash");
+  if (column === "direction") return transaction.direction === "in" ? tr("In") : tr("Out");
   if (column === "amount") return money(transaction.amount);
   return transaction.payslipUrl ?? "";
 }
 
 function sourceLabel(source: string) {
-  if (source === "sale") return "Sale";
-  if (source === "purchase") return "Purchase";
-  if (source === "expense") return "Expense";
-  if (source === "sale-return") return "Sale return";
-  if (source === "purchase-return") return "Purchase return";
+  if (source === "sale") return tr("Sale");
+  if (source === "purchase") return tr("Purchase");
+  if (source === "expense") return tr("Expense");
+  if (source === "sale-return") return tr("Sale return");
+  if (source === "purchase-return") return tr("Purchase return");
   return source;
 }

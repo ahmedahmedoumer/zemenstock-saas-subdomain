@@ -18,6 +18,10 @@ export class SyncOperationDto {
 
   @Allow()
   idempotencyKey?: string;
+
+  /** When the person made the change, which can be long before it is sent. */
+  @Allow()
+  madeAt?: string;
 }
 
 export class SyncPushDto {

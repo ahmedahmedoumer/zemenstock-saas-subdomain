@@ -4,31 +4,31 @@ import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 import { authUrl } from "@/lib/config";
 import { serverUnreachableMessage } from "@/lib/tenant";
+import { webStore } from "@/lib/web-store";
 
 const webTokenKey = "zemen-session-token";
 
 function readWebToken() {
-  if (Platform.OS !== "web" || typeof localStorage === "undefined") return null;
-  return localStorage.getItem(webTokenKey);
+  return Platform.OS === "web" ? (webStore()?.getItem(webTokenKey) ?? null) : null;
 }
 
 function writeWebToken(token: string | null) {
-  if (Platform.OS !== "web" || typeof localStorage === "undefined") return;
-  if (token) localStorage.setItem(webTokenKey, token);
-  else localStorage.removeItem(webTokenKey);
+  if (Platform.OS !== "web") return;
+  if (token) webStore()?.setItem(webTokenKey, token);
+  else webStore()?.removeItem(webTokenKey);
 }
 
 const webStorage = {
-  getItem: (key: string) => (typeof localStorage === "undefined" ? null : localStorage.getItem(key)),
+  getItem: (key: string) => webStore()?.getItem(key) ?? null,
   setItem: (key: string, value: string) => {
-    localStorage.setItem(key, value);
+    webStore()?.setItem(key, value);
   },
-  getItemAsync: async (key: string) => (typeof localStorage === "undefined" ? null : localStorage.getItem(key)),
+  getItemAsync: async (key: string) => webStore()?.getItem(key) ?? null,
   setItemAsync: async (key: string, value: string) => {
-    localStorage.setItem(key, value);
+    webStore()?.setItem(key, value);
   },
   deleteItemAsync: async (key: string) => {
-    localStorage.removeItem(key);
+    webStore()?.removeItem(key);
   },
 };
 

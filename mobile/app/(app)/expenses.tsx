@@ -12,6 +12,7 @@ import { Pager, usePage } from "@/components/list-controls";
 import { Button, Field, FormFooter, Loading, Message, Notice, shadow } from "@/components/ui";
 import { Expense, createExpense, createExpenseCategory } from "@/lib/api";
 import { day, money, prettyDay } from "@/lib/format";
+import { tr } from "@/lib/i18n-text";
 import { queryKeys, useExpenseCategories, useExpenses, useWarehouses } from "@/lib/queries";
 import { exportCsv, exportPdf } from "@/lib/table-file";
 
@@ -110,7 +111,7 @@ function ExpensesScreen() {
   ]);
 
   if (expenses.isPending) return <Loading />;
-  if (expenses.isError) return <Message title="Could not load expenses" detail={expenses.error.message} />;
+  if (expenses.isError) return <Message title={tr("Could not load expenses")} detail={expenses.error.message} />;
 
   const categoryOptions = (categories.data ?? []).map((category) => ({ id: category.id, title: category.name }));
 
@@ -119,9 +120,9 @@ function ExpensesScreen() {
       <View className="flex-1 bg-canvas">
         <ScrollView className="flex-1" contentContainerClassName="gap-3 p-4" keyboardShouldPersistTaps="handled">
           <SelectField
-            label="Category"
+            label={tr("Category")}
             value={categoryId}
-            placeholder={categoryOptions.length ? "Choose a category" : "No categories yet"}
+            placeholder={categoryOptions.length ? tr("Choose a category") : tr("No categories yet")}
             options={categoryOptions}
             onChange={setCategoryId}
             onAdd={() => {
@@ -130,25 +131,25 @@ function ExpensesScreen() {
             }}
           />
           <SelectField
-            label="Warehouse"
+            label={tr("Warehouse")}
             value={warehouseId}
-            placeholder="Choose a warehouse"
+            placeholder={tr("Choose a warehouse")}
             options={(warehouses.data ?? []).map((warehouse) => ({ id: warehouse.id, title: warehouse.name }))}
             onChange={setWarehouseId}
           />
-          <DateField label="Date" value={expenseDate} onChange={setExpenseDate} />
-          <Field label="Amount" value={amount} onChangeText={setAmount} keyboard="decimal-pad" placeholder="0.00" />
-          <Field label="Details" value={details} onChangeText={setDetails} placeholder="Optional note" />
+          <DateField label={tr("Date")} value={expenseDate} onChange={setExpenseDate} />
+          <Field label={tr("Amount")} value={amount} onChangeText={setAmount} keyboard="decimal-pad" placeholder="0.00" />
+          <Field label={tr("Details")} value={details} onChangeText={setDetails} placeholder={tr("Optional note")} />
         </ScrollView>
         <FormFooter>
           {error ? <Notice text={error} /> : null}
-          <Button label="Cancel" tone="plain" onPress={() => setOpen(false)} />
-          <Button label={mutation.isPending ? "Saving..." : "Save expense"} disabled={mutation.isPending} onPress={save} />
+          <Button label={tr("Cancel")} tone="plain" onPress={() => setOpen(false)} />
+          <Button label={mutation.isPending ? tr("Saving...") : tr("Save expense")} disabled={mutation.isPending} onPress={save} />
         </FormFooter>
-        <FormSheet visible={categoryOpen} title="New category" onClose={() => setCategoryOpen(false)}>
-          <Field label="Name" value={categoryName} onChangeText={setCategoryName} placeholder="Category name" />
+        <FormSheet visible={categoryOpen} title={tr("New category")} onClose={() => setCategoryOpen(false)}>
+          <Field label={tr("Name")} value={categoryName} onChangeText={setCategoryName} placeholder={tr("Category name")} />
           {error ? <Notice text={error} /> : null}
-          <Button label={categoryMutation.isPending ? "Saving..." : "Add"} disabled={categoryMutation.isPending} onPress={saveCategory} />
+          <Button label={categoryMutation.isPending ? tr("Saving...") : tr("Add")} disabled={categoryMutation.isPending} onPress={saveCategory} />
         </FormSheet>
       </View>
     );
@@ -158,7 +159,7 @@ function ExpensesScreen() {
     <View className="flex-1 bg-canvas">
       <View className="gap-2 px-4 pt-3">
         <Pressable onPress={() => router.push("/expenses-categories" as never)} className="items-center rounded-xl bg-card px-3 py-3">
-          <Text className="text-sm font-semibold text-brand">Expense categories</Text>
+          <Text className="text-sm font-semibold text-brand">{tr("Expense categories")}</Text>
         </Pressable>
         <ListActions
           onFilter={() => {
@@ -177,7 +178,7 @@ function ExpensesScreen() {
       </ActionBar>
       <FilterSheet
         visible={filterOpen}
-        title="Filter expenses"
+        title={tr("Filter expenses")}
         onClose={() => setFilterOpen(false)}
         onApply={() => {
           setApplied(draft);
@@ -189,30 +190,30 @@ function ExpensesScreen() {
         }}
       >
         <SelectField
-          label="Category"
+          label={tr("Category")}
           value={draft.categoryId || null}
-          placeholder="All categories"
+          placeholder={tr("All categories")}
           options={categoryOptions}
           onChange={(next) => setDraft({ ...draft, categoryId: next })}
           allowClear
         />
         <SelectField
-          label="Warehouse"
+          label={tr("Warehouse")}
           value={draft.warehouseId || null}
-          placeholder="All warehouses"
+          placeholder={tr("All warehouses")}
           options={(warehouses.data ?? []).map((warehouse) => ({ id: warehouse.id, title: warehouse.name }))}
           onChange={(next) => setDraft({ ...draft, warehouseId: next })}
           allowClear
         />
-        <DateField label="From" value={draft.from} onChange={(from) => setDraft({ ...draft, from })} />
-        <DateField label="To" value={draft.to} onChange={(to) => setDraft({ ...draft, to })} />
+        <DateField label={tr("From")} value={draft.from} onChange={(from) => setDraft({ ...draft, from })} />
+        <DateField label={tr("To")} value={draft.to} onChange={(to) => setDraft({ ...draft, to })} />
         <SelectField
-          label="Payment"
+          label={tr("Payment")}
           value={draft.paymentMethod || null}
-          placeholder="All payments"
+          placeholder={tr("All payments")}
           options={[
-            { id: "cash", title: "Cash" },
-            { id: "bank", title: "Bank" },
+            { id: "cash", title: tr("Cash") },
+            { id: "bank", title: tr("Bank") },
           ]}
           onChange={(paymentMethod) => setDraft({ ...draft, paymentMethod })}
           allowClear
@@ -225,7 +226,7 @@ function ExpensesScreen() {
 function FlashListPlaceholder({ rows }: { rows: Expense[] }) {
   return (
     <ScrollView className="flex-1" contentContainerStyle={{ padding: 16, paddingBottom: 72 }}>
-      {rows.length === 0 ? <Message title="No expenses yet" fill={false} /> : null}
+      {rows.length === 0 ? <Message title={tr("No expenses yet")} fill={false} /> : null}
       {rows.map((item) => (
         <ExpenseRow key={item.id} expense={item} />
       ))}

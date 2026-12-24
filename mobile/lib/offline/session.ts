@@ -1,6 +1,8 @@
 import { readStored, writeStored, deleteStored } from "@/lib/device-store";
-import { bindTenant, releaseTenant } from "@/lib/offline/context";
-import { lastSeenTenantId } from "@/lib/http";
+import { useAccountStatus } from "@/lib/account-status";
+import { bindTenant, currentSession, releaseTenant } from "@/lib/offline/context";
+import { deleteTenantDatabase } from "@/lib/offline/db";
+import { stopSynchronizing } from "@/lib/offline/engine";
 
 const SESSION_KEY = "zemen-offline-session";
 
@@ -9,21 +11,13 @@ export type OfflineAuthSession = {
   email: string;
   name: string | null;
   tenantSlug: string;
-  tenantId: string | null;
   savedAt: string;
 };
 
-export async function persistOfflineSession(input: Omit<OfflineAuthSession, "savedAt" | "tenantId"> & { tenantId?: string | null }) {
-  const record: OfflineAuthSession = {
-    userId: input.userId,
-    email: input.email,
-    name: input.name,
-    tenantSlug: input.tenantSlug,
-    tenantId: input.tenantId ?? lastSeenTenantId(),
-    savedAt: new Date().toISOString(),
-  };
+export async function persistOfflineSession(input: Omit<OfflineAuthSession, "savedAt">) {
+  const record: OfflineAuthSession = { ...input, savedAt: new Date().toISOString() };
   await writeStored(SESSION_KEY, JSON.stringify(record));
-  await bindTenant({ slug: record.tenantSlug, tenantId: record.tenantId, userId: record.userId, email: record.email });
+  await bindTenant({ slug: record.tenantSlug, userId: record.userId, email: record.email });
   return record;
 }
 
@@ -37,14 +31,19 @@ export async function readOfflineSession() {
   }
 }
 
+/** Signs out of this phone: the saved login and the stock's records both go. */
 export async function clearOfflineSession() {
+  const slug = currentSession()?.slug ?? (await readOfflineSession())?.tenantSlug;
   await deleteStored(SESSION_KEY);
+  useAccountStatus.getState().setOff(false);
+  await stopSynchronizing();
   await releaseTenant();
+  if (slug) await deleteTenantDatabase(slug);
 }
 
 export async function restoreOfflineSession(slug: string | null) {
   const saved = await readOfflineSession();
   if (!saved || !slug || saved.tenantSlug !== slug) return null;
-  await bindTenant({ slug: saved.tenantSlug, tenantId: saved.tenantId, userId: saved.userId, email: saved.email });
+  await bindTenant({ slug: saved.tenantSlug, userId: saved.userId, email: saved.email });
   return saved;
 }

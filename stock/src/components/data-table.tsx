@@ -90,6 +90,7 @@ export function DataTable<T>({
   getRowId: (row: T) => string;
   searchText: (row: T) => string;
   searchPlaceholder?: string;
+  /** Gets every row that matches the search. A table paged by the server only has the current page. */
   toolbar?: (rows: T[]) => ReactNode;
   selectable?: boolean;
   empty?: string;
@@ -176,7 +177,7 @@ export function DataTable<T>({
   }
 
   return (
-    <section className="overflow-hidden rounded-lg border border-[#ececec] bg-white">
+    <section className="surface overflow-hidden">
       <div className="flex flex-col gap-3 px-3 py-3 sm:px-4 sm:py-4 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex min-w-0 flex-1 flex-col gap-2">
           {title ? <h2 className="text-base font-semibold text-zinc-800 sm:text-lg">{title}</h2> : null}
@@ -202,14 +203,14 @@ export function DataTable<T>({
         </div>
         {toolbar ? (
           <div className="tg-toolbar grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:justify-end [&>*:only-child]:col-span-2 [&>*]:w-full sm:[&>*]:w-auto">
-            {toolbar(visible)}
+            {toolbar(server ? visible : filtered)}
           </div>
         ) : null}
       </div>
       <div className="overflow-x-auto">
-        <table className="record-table w-full border-collapse text-left text-sm text-[#666]" style={{ minWidth }}>
+        <table className="record-table w-full border-collapse text-left text-sm text-foreground/80" style={{ minWidth }}>
           <thead>
-            <tr className="border-y border-[#efefef] text-[13px] text-[#9a9a9a]">
+            <tr className="border-y border-border bg-muted/50 text-[12px] text-muted-foreground">
               {selectable ? (
                 <th className="w-10 px-3 py-3 font-medium">
                   <input type="checkbox" checked={allSelected} onChange={toggleAll} aria-label={t("all")} />
@@ -218,7 +219,7 @@ export function DataTable<T>({
               {columns.map((column) => (
                 <th key={column.id} className="px-3 py-3 font-medium whitespace-nowrap">
                   {column.sortable ? (
-                    <button type="button" onClick={() => toggleSort(column.id)} className="inline-flex items-center gap-1">
+                    <button type="button" onClick={() => toggleSort(column.id)} className="inline-flex items-center gap-1 transition-colors hover:text-foreground">
                       {column.header}
                       <SortMark active={sort?.id === column.id ? sort.direction : null} />
                     </button>
@@ -242,7 +243,7 @@ export function DataTable<T>({
               visible.map((row) => {
                 const id = getRowId(row);
                 return (
-                  <tr key={id} className="border-b border-[#f2f2f2] last:border-b-0">
+                  <tr key={id} className="border-b border-border/60 transition-colors last:border-b-0 hover:bg-muted/40">
                     {selectable ? (
                       <td data-card="check" data-label="Select" className="px-3 py-3">
                         <input type="checkbox" checked={selected.includes(id)} onChange={() => toggleOne(id)} aria-label={t("selectRow")} />
@@ -330,9 +331,9 @@ const controlClass =
   "h-auto min-h-9 justify-center gap-1.5 px-2.5 py-1.5 text-xs whitespace-normal sm:h-9 sm:px-3 sm:py-0 sm:text-sm";
 
 const tones = {
-  blue: "border-[#6ea8fe] text-[#3b82f6] hover:bg-[#f5f9ff]",
-  green: "border-[#69d391] text-[#22a35a] hover:bg-[#f4fbf6]",
-  red: "border-[#f3a3a3] text-[#ef5350] hover:bg-[#fff6f6]",
+  blue: "border-[#6ea8fe] text-[#3b82f6] hover:bg-[color-mix(in_srgb,var(--blue)_8%,var(--card))]",
+  green: "border-[#69d391] text-[#22a35a] hover:bg-[color-mix(in_srgb,var(--green)_8%,var(--card))]",
+  red: "border-[#f3a3a3] text-[#ef5350] hover:bg-[color-mix(in_srgb,var(--red)_8%,var(--card))]",
   blueSolid: "border-[#3b82f6] bg-[#3b82f6] text-white hover:bg-[#3474db]",
   purpleSolid: "border-[var(--theme)] bg-[var(--theme)] text-white hover:bg-[color-mix(in_srgb,var(--theme)_85%,black)]",
 };
@@ -381,7 +382,7 @@ export function RowAction({
   onClick?: () => void;
   children: ReactNode;
 }) {
-  const className = `inline-flex size-8 shrink-0 items-center justify-center rounded-full border bg-white ${tones[tone]}`;
+  const className = `inline-flex size-8 shrink-0 items-center justify-center rounded-full border bg-card transition-colors ${tones[tone]}`;
   if (href) {
     return (
       <Link href={href} aria-label={label} className={className}>

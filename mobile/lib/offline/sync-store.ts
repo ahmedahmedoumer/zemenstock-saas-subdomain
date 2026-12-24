@@ -7,11 +7,11 @@ import type { SyncSnapshot } from "@/lib/offline/types";
 
 type SyncState = SyncSnapshot & {
   refresh: () => Promise<void>;
+  /** Syncs now, with the changes that failed before their next turn. */
   syncNow: () => Promise<void>;
-  retryFailed: () => Promise<void>;
 };
 
-const empty: SyncSnapshot = {
+export const useSyncStore = create<SyncState>((set) => ({
   online: true,
   syncing: false,
   lastSyncedAt: null,
@@ -20,20 +20,14 @@ const empty: SyncSnapshot = {
   conflictCount: 0,
   progress: null,
   lastError: null,
-};
-
-export const useSyncStore = create<SyncState>((set) => ({
-  ...empty,
+  signedOut: false,
+  revision: 0,
   refresh: async () => {
     set(await readSyncSnapshot(isOnline()));
   },
   syncNow: async () => {
-    await synchronize("manual");
-    set(await readSyncSnapshot(isOnline()));
-  },
-  retryFailed: async () => {
     await retryFailedOperations();
-    await synchronize("retry");
+    await synchronize();
     set(await readSyncSnapshot(isOnline()));
   },
 }));

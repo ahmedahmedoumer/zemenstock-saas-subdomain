@@ -2,19 +2,25 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Redirect, Stack } from "expo-router";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
+import { AccountOff } from "@/components/account-off";
 import { AppNotificationsProvider } from "@/components/app-notifications";
 import { Assistant } from "@/components/assistant";
 import { PackageExpired } from "@/components/module-gate";
-import { SyncEffects } from "@/components/sync-banner";
+import { SideMenu } from "@/components/side-menu";
+import { SignedOutBanner, SyncEffects } from "@/components/sync-banner";
 import { Loading } from "@/components/ui";
+import { useAccountStatus } from "@/lib/account-status";
 import { useActor } from "@/lib/actor";
 import { getAccess, getPeople, onPackageExpired } from "@/lib/api";
+import { useI18n } from "@/lib/i18n";
+import { tr } from "@/lib/i18n-text";
 import { startConnectivity } from "@/lib/offline/connectivity";
 import { prepareLocalStore } from "@/lib/offline/gateway";
 import { usePackage } from "@/lib/package";
 import { queryKeys, useAccess, useEntitlements } from "@/lib/queries";
 import { uploadDeviceRoles } from "@/lib/roles";
 import { useTheme } from "@/lib/theme";
+import { useWide } from "@/lib/use-wide";
 import { useAppSession } from "@/lib/use-app-session";
 
 export default function AppLayout() {
@@ -22,6 +28,7 @@ export default function AppLayout() {
   const client = useQueryClient();
   const setActorId = useActor((state) => state.setActorId);
   const colors = useTheme((state) => state.colors);
+  const wide = useWide();
   const [actorReady, setActorReady] = useState(false);
   const [storeReady, setStoreReady] = useState(false);
   const userId = session?.user.id;
@@ -30,6 +37,7 @@ export default function AppLayout() {
   const entitlements = useEntitlements(signedIn && storeReady);
   const access = useAccess(signedIn && storeReady);
   const pack = usePackage();
+  const switchedOff = useAccountStatus((state) => state.off);
   const expired = Boolean(entitlements.data?.expired);
 
   useEffect(
@@ -53,6 +61,11 @@ export default function AppLayout() {
       cancelled = true;
     };
   }, [signedIn]);
+
+  // The stock's own wording can only be read after signing in.
+  useEffect(() => {
+    if (storeReady) void useI18n.getState().hydrate();
+  }, [storeReady]);
 
   useEffect(() => {
     if (!userId || !email || !savedStock || !storeReady) {
@@ -84,12 +97,16 @@ export default function AppLayout() {
 
   const waiting = isPending || savedStock === undefined || Boolean(session && savedStock && (!storeReady || !actorReady || entitlements.isPending || access.isPending));
   if (!waiting && (!savedStock || !session)) return <Redirect href="/login" />;
+  if (!waiting && switchedOff) return <AccountOff />;
   if (!waiting && expired) return <PackageExpired />;
 
   return (
     <AppNotificationsProvider>
+    <View style={{ flex: 1, flexDirection: "row", backgroundColor: colors.canvas }}>
+    {wide && signedIn && !waiting ? <SideMenu /> : null}
     <View style={{ flex: 1 }}>
       {signedIn && storeReady && !waiting ? <SyncEffects /> : null}
+      <SignedOutBanner />
       <Stack
         screenOptions={{
           headerTintColor: colors.ink,
@@ -99,16 +116,16 @@ export default function AppLayout() {
         }}
       >
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="products/[id]" options={{ title: "Product" }} />
-        <Stack.Screen name="sales/[id]" options={{ title: "Sale" }} />
-        <Stack.Screen name="sales/edit" options={{ title: "Edit sale" }} />
-        <Stack.Screen name="purchases/[id]" options={{ title: "Purchase" }} />
-        <Stack.Screen name="purchases/edit" options={{ title: "Edit purchase" }} />
-        <Stack.Screen name="expenses" options={{ title: "Expenses" }} />
-        <Stack.Screen name="expenses-categories" options={{ title: "Expense categories" }} />
-        <Stack.Screen name="reports" options={{ title: "Reports" }} />
-        <Stack.Screen name="settings" options={{ title: "Settings" }} />
-        <Stack.Screen name="sync" options={{ title: "Sync" }} />
+        <Stack.Screen name="products/[id]" options={{ title: tr("Product") }} />
+        <Stack.Screen name="sales/[id]" options={{ title: tr("Sale") }} />
+        <Stack.Screen name="sales/edit" options={{ title: tr("Edit sale") }} />
+        <Stack.Screen name="purchases/[id]" options={{ title: tr("Purchase") }} />
+        <Stack.Screen name="purchases/edit" options={{ title: tr("Edit purchase") }} />
+        <Stack.Screen name="expenses" options={{ title: tr("Expenses") }} />
+        <Stack.Screen name="expenses-categories" options={{ title: tr("Expense categories") }} />
+        <Stack.Screen name="reports" options={{ title: tr("Reports") }} />
+        <Stack.Screen name="settings" options={{ title: tr("Settings") }} />
+        <Stack.Screen name="sync" options={{ title: tr("Sync") }} />
       </Stack>
       {waiting ? (
         <View style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}>
@@ -116,6 +133,7 @@ export default function AppLayout() {
         </View>
       ) : null}
       {pack.has("ai") ? <Assistant /> : null}
+    </View>
     </View>
     </AppNotificationsProvider>
   );

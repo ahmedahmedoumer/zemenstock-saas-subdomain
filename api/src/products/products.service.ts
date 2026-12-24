@@ -3,11 +3,13 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { existsSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { basename, extname, join } from 'node:path';
-import { Repository } from 'typeorm';
+import { type EntityManager, In, Repository } from 'typeorm';
 import { assertWarehouse } from '../access/policy.js';
+import { contains, groupBy } from '../common/lookup.js';
 import { iso, round2 } from '../common/money.js';
+import { inOneTransaction } from '../common/one-transaction.js';
 import { headerKey, readTabular } from '../common/sheet.js';
-import { stockTotal } from '../common/stock.js';
+import { nameStockSource, stockTotal } from '../common/stock.js';
 import { pageResult, resolvePagination, wantsPage } from '../common/pagination.js';
 import { optionalText, requiredText } from '../common/text.js';
 import { EntitlementsService } from '../entitlements/entitlements.service.js';
@@ -15,6 +17,7 @@ import { AdjustmentLine } from '../adjustments/entities/adjustment-line.entity.j
 import { PurchaseLine } from '../purchases/entities/purchase-line.entity.js';
 import { QuotationLine } from '../quotations/entities/quotation-line.entity.js';
 import { SaleLine } from '../sales/entities/sale-line.entity.js';
+import { currentTenantId } from '../tenancy/context.js';
 import { Warehouse } from '../warehouses/entities/warehouse.entity.js';
 import { ProductFormDto } from './dto/product-form.dto.js';
 import { ProductsQueryDto } from './dto/products-query.dto.js';
@@ -27,6 +30,10 @@ export type UploadedImage = {
   size: number;
   buffer: Buffer;
 };
+
+/** A product nobody sorted goes here. Every stock starts with both. */
+export const GENERAL_CATEGORY = 'General Category';
+export const GENERAL_BRAND = 'General Brand';
 
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 
@@ -50,69 +57,129 @@ export class ProductsService {
     private readonly entitlements: EntitlementsService,
   ) {}
 
-  async listViews(warehouseId?: string) {
-    const { products, stocks, warehouses } = await this.load();
-    return products
-      .filter((product) => !warehouseId || stocks.some((line) => line.productId === product.id && line.warehouseId === warehouseId))
-      .map((product) => this.toView(product, stocks, warehouses));
+  listViews(warehouseId?: string) {
+    return this.list({ warehouseId });
   }
 
   async findAll(query: ProductsQueryDto = {}) {
-    let views = await this.listViews(query.warehouseId);
-    const code = query.code?.trim().toLowerCase();
-    const name = query.product?.trim().toLowerCase();
-    const productId = query.productId?.trim();
-    const category = query.category?.trim().toLowerCase();
-    const brand = query.brand?.trim().toLowerCase();
-    if (code) views = views.filter((product) => product.code.toLowerCase().includes(code));
-    if (productId) views = views.filter((product) => product.id === productId);
-    else if (name) views = views.filter((product) => product.name.toLowerCase().includes(name));
-    if (category) views = views.filter((product) => (product.category ?? '').toLowerCase() === category);
-    if (brand) views = views.filter((product) => (product.brand ?? '').toLowerCase() === brand);
-    if (!wantsPage(query)) return views;
+    if (!wantsPage(query)) return this.list(query);
     const { page, limit, skip } = resolvePagination(query);
-    return pageResult(views.slice(skip, skip + limit), views.length, page, limit);
+    const [products, total] = await this.search(query).skip(skip).take(limit).getManyAndCount();
+    return pageResult(await this.views(products), total, page, limit);
+  }
+
+  private async list(query: ProductsQueryDto) {
+    return this.views(await this.search(query).getMany());
+  }
+
+  private search(query: ProductsQueryDto) {
+    const search = this.products.createQueryBuilder('product').orderBy('product.createdAt', 'DESC').addOrderBy('product.id', 'ASC');
+    const code = query.code?.trim();
+    const name = query.product?.trim();
+    const productId = query.productId?.trim();
+    const category = query.category?.trim();
+    const brand = query.brand?.trim();
+    if (code) search.andWhere('product.code ILIKE :code', { code: contains(code) });
+    if (productId) search.andWhere('product.id = :productId', { productId });
+    else if (name) search.andWhere('product.name ILIKE :name', { name: contains(name) });
+    if (category)
+      search.andWhere('LOWER(product.category) = LOWER(:category)', {
+        category,
+      });
+    if (brand) search.andWhere('LOWER(product.brand) = LOWER(:brand)', { brand });
+    if (query.warehouseId) {
+      const held = this.stocks
+        .createQueryBuilder('held')
+        .select('1')
+        .where('held.productId = product.id')
+        .andWhere('held.warehouseId = :warehouseId');
+      search.andWhere(`EXISTS (${held.getQuery()})`).setParameters({
+        ...held.getParameters(),
+        warehouseId: query.warehouseId,
+      });
+    }
+    return search;
+  }
+
+  private async views(products: Product[]) {
+    if (!products.length) return [];
+    // A page asks for its own products. A long list reads the stock table once.
+    const ids = products.length > 400 ? undefined : products.map((product) => product.id);
+    const [stocks, warehouses] = await Promise.all([
+      this.stocks.find(ids ? { where: { productId: In(ids) } } : {}),
+      this.warehouses.find(),
+    ]);
+    const held = groupBy(stocks, (line) => line.productId);
+    return products.map((product) => this.toView(product, held.get(product.id) ?? [], warehouses));
+  }
+
+  async findSome(ids: string[]) {
+    return this.views(await this.products.find({ where: { id: In(ids) } }));
   }
 
   async findOne(id: string) {
     const product = await this.products.findOne({ where: { id } });
     if (!product) throw new NotFoundException('Product not found');
-    const [stocks, warehouses] = await Promise.all([
-      this.stocks.find({ where: { productId: id } }),
-      this.warehouses.find(),
-    ]);
+    const [stocks, warehouses] = await Promise.all([this.stocks.find({ where: { productId: id } }), this.warehouses.find()]);
     return this.toView(product, stocks, warehouses);
   }
 
   async create(body: ProductFormDto, files?: UploadedImage[]) {
-    const warehouses = await this.warehouses.find();
+    const warehouses = await this.warehouses.find({ order: { createdAt: 'ASC' } });
     const input = this.parse(body, warehouses, true);
     for (const line of input.lines) if (line.qty > 0) assertWarehouse(line.warehouseId);
-    const products = await this.products.find();
-    this.assertUniqueCode(products, input.catalog.code);
-    await this.entitlements.assertRoom('products', products.length);
+    await this.assertFreeCode(input.catalog.code);
+    await this.entitlements.assertRoom('products', await this.products.count());
     const now = new Date();
     const id = randomUUID();
     const imageUrls = this.applyImages([], body, files);
-    const product = await this.products.save({
-      id,
-      ...input.catalog,
-      warehouseId: input.lines[0].warehouseId,
-      imageUrls,
-      imageUrl: imageUrls[0] ?? null,
-      createdAt: now,
-      updatedAt: now,
-    });
-    const stock = await this.stocks.save(
-      input.lines.map((line) => ({
-        id: randomUUID(),
-        productId: id,
-        warehouseId: line.warehouseId,
-        qty: line.qty,
-        stockAlert: line.stockAlert,
-      })),
-    );
-    return this.toView(product, stock, warehouses);
+    try {
+      // A product without the opening stock that was typed in would be wrong, so both are saved or neither.
+      return await inOneTransaction(this.products.manager.dataSource, async (runner) => {
+        await this.keepGenerals(runner.manager, [input.catalog]);
+        const product = await this.products.save({
+          id,
+          ...input.catalog,
+          warehouseId: input.lines[0].warehouseId,
+          imageUrls,
+          imageUrl: imageUrls[0] ?? null,
+          createdAt: now,
+          updatedAt: now,
+        });
+        await nameStockSource(runner.manager, { kind: 'opening', id, reference: product.code });
+        const stock = await this.stocks.save(
+          input.lines.map((line) => ({
+            id: randomUUID(),
+            productId: id,
+            warehouseId: line.warehouseId,
+            qty: line.qty,
+            stockAlert: line.stockAlert,
+          })),
+        );
+        return this.toView(product, stock, warehouses);
+      });
+    } catch (error) {
+      for (const url of imageUrls) this.deleteImage(url);
+      throw error;
+    }
+  }
+
+  /** The general category and brand are listed with the others, even if someone removed them before. */
+  private async keepGenerals(manager: EntityManager, products: { category: string | null; brand: string | null }[]) {
+    const tenantId = currentTenantId();
+    for (const [table, name, used] of [
+      ['store_categories', GENERAL_CATEGORY, products.some((product) => product.category === GENERAL_CATEGORY)],
+      ['store_brands', GENERAL_BRAND, products.some((product) => product.brand === GENERAL_BRAND)],
+    ] as const) {
+      if (!used || !tenantId) continue;
+      await manager.query(
+        `insert into ${table} (id, name, slug, "sortOrder", published, "tenantId", "createdAt")
+         select $1::varchar, $2::varchar, $3::varchar, 0, true, $4::varchar, now()
+         where not exists (select 1 from ${table} where "tenantId" = $4 and (lower(name) = lower($2) or slug = $3))
+         on conflict do nothing`,
+        [randomUUID(), name, name.toLowerCase().replace(' ', '-'), tenantId],
+      );
+    }
   }
 
   async update(id: string, body: ProductFormDto, files?: UploadedImage[]) {
@@ -120,8 +187,8 @@ export class ProductsService {
     if (!current) throw new NotFoundException('Product not found');
     const warehouses = await this.warehouses.find();
     const input = this.parse(body, warehouses, false);
-    const products = await this.products.find();
-    this.assertUniqueCode(products, input.catalog.code, id);
+    await this.assertFreeCode(input.catalog.code, id);
+    await this.keepGenerals(this.products.manager, [input.catalog]);
     const imageUrls = this.applyImages(this.imageList(current), body, files);
 
     if (body.alerts === undefined && body.stockAlert === undefined) input.catalog.stockAlert = current.stockAlert;
@@ -133,7 +200,8 @@ export class ProductsService {
       imageUrl: imageUrls[0] ?? null,
       updatedAt: new Date(),
     });
-    const stocks = body.alerts !== undefined ? await this.applyAlerts(id, input.alerts) : await this.stocks.find({ where: { productId: id } });
+    const stocks =
+      body.alerts !== undefined ? await this.applyAlerts(id, input.alerts) : await this.stocks.find({ where: { productId: id } });
     return this.toView(product, stocks, warehouses);
   }
 
@@ -149,26 +217,17 @@ export class ProductsService {
     if (usedPurchase || usedSale || usedAdjustment || usedQuotation) {
       throw new BadRequestException('This product is used on a purchase, sale, adjustment, or quotation');
     }
-    await this.stocks.delete({ productId: id });
-    await this.products.delete({ id });
+    await inOneTransaction(this.products.manager.dataSource, async (runner) => {
+      await nameStockSource(runner.manager, { kind: 'product-removed', id, reference: product.code });
+      await this.stocks.delete({ productId: id });
+      await this.products.delete({ id });
+    });
     for (const url of this.imageList(product)) this.deleteImage(url);
     return { deleted: true };
   }
 
   async exportCsv() {
-    const header = [
-      'name',
-      'genericName',
-      'code',
-      'cost',
-      'price',
-      'unit',
-      'initialQty',
-      'warehouse',
-      'category',
-      'brand',
-      'stockAlert',
-    ];
+    const header = ['name', 'genericName', 'code', 'cost', 'price', 'unit', 'initialQty', 'warehouse', 'category', 'brand', 'stockAlert'];
     const lines = [header.join(',')];
     for (const product of await this.listViews()) {
       lines.push(
@@ -201,7 +260,6 @@ export class ProductsService {
     const columns = {
       name: pickHeader(header, ['name']),
       code: pickHeader(header, ['code', 'codeproduct']),
-      category: pickHeader(header, ['category']),
       cost: pickHeader(header, ['cost', 'productcost']),
       price: pickHeader(header, ['price', 'productprice']),
       unit: pickHeader(header, ['unit', 'productunit']),
@@ -223,12 +281,9 @@ export class ProductsService {
         return position < 0 ? '' : (row[position] ?? '').trim();
       };
       const warehouseName = cell('warehouse');
-      const warehouse = warehouseName
-        ? warehouses.find((item) => item.name.toLowerCase() === warehouseName.toLowerCase())
-        : warehouses[0];
+      const warehouse = warehouseName ? warehouses.find((item) => item.name.toLowerCase() === warehouseName.toLowerCase()) : warehouses[0];
       try {
         if (!warehouse) throw new BadRequestException(`Unknown warehouse "${warehouseName}"`);
-        if (!cell('category')) throw new BadRequestException('Category is required');
         const openingQty = cell('initialqty', 'quantity', 'qty');
         const input = this.parse(
           {
@@ -285,19 +340,14 @@ export class ProductsService {
     });
     if (created.length) {
       await this.entitlements.assertRoom('products', products.length, created.length);
-      await this.products.save(created);
-      await this.stocks.save(createdStocks);
+      await inOneTransaction(this.products.manager.dataSource, async (runner) => {
+        await this.keepGenerals(runner.manager, created);
+        await this.products.save(created);
+        await nameStockSource(runner.manager, { kind: 'opening' });
+        await this.stocks.save(createdStocks);
+      });
     }
     return { created: created.length, errors };
-  }
-
-  private async load() {
-    const [products, stocks, warehouses] = await Promise.all([
-      this.products.find({ order: { createdAt: 'DESC' } }),
-      this.stocks.find(),
-      this.warehouses.find(),
-    ]);
-    return { products, stocks, warehouses };
   }
 
   private toView(product: Product, stocks: Stock[], warehouses: Warehouse[]) {
@@ -370,12 +420,12 @@ export class ProductsService {
       salesUnit: optionalText(body.salesUnit) || requiredText(body.unit, 'Product unit'),
       discount: round2(optionalNumber(body.discount, 'Discount') ?? 0),
       orderTax: round2(optionalNumber(body.orderTax, 'Order tax') ?? 0),
-      taxType: body.taxType === 'inclusive' ? 'inclusive' as const : 'exclusive' as const,
+      taxType: body.taxType === 'inclusive' ? ('inclusive' as const) : ('exclusive' as const),
       cost: round2(requiredNumber(body.cost, 'Cost')),
       price: round2(requiredNumber(body.price, 'Price')),
       genericName: optionalText(body.genericName),
-      category: optionalText(body.category),
-      brand: optionalText(body.brand),
+      category: optionalText(body.category) ?? GENERAL_CATEGORY,
+      brand: optionalText(body.brand) ?? GENERAL_BRAND,
       model: optionalText(body.model),
       barcodeSymbology: this.barcode(body.barcodeSymbology),
       featured: flag(body.featured),
@@ -400,9 +450,13 @@ export class ProductsService {
     for (const row of alertRows) {
       const current = lines.get(row.warehouseId);
       if (current) current.stockAlert = row.stockAlert;
-      else if (withOpening) lines.set(row.warehouseId, { warehouseId: row.warehouseId, qty: 0, stockAlert: row.stockAlert });
+      else if (withOpening)
+        lines.set(row.warehouseId, {
+          warehouseId: row.warehouseId,
+          qty: 0,
+          stockAlert: row.stockAlert,
+        });
     }
-    if (withOpening && lines.size === 0) throw new BadRequestException('Add a warehouse and its opening quantity');
     return { catalog, lines: [...lines.values()], alerts: alertRows };
   }
 
@@ -415,7 +469,13 @@ export class ProductsService {
     }
     if (existing.length) await this.stocks.save(existing);
     const added = [...wanted.entries()].map(([warehouseId, stockAlert]) =>
-      this.stocks.create({ id: randomUUID(), productId, warehouseId, qty: 0, stockAlert }),
+      this.stocks.create({
+        id: randomUUID(),
+        productId,
+        warehouseId,
+        qty: 0,
+        stockAlert,
+      }),
     );
     if (added.length) await this.stocks.save(added);
     return [...existing, ...added];
@@ -423,20 +483,31 @@ export class ProductsService {
 
   private openings(body: ProductFormDto, warehouses: Warehouse[]) {
     const parsed = readPairs(body.openings, 'Opening quantity');
-    if (parsed) return uniquePairs(parsed.map((row) => this.pair(row, warehouses, 'Opening quantity')));
-    if (!body.warehouseId?.trim()) return [];
+    if (parsed?.length) return uniquePairs(parsed.map((row) => this.pair(row, warehouses, 'Opening quantity')));
+    if (!body.warehouseId?.trim()) {
+      // Nothing to put anywhere yet. The product is listed in the first warehouse with none in stock.
+      if (Number(body.initialQty || 0) !== 0 || !warehouses.length) throw new BadRequestException('Choose a warehouse');
+      return [{ warehouseId: warehouses[0].id, qty: 0 }];
+    }
     const warehouseId = requiredText(body.warehouseId, 'Warehouse');
     if (!warehouses.some((warehouse) => warehouse.id === warehouseId)) throw new BadRequestException('Choose a warehouse');
-    return [{ warehouseId, qty: round2(requiredNumber(body.initialQty, 'Initial quantity')) }];
+    return [
+      {
+        warehouseId,
+        qty: round2(optionalNumber(body.initialQty, 'Initial quantity') ?? 0),
+      },
+    ];
   }
 
   private alerts(body: ProductFormDto, warehouses: Warehouse[]) {
     const parsed = readPairs(body.alerts, 'Stock alert');
     if (!parsed) return [];
-    return uniquePairs(parsed.map((row) => {
-      const pair = this.pair(row, warehouses, 'Stock alert');
-      return { warehouseId: pair.warehouseId, stockAlert: pair.qty };
-    }));
+    return uniquePairs(
+      parsed.map((row) => {
+        const pair = this.pair(row, warehouses, 'Stock alert');
+        return { warehouseId: pair.warehouseId, stockAlert: pair.qty };
+      }),
+    );
   }
 
   private pair(row: { warehouseId?: string; qty?: number }, warehouses: Warehouse[], label: string) {
@@ -455,18 +526,34 @@ export class ProductsService {
   }
 
   private commission(body: ProductFormDto) {
-    if (!flag(body.hasCommission)) return { hasCommission: false, commissionType: null, commissionValue: null };
+    if (!flag(body.hasCommission))
+      return {
+        hasCommission: false,
+        commissionType: null,
+        commissionValue: null,
+      };
     const type = body.commissionType?.trim();
     if (type !== 'percent' && type !== 'fixed') throw new BadRequestException('Choose a commission type');
     const value = requiredNumber(body.commissionValue, 'Commission value');
     if (type === 'percent' && value > 100) throw new BadRequestException('Percentage commission must be from 0 to 100');
-    return { hasCommission: true, commissionType: type as 'percent' | 'fixed', commissionValue: round2(value) };
+    return {
+      hasCommission: true,
+      commissionType: type as 'percent' | 'fixed',
+      commissionValue: round2(value),
+    };
+  }
+
+  private async assertFreeCode(code: string, ignoreId = '') {
+    const taken = await this.products
+      .createQueryBuilder('product')
+      .where('LOWER(product.code) = LOWER(:code)', { code })
+      .andWhere('product.id != :ignoreId', { ignoreId })
+      .getExists();
+    if (taken) throw new BadRequestException(`A product with code "${code}" already exists`);
   }
 
   private assertUniqueCode(products: { id: string; code: string }[], code: string, ignoreId?: string) {
-    const taken = products.some(
-      (product) => product.id !== ignoreId && product.code.toLowerCase() === code.toLowerCase(),
-    );
+    const taken = products.some((product) => product.id !== ignoreId && product.code.toLowerCase() === code.toLowerCase());
     if (taken) throw new BadRequestException(`A product with code "${code}" already exists`);
   }
 
@@ -607,4 +694,3 @@ function csvCell(value: string | number | null) {
   if (/[",\n]/.test(text)) return `"${text.replaceAll('"', '""')}"`;
   return text;
 }
-

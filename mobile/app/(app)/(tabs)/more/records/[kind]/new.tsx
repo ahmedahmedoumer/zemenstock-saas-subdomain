@@ -3,6 +3,7 @@ import { useCallback, useEffect } from "react";
 import { withRecordModule } from "@/components/module-gate";
 import { MoreBackButton } from "@/components/more-back";
 import { RecordCreate } from "@/components/record-create";
+import { tr } from "@/lib/i18n-text";
 
 const titles: Record<string, string> = {
   adjustments: "New adjustment",
@@ -24,7 +25,7 @@ function NewRecordScreen() {
 
   useEffect(() => {
     navigation.setOptions({
-      title: titles[kind ?? ""] ?? "New",
+      title: tr(titles[kind ?? ""] ?? "New"),
       headerLeft: () => <MoreBackButton />,
     });
   }, [kind, navigation]);

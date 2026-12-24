@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n-text";
 export const permissionActions = ["view", "create", "edit", "delete"] as const;
 
 export type PermissionAction = (typeof permissionActions)[number];
@@ -21,29 +22,29 @@ export type PermissionGroup = {
 };
 
 export const permissionCatalog: { id: string; label: string; actions: PermissionAction[] }[] = [
-  { id: "dashboard", label: "Dashboard", actions: ["view"] },
-  { id: "profit", label: "Profit", actions: ["view"] },
-  { id: "view-others", label: "View others' records", actions: ["view"] },
-  { id: "products", label: "Products", actions: [...permissionActions] },
-  { id: "adjustment", label: "Adjustment", actions: [...permissionActions] },
-  { id: "production", label: "Production", actions: [...permissionActions] },
-  { id: "quotations", label: "Quotations", actions: [...permissionActions] },
-  { id: "purchases", label: "Purchases", actions: [...permissionActions] },
-  { id: "purchase-return", label: "Purchase return", actions: [...permissionActions] },
-  { id: "sales", label: "Sales", actions: [...permissionActions] },
-  { id: "sales-return", label: "Sales return", actions: [...permissionActions] },
-  { id: "transfer", label: "Transfer", actions: [...permissionActions] },
-  { id: "expenses", label: "Expenses", actions: [...permissionActions] },
-  { id: "accounting", label: "Accounting", actions: [...permissionActions] },
-  { id: "people", label: "People", actions: [...permissionActions] },
-  { id: "hrm", label: "HRM", actions: [...permissionActions] },
-  { id: "user-role", label: "User role", actions: [...permissionActions] },
-  { id: "unit", label: "Measurement unit", actions: [...permissionActions] },
-  { id: "currency", label: "Currency", actions: [...permissionActions] },
-  { id: "setting", label: "Setting", actions: [...permissionActions] },
-  { id: "store", label: "Store", actions: [...permissionActions] },
-  { id: "sms", label: "SMS marketing", actions: ["view", "create"] },
-  { id: "reports", label: "Reports", actions: [...permissionActions] },
+  { id: "dashboard", get label() { return tr("Dashboard"); }, actions: ["view"] },
+  { id: "profit", get label() { return tr("Profit"); }, actions: ["view"] },
+  { id: "view-others", get label() { return tr("View others' records"); }, actions: ["view"] },
+  { id: "products", get label() { return tr("Products"); }, actions: [...permissionActions] },
+  { id: "adjustment", get label() { return tr("Adjustment"); }, actions: [...permissionActions] },
+  { id: "production", get label() { return tr("Production"); }, actions: [...permissionActions] },
+  { id: "quotations", get label() { return tr("Quotations"); }, actions: [...permissionActions] },
+  { id: "purchases", get label() { return tr("Purchases"); }, actions: [...permissionActions] },
+  { id: "purchase-return", get label() { return tr("Purchase return"); }, actions: [...permissionActions] },
+  { id: "sales", get label() { return tr("Sales"); }, actions: [...permissionActions] },
+  { id: "sales-return", get label() { return tr("Sales return"); }, actions: [...permissionActions] },
+  { id: "transfer", get label() { return tr("Transfer"); }, actions: [...permissionActions] },
+  { id: "expenses", get label() { return tr("Expenses"); }, actions: [...permissionActions] },
+  { id: "accounting", get label() { return tr("Accounting"); }, actions: [...permissionActions] },
+  { id: "people", get label() { return tr("People"); }, actions: [...permissionActions] },
+  { id: "hrm", get label() { return tr("HRM"); }, actions: [...permissionActions] },
+  { id: "user-role", get label() { return tr("User role"); }, actions: [...permissionActions] },
+  { id: "unit", get label() { return tr("Measurement unit"); }, actions: [...permissionActions] },
+  { id: "currency", get label() { return tr("Currency"); }, actions: [...permissionActions] },
+  { id: "setting", get label() { return tr("Setting"); }, actions: [...permissionActions] },
+  { id: "store", get label() { return tr("Store"); }, actions: [...permissionActions] },
+  { id: "sms", get label() { return tr("SMS marketing"); }, actions: ["view", "create"] },
+  { id: "reports", get label() { return tr("Reports"); }, actions: [...permissionActions] },
 ];
 
 export function blankPermissions(allowed = false): PermissionMap {

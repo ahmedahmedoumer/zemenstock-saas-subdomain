@@ -4,9 +4,9 @@ import { randomUUID } from 'node:crypto';
 import { DataSource, In, Repository } from 'typeorm';
 import { assertWarehouse, visibleRows } from '../access/policy.js';
 import { currentActor } from '../common/actor.js';
-import { instantOnDay } from '../common/dates.js';
+import { instantOnDay, dayRange } from '../common/dates.js';
 import { asDay, iso, round2 } from '../common/money.js';
-import { nextReference } from '../common/reference.js';
+import { nextReference, takeReference } from '../common/reference.js';
 import { applyStock } from '../common/stock.js';
 import { optionalText, requiredText } from '../common/text.js';
 import { Product } from '../products/entities/product.entity.js';
@@ -46,10 +46,7 @@ export class ProductionService {
   async findRecipe(id: string) {
     const row = await this.recipes.findOne({ where: { id } });
     if (!row) throw new NotFoundException('Recipe formula not found');
-    const [lines, products] = await Promise.all([
-      this.recipeLines.find({ where: { recipeId: id } }),
-      this.dataSource.getRepository(Product).find(),
-    ]);
+    const [lines, products] = await Promise.all([this.recipeLines.find({ where: { recipeId: id } }), this.dataSource.getRepository(Product).find()]);
     return this.presentRecipe(row, lines, products);
   }
 
@@ -114,7 +111,9 @@ export class ProductionService {
     return this.dataSource.transaction(async (manager) => {
       const recipe = await manager.findOne(Recipe, { where: { id } });
       if (!recipe) throw new NotFoundException('Recipe formula not found');
-      const used = await manager.count(ProductionRun, { where: { recipeId: id } });
+      const used = await manager.count(ProductionRun, {
+        where: { recipeId: id },
+      });
       if (used) throw new BadRequestException('This formula is used by production records');
       await manager.delete(RecipeLine, { recipeId: id });
       await manager.delete(Recipe, { id });
@@ -131,8 +130,7 @@ export class ProductionService {
       this.dataSource.getRepository(Product).find(),
     ]);
     const warehouseId = query.warehouseId?.trim();
-    const from = query.from?.trim();
-    const to = query.to?.trim();
+    const { from, to } = dayRange(query.from, query.to);
     return rows
       .filter((row) => {
         if (warehouseId && row.warehouseId !== warehouseId) return false;
@@ -157,8 +155,9 @@ export class ProductionService {
   }
 
   async nextReference() {
-    const rows = await this.runs.find();
-    return { reference: nextReference(rows, 'PD') };
+    return {
+      reference: await nextReference(this.runs.manager, ProductionRun, 'PD'),
+    };
   }
 
   async report(query: { from?: string; to?: string; warehouseId?: string }) {
@@ -181,11 +180,21 @@ export class ProductionService {
         totalPrice: round2(sum.totalPrice + row.totalPrice),
         wasteCost: round2(sum.wasteCost + row.wasteCost),
       }),
-      { goodQty: 0, outputWasteQty: 0, ingredientWasteQty: 0, totalCost: 0, totalPrice: 0, wasteCost: 0 },
+      {
+        goodQty: 0,
+        outputWasteQty: 0,
+        ingredientWasteQty: 0,
+        totalCost: 0,
+        totalPrice: 0,
+        wasteCost: 0,
+      },
     );
     return {
       rows: filtered,
-      totals: { ...totals, margin: round2(totals.totalPrice - totals.totalCost) },
+      totals: {
+        ...totals,
+        margin: round2(totals.totalPrice - totals.totalCost),
+      },
     };
   }
 
@@ -193,10 +202,9 @@ export class ProductionService {
     return this.dataSource.transaction(async (manager) => {
       const { warehouse, recipe, plan } = await this.prepareRun(manager, body);
       const now = instantOnDay(body.date);
-      const existing = await manager.find(ProductionRun);
       const id = randomUUID();
-      const reference = nextReference(existing, 'PD');
-      await this.moveStock(manager, warehouse.id, recipe.productId, plan, 1);
+      const reference = await takeReference(manager, ProductionRun, 'PD');
+      await this.moveStock(manager, warehouse.id, recipe.productId, plan, 1, { id, reference });
       const run = await manager.save(ProductionRun, {
         ...this.runRecord(id, reference, recipe, warehouse.id, plan, now, body.notes),
         createdById: currentActor(),
@@ -211,10 +219,12 @@ export class ProductionService {
     return this.dataSource.transaction(async (manager) => {
       const run = await manager.findOne(ProductionRun, { where: { id } });
       if (!run) throw new NotFoundException('Production not found');
-      const existing = await manager.find(ProductionLine, { where: { documentId: id } });
-      await this.moveStock(manager, run.warehouseId, run.productId, this.storedPlan(run, existing), -1);
+      const existing = await manager.find(ProductionLine, {
+        where: { documentId: id },
+      });
+      await this.moveStock(manager, run.warehouseId, run.productId, this.storedPlan(run, existing), -1, run);
       const { warehouse, recipe, plan } = await this.prepareRun(manager, body);
-      await this.moveStock(manager, warehouse.id, recipe.productId, plan, 1);
+      await this.moveStock(manager, warehouse.id, recipe.productId, plan, 1, run);
       const now = body.date ? instantOnDay(body.date) : run.createdAt;
       Object.assign(run, this.runRecord(id, run.reference, recipe, warehouse.id, plan, now, body.notes));
       await manager.save(run);
@@ -229,8 +239,10 @@ export class ProductionService {
     return this.dataSource.transaction(async (manager) => {
       const run = await manager.findOne(ProductionRun, { where: { id } });
       if (!run) throw new NotFoundException('Production not found');
-      const lines = await manager.find(ProductionLine, { where: { documentId: id } });
-      await this.moveStock(manager, run.warehouseId, run.productId, this.storedPlan(run, lines), -1);
+      const lines = await manager.find(ProductionLine, {
+        where: { documentId: id },
+      });
+      await this.moveStock(manager, run.warehouseId, run.productId, this.storedPlan(run, lines), -1, run);
       await manager.delete(ProductionLine, { documentId: id });
       await manager.delete(ProductionRun, { id });
       return { deleted: true };
@@ -250,7 +262,9 @@ export class ProductionService {
     if (ids.includes(productId)) {
       throw new BadRequestException('The finished product cannot also be an ingredient');
     }
-    const products = await manager.find(Product, { where: { id: In([productId, ...ids]) } });
+    const products = await manager.find(Product, {
+      where: { id: In([productId, ...ids]) },
+    });
     if (!products.some((product) => product.id === productId)) {
       throw new BadRequestException('Choose a finished product');
     }
@@ -270,16 +284,28 @@ export class ProductionService {
       }
       return { productId: product.id, qty, wastePercent };
     });
-    return { name, productId, yieldQty, notes: optionalText(body.notes), lines };
+    return {
+      name,
+      productId,
+      yieldQty,
+      notes: optionalText(body.notes),
+      lines,
+    };
   }
 
   private async prepareRun(manager: DataSource['manager'], body: SaveProductionDto) {
-    const recipe = await manager.findOne(Recipe, { where: { id: body.recipeId ?? '' } });
+    const recipe = await manager.findOne(Recipe, {
+      where: { id: body.recipeId ?? '' },
+    });
     if (!recipe) throw new BadRequestException('Choose a recipe formula');
-    const warehouse = await manager.findOne(Warehouse, { where: { id: body.warehouseId ?? '' } });
+    const warehouse = await manager.findOne(Warehouse, {
+      where: { id: body.warehouseId ?? '' },
+    });
     if (!warehouse) throw new BadRequestException('Choose a warehouse');
     assertWarehouse(warehouse.id);
-    const recipeLines = await manager.find(RecipeLine, { where: { recipeId: recipe.id } });
+    const recipeLines = await manager.find(RecipeLine, {
+      where: { recipeId: recipe.id },
+    });
     if (!recipeLines.length) throw new BadRequestException('This formula has no ingredients');
     const ids = [recipe.productId, ...recipeLines.map((line) => line.productId)];
     const products = await manager.find(Product, { where: { id: In(ids) } });
@@ -331,22 +357,20 @@ export class ProductionService {
     };
   }
 
-  private async moveStock(
-    manager: DataSource['manager'],
-    warehouseId: string,
-    productId: string,
-    plan: ProductionPlan,
-    direction: 1 | -1,
-  ) {
-    const ingredients = plan.lines.map((line) => ({ productId: line.productId, qty: line.deductQty }));
+  private async moveStock(manager: DataSource['manager'], warehouseId: string, productId: string, plan: ProductionPlan, direction: 1 | -1, run: { id: string; reference: string }) {
+    const source = { kind: 'production' as const, id: run.id, reference: run.reference, undo: direction < 0 };
+    const ingredients = plan.lines.map((line) => ({
+      productId: line.productId,
+      qty: line.deductQty,
+    }));
     const output = plan.goodQty > 0 ? [{ productId, qty: plan.goodQty }] : [];
     if (direction === 1) {
-      await applyStock(manager, warehouseId, ingredients, -1);
-      if (output.length) await applyStock(manager, warehouseId, output, 1);
+      await applyStock(manager, warehouseId, ingredients, -1, source);
+      if (output.length) await applyStock(manager, warehouseId, output, 1, source);
       return;
     }
-    if (output.length) await applyStock(manager, warehouseId, output, -1);
-    await applyStock(manager, warehouseId, ingredients, 1);
+    if (output.length) await applyStock(manager, warehouseId, output, -1, source);
+    await applyStock(manager, warehouseId, ingredients, 1, source);
   }
 
   private runRecord(
@@ -434,13 +458,7 @@ export class ProductionService {
     };
   }
 
-  private presentRun(
-    row: ProductionRun,
-    lines: ProductionLine[],
-    recipes: Recipe[],
-    warehouses: Warehouse[],
-    products: Product[],
-  ) {
+  private presentRun(row: ProductionRun, lines: ProductionLine[], recipes: Recipe[], warehouses: Warehouse[], products: Product[]) {
     const own = lines.filter((line) => line.documentId === row.id);
     const product = products.find((item) => item.id === row.productId);
     const ingredientWasteQty = round2(own.reduce((sum, line) => sum + Number(line.wasteQty), 0));

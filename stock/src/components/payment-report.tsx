@@ -1,25 +1,19 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { DataTable, FileIcon, FilterIcon, ToolbarButton } from "@/components/data-table";
-import { DateRange } from "@/components/date-range";
+import { useMemo, useState } from "react";
+import { DataTable, FilterIcon, ToolbarButton } from "@/components/data-table";
+import { ReportExports, ReportFilterBar } from "@/components/report-filters";
 import { FilterDrawer, drawerFieldClass } from "@/components/filter-drawer";
 import { SearchSelect } from "@/components/search-select";
 import {
-  LedgerTransaction,
   PaymentMethod,
-  Person,
   StockReturn,
   Trade,
-  getPeople,
-  getPurchases,
-  getReturns,
-  getSales,
-  getTransactions,
 } from "@/lib/api";
 import { useAccess } from "@/lib/access";
 import { useAppearance } from "@/lib/appearance";
-import { downloadExcel, printTable } from "@/lib/export";
+import { errorText, usePeople, usePurchases, useReturns, useSales, useTransactions } from "@/lib/queries";
+import { useReportFilters } from "@/lib/report-range";
 
 export const paymentReports = [
   { id: "pay-purchase", labelKey: "purchasePayments", source: "purchase", documentKey: "purchaseDoc", partyKey: "supplier" },
@@ -51,80 +45,45 @@ type PaymentFilter = {
 
 const emptyFilter: PaymentFilter = { partyId: "", method: "", documentReference: "", paymentReference: "" };
 
-function isoDate(date: Date) {
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${date.getFullYear()}-${month}-${day}`;
-}
-
-function localDay(value: string) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value.slice(0, 10);
-  return isoDate(date);
-}
-
 export function PaymentReport({ reportId }: { reportId: PaymentReportId }) {
   const { t } = useAppearance();
   const access = useAccess();
   const report = paymentReports.find((item) => item.id === reportId) ?? paymentReports[0];
   const documentLabel = t(report.documentKey);
   const partyLabel = t(report.partyKey);
-  const [transactions, setTransactions] = useState<LedgerTransaction[]>([]);
-  const [sales, setSales] = useState<Trade[]>([]);
-  const [purchases, setPurchases] = useState<Trade[]>([]);
-  const [saleReturns, setSaleReturns] = useState<StockReturn[]>([]);
-  const [purchaseReturns, setPurchaseReturns] = useState<StockReturn[]>([]);
-  const [people, setPeople] = useState<Person[]>([]);
-  const [from, setFrom] = useState("1970-01-01");
-  const [to, setTo] = useState("");
   const [filterOpen, setFilterOpen] = useState(false);
   const [draft, setDraft] = useState(emptyFilter);
   const [applied, setApplied] = useState(emptyFilter);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    setTo(isoDate(new Date()));
-    Promise.all([getTransactions(), getSales(), getPurchases(), getReturns("sale"), getReturns("purchase"), getPeople()])
-      .then(([paymentRows, saleRows, purchaseRows, saleReturnRows, purchaseReturnRows, personRows]) => {
-        setTransactions(paymentRows);
-        setSales(saleRows);
-        setPurchases(purchaseRows);
-        setSaleReturns(saleReturnRows);
-        setPurchaseReturns(purchaseReturnRows);
-        setPeople(personRows);
-        setError(null);
-      })
-      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : t("couldNotLoadPayments")))
-      .finally(() => setLoading(false));
-  }, []);
+  const { from, to, warehouseId, ready } = useReportFilters();
+  // The server filters payments by their own day and by the warehouse. A payment can be for an older
+  // document, so the documents are read without dates.
+  const paymentsQuery = useTransactions(ready, { from, to, warehouseId });
+  const salesQuery = useSales(report.source === "sale");
+  const purchasesQuery = usePurchases(report.source === "purchase");
+  const saleReturnsQuery = useReturns("sale", report.source === "sale-return");
+  const purchaseReturnsQuery = useReturns("purchase", report.source === "purchase-return");
+  const peopleQuery = usePeople();
+  const documentsQuery =
+    report.source === "sale" ? salesQuery : report.source === "purchase" ? purchasesQuery : report.source === "sale-return" ? saleReturnsQuery : purchaseReturnsQuery;
+  const loading = paymentsQuery.isPending || documentsQuery.isPending;
+  const error = errorText(paymentsQuery.error ?? documentsQuery.error, t("couldNotLoadPayments"));
+  const transactions = useMemo(() => paymentsQuery.data ?? [], [paymentsQuery.data]);
+  const people = useMemo(() => peopleQuery.data ?? [], [peopleQuery.data]);
+  const source: (Trade | StockReturn)[] | undefined = documentsQuery.data;
 
   const documents = useMemo(() => {
     const moduleId =
       report.source === "sale" ? "sales" : report.source === "purchase" ? "purchases" : report.source === "sale-return" ? "sales-return" : "purchase-return";
-    const source =
-      report.source === "sale"
-        ? sales
-        : report.source === "purchase"
-          ? purchases
-          : report.source === "sale-return"
-            ? saleReturns
-            : purchaseReturns;
     return new Map(
-      source
+      (source ?? [])
         .filter((document) => access.canSeeRecord({ module: moduleId, warehouseId: document.warehouseId, createdById: document.createdById }))
         .map((document) => [document.id, document]),
     );
-  }, [access, purchases, purchaseReturns, report.source, saleReturns, sales]);
+  }, [access, report.source, source]);
 
   const rows = useMemo(() => {
-    if (from > to) return [];
     return transactions
       .filter((payment) => payment.source === report.source)
-      .filter((payment) => {
-        const day = localDay(payment.createdAt);
-        return day >= from && day <= to;
-      })
       .filter((payment) => documents.has(payment.sourceId))
       .map((payment) => {
         const document = documents.get(payment.sourceId);
@@ -149,7 +108,7 @@ export function PaymentReport({ reportId }: { reportId: PaymentReportId }) {
         return true;
       })
       .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
-  }, [applied, documents, from, report.source, t, to, transactions]);
+  }, [applied, documents, report.source, t, transactions]);
 
   const partyOptions = useMemo(() => {
     const role = report.partyKey === "customer" ? "customer" : "supplier";
@@ -185,9 +144,7 @@ export function PaymentReport({ reportId }: { reportId: PaymentReportId }) {
   return (
     <div className="space-y-3">
       {error ? <p className="text-sm text-rose-500">{error}</p> : null}
-      <div className="mx-auto w-full max-w-lg">
-        <DateRange from={from} to={to} onFrom={setFrom} onTo={setTo} />
-      </div>
+      <ReportFilterBar />
       <FilterDrawer
         open={filterOpen}
         title={t("filterPaymentReport")}
@@ -248,12 +205,13 @@ export function PaymentReport({ reportId }: { reportId: PaymentReportId }) {
         </label>
       </FilterDrawer>
       <DataTable
+        title={title}
         rows={loading ? [] : rows}
         minWidth={720}
         getRowId={(row) => row.id}
         searchText={(row) => [row.reference, row.documentReference, row.party, row.paidBy, row.amount.toFixed(2)].join(" ")}
         searchPlaceholder={t("search")}
-        empty={loading ? t("loading") : from > to ? t("dateRangeFromInvalid") : t("noPaymentsInDateRange")}
+        empty={loading ? t("loading") : t("noPaymentsInDateRange")}
         total={(items) => items.reduce((sum, row) => sum + row.amount, 0).toFixed(2)}
         columns={[
           {
@@ -303,12 +261,7 @@ export function PaymentReport({ reportId }: { reportId: PaymentReportId }) {
             >
               <FilterIcon /> {t("filter")}
             </ToolbarButton>
-            <ToolbarButton tone="green" onClick={() => printTable(title, headers, exportRows(visible))}>
-              <FileIcon /> {t("pdf")}
-            </ToolbarButton>
-            <ToolbarButton tone="red" onClick={() => downloadExcel(`${report.id}.xls`, headers, exportRows(visible))}>
-              <FileIcon /> {t("excel")}
-            </ToolbarButton>
+            <ReportExports title={title} headers={headers} rows={() => exportRows(visible)} />
           </>
         )}
       />

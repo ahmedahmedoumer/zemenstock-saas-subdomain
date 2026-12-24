@@ -1,15 +1,19 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'node:crypto';
-import { DataSource, In, type EntityManager, Repository } from 'typeorm';
+import { DataSource, type EntityManager, type FindOptionsWhere, In, Not, Repository } from 'typeorm';
 import { assertWarehouse } from '../access/policy.js';
 import { Bank } from '../banks/entities/bank.entity.js';
 import type { PaymentMethod, PaymentStatus } from '../common/enums.js';
 import { payableAmount, taxTypeOf } from '../common/line-tax.js';
 import { iso, round2 } from '../common/money.js';
-import { nextReference } from '../common/reference.js';
+import { asMap, groupBy } from '../common/lookup.js';
+import { holdLock, takeReference } from '../common/reference.js';
 import { cashBank } from '../common/cash-account.js';
 import { payslipUrl, removePayslip } from '../common/payslip.js';
+import { recordTime } from '../common/clock.js';
+import { madeBetween } from '../common/dates.js';
+import { ListQueryDto } from '../common/dto/list-query.dto.js';
 import { currentActor } from '../common/actor.js';
 import { optionalText } from '../common/text.js';
 import { applyStock } from '../common/stock.js';
@@ -34,7 +38,12 @@ type SourceLine = {
   unitPrice: number;
 };
 
-type StoredLine = { productId: string; qty: number; unitPrice: number; discount: number };
+type StoredLine = {
+  productId: string;
+  qty: number;
+  unitPrice: number;
+  discount: number;
+};
 
 export type ReturnView = {
   id: string;
@@ -81,20 +90,33 @@ export class ReturnsService {
     private readonly banks: Repository<Bank>,
   ) {}
 
-  list(kind: ReturnKind) {
-    return this.dataSource.transaction(async (manager) => {
-      const documents = await manager.find(StockReturn, { where: { kind }, order: { createdAt: 'DESC' } });
-      return this.presentMany(manager, documents);
+  /** The returns of one kind, narrowed to a warehouse, a person or some days. */
+  search(kind: ReturnKind, query: ListQueryDto = {}) {
+    const where: FindOptionsWhere<StockReturn> = {};
+    const made = madeBetween(query.from, query.to);
+    if (made) where.createdAt = made;
+    if (query.warehouseId?.trim()) where.warehouseId = query.warehouseId.trim();
+    if (query.partyId?.trim()) where.partyId = query.partyId.trim();
+    return this.list(kind, where);
+  }
+
+  async list(kind: ReturnKind, where: FindOptionsWhere<StockReturn> = {}) {
+    const documents = await this.documents.find({
+      where: { ...where, kind },
+      order: { createdAt: 'DESC' },
     });
+    return this.presentMany(this.documents.manager, documents);
+  }
+
+  findSome(kind: ReturnKind, ids: string[]) {
+    return this.list(kind, { id: In(ids) });
   }
 
   async one(kind: ReturnKind, id: string) {
-    return this.dataSource.transaction(async (manager) => {
-      const document = await manager.findOne(StockReturn, { where: { id, kind } });
-      if (!document) throw new NotFoundException(this.missing(kind));
-      const [view] = await this.presentMany(manager, [document]);
-      return view;
-    });
+    const document = await this.documents.findOne({ where: { id, kind } });
+    if (!document) throw new NotFoundException(this.missing(kind));
+    const [view] = await this.presentMany(this.documents.manager, [document]);
+    return view;
   }
 
   async source(kind: ReturnKind, sourceId: string) {
@@ -119,6 +141,8 @@ export class ReturnsService {
   create(kind: ReturnKind, body: SaveReturnDto) {
     return this.dataSource.transaction(async (manager) => {
       if (!body.sourceId) throw new BadRequestException(kind === 'sale' ? 'Choose a sale' : 'Choose a purchase');
+      // Two returns of the same document wait for each other, so together they cannot exceed what was sold.
+      await holdLock(manager, `return:${body.sourceId}`);
       const loaded = await this.loadSource(kind, body.sourceId, manager);
       assertWarehouse(loaded.document.warehouseId);
       const returned = await this.returnedQty(kind, body.sourceId, undefined, manager);
@@ -128,12 +152,11 @@ export class ReturnsService {
       if (!fulfilled) {
         throw new BadRequestException(kind === 'sale' ? 'This sale is not completed yet' : 'This purchase is not received yet');
       }
-      const now = new Date();
+      const now = recordTime();
       const id = randomUUID();
-      const existing = await manager.find(StockReturn, { where: { kind } });
-      const reference = nextReference(existing, kind === 'sale' ? 'SR' : 'PRT');
+      const reference = await takeReference(manager, StockReturn, kind === 'sale' ? 'SR' : 'PRT');
       const sign = this.stockSign(kind);
-      await applyStock(manager, loaded.document.warehouseId, priced, sign);
+      await applyStock(manager, loaded.document.warehouseId, priced, sign, { kind: `${kind}-return`, id, reference });
       const document = await manager.save(StockReturn, {
         id,
         kind,
@@ -159,7 +182,10 @@ export class ReturnsService {
 
   update(kind: ReturnKind, id: string, body: SaveReturnDto) {
     return this.dataSource.transaction(async (manager) => {
-      const current = await manager.findOne(StockReturn, { where: { id, kind } });
+      const current = await manager.findOne(StockReturn, {
+        where: { id, kind },
+        lock: { mode: 'pessimistic_write' },
+      });
       if (!current) throw new NotFoundException(this.missing(kind));
       const loaded = await this.loadSource(kind, current.sourceId, manager);
       const returned = await this.returnedQty(kind, current.sourceId, id, manager);
@@ -168,15 +194,23 @@ export class ReturnsService {
       if (Number(current.paidAmount) - grandTotal > 0.001) {
         throw new BadRequestException('The new total is less than the amount already paid');
       }
-      const previous = await manager.find(StockReturnLine, { where: { documentId: id }, order: { sortOrder: 'ASC' } });
+      const previous = await manager.find(StockReturnLine, {
+        where: { documentId: id },
+        order: { sortOrder: 'ASC' },
+      });
+      const source = { kind: `${kind}-return` as const, id, reference: current.reference };
       const undo = (this.stockSign(kind) * -1) as 1 | -1;
       await applyStock(
         manager,
         current.warehouseId,
-        previous.map((line) => ({ productId: line.productId, qty: Number(line.qty) })),
+        previous.map((line) => ({
+          productId: line.productId,
+          qty: Number(line.qty),
+        })),
         undo,
+        { ...source, undo: true },
       );
-      await applyStock(manager, current.warehouseId, priced, this.stockSign(kind));
+      await applyStock(manager, current.warehouseId, priced, this.stockSign(kind), source);
       const paymentStatus: PaymentStatus =
         Number(current.paidAmount) <= 0 ? 'pending' : Number(current.paidAmount) + 0.001 >= grandTotal ? 'paid' : 'partial';
       current.paymentStatus = paymentStatus;
@@ -190,20 +224,34 @@ export class ReturnsService {
 
   remove(kind: ReturnKind, id: string) {
     return this.dataSource.transaction(async (manager) => {
-      const document = await manager.findOne(StockReturn, { where: { id, kind } });
+      const document = await manager.findOne(StockReturn, {
+        where: { id, kind },
+        lock: { mode: 'pessimistic_write' },
+      });
       if (!document) throw new NotFoundException(this.missing(kind));
-      const previous = await manager.find(StockReturnLine, { where: { documentId: id } });
+      const previous = await manager.find(StockReturnLine, {
+        where: { documentId: id },
+      });
       const undo = (this.stockSign(kind) * -1) as 1 | -1;
       await applyStock(
         manager,
         document.warehouseId,
-        previous.map((line) => ({ productId: line.productId, qty: Number(line.qty) })),
+        previous.map((line) => ({
+          productId: line.productId,
+          qty: Number(line.qty),
+        })),
         undo,
+        { kind: `${kind}-return`, id, reference: document.reference, undo: true },
       );
       await manager.delete(StockReturnLine, { documentId: id });
       await manager.delete(StockReturn, { id });
-      const payments = await manager.find(Transaction, { where: { source: this.txSource(kind), sourceId: id } });
-      await manager.delete(Transaction, { source: this.txSource(kind), sourceId: id });
+      const payments = await manager.find(Transaction, {
+        where: { source: this.txSource(kind), sourceId: id },
+      });
+      await manager.delete(Transaction, {
+        source: this.txSource(kind),
+        sourceId: id,
+      });
       payments.forEach((payment) => removePayslip(payment.payslipUrl));
       return { deleted: true };
     });
@@ -220,9 +268,21 @@ export class ReturnsService {
     return rows.map((transaction) => this.txView(transaction, banks));
   }
 
-  addPayment(kind: ReturnKind, id: string, body: { amount?: number; paymentMethod?: string | null; bankId?: string | null; payslipUrl?: string | null }) {
+  addPayment(
+    kind: ReturnKind,
+    id: string,
+    body: {
+      amount?: number;
+      paymentMethod?: string | null;
+      bankId?: string | null;
+      payslipUrl?: string | null;
+    },
+  ) {
     return this.dataSource.transaction(async (manager) => {
-      const document = await manager.findOne(StockReturn, { where: { id, kind } });
+      const document = await manager.findOne(StockReturn, {
+        where: { id, kind },
+        lock: { mode: 'pessimistic_write' },
+      });
       if (!document) throw new NotFoundException(this.missing(kind));
       const [view] = await this.presentMany(manager, [document]);
       if (view.due <= 0.001) throw new BadRequestException('This return is already paid');
@@ -249,7 +309,9 @@ export class ReturnsService {
       document.paymentMethod = method;
       document.bankId = bankId;
       await manager.save(document);
-      const party = await manager.findOne(Person, { where: { id: document.partyId } });
+      const party = await manager.findOne(Person, {
+        where: { id: document.partyId },
+      });
       await manager.save(Transaction, {
         id: randomUUID(),
         source: this.txSource(kind),
@@ -263,7 +325,7 @@ export class ReturnsService {
         amount,
         warehouseId: document.warehouseId,
         createdById: document.createdById,
-        createdAt: new Date(),
+        createdAt: recordTime(),
       });
       const [next] = await this.presentMany(manager, [document]);
       return next;
@@ -271,10 +333,23 @@ export class ReturnsService {
   }
 
   async openDues(kind: ReturnKind, partyId: string) {
-    const views = await this.list(kind);
-    return views
-      .filter((document) => document.partyId === partyId && document.due > 0.001)
-      .sort((left, right) => left.createdAt.localeCompare(right.createdAt));
+    const views = await this.list(kind, {
+      partyId,
+      paymentStatus: Not('paid'),
+    });
+    return views.filter((document) => document.due > 0.001).sort((left, right) => left.createdAt.localeCompare(right.createdAt));
+  }
+
+  /** What is still owed back to, or by, each person on returns. */
+  async dues(kind: ReturnKind, partyIds?: string[]) {
+    const totals = new Map<string, number>();
+    for (const document of await this.list(kind, {
+      paymentStatus: Not('paid'),
+      ...(partyIds ? { partyId: In(partyIds) } : {}),
+    })) {
+      totals.set(document.partyId, round2((totals.get(document.partyId) ?? 0) + document.due));
+    }
+    return totals;
   }
 
   partyUsed(partyId: string) {
@@ -311,34 +386,46 @@ export class ReturnsService {
 
   private async presentMany(manager: EntityManager, documents: StockReturn[]): Promise<ReturnView[]> {
     if (!documents.length) return [];
-    const [lineRows, people, warehouses, banks, products] = await Promise.all([
-      manager.find(StockReturnLine, { where: { documentId: In(documents.map((document) => document.id)) }, order: { sortOrder: 'ASC' } }),
-      manager.find(Person),
-      manager.find(Warehouse),
-      manager.find(Bank),
-      manager.find(Product),
-    ]);
+    const lineRows = await manager.find(StockReturnLine, {
+      where: { documentId: In(documents.map((document) => document.id)) },
+      order: { sortOrder: 'ASC' },
+    });
+    const [people, warehouses, banks, products] = (
+      await Promise.all([
+        manager.find(Person, {
+          where: {
+            id: In([...new Set(documents.map((document) => document.partyId))]),
+          },
+        }),
+        manager.find(Warehouse),
+        manager.find(Bank),
+        manager.find(Product, {
+          where: {
+            id: In([...new Set(lineRows.map((line) => line.productId))]),
+          },
+        }),
+      ])
+    ).map((rows) => asMap<{ id: string }>(rows)) as [Map<string, Person>, Map<string, Warehouse>, Map<string, Bank>, Map<string, Product>];
+    const linesOf = groupBy(lineRows, (line) => line.documentId);
     return documents.map((document) => {
-      const lines = lineRows
-        .filter((line) => line.documentId === document.id)
-        .map((line, index) => {
-          const product = products.find((item) => item.id === line.productId);
-          const gross = round2(Number(line.qty) * Number(line.unitPrice));
-          const discount = Math.min(Math.max(Number(line.discount), 0), gross);
-          return {
-            key: `${line.productId}-${index}`,
-            productId: line.productId,
-            productName: product?.name ?? 'Deleted product',
-            productCode: product?.code ?? '—',
-            qty: Number(line.qty),
-            unitPrice: Number(line.unitPrice),
-            discount,
-            lineTotal: round2(gross - discount),
-          };
-        });
+      const lines = (linesOf.get(document.id) ?? []).map((line, index) => {
+        const product = products.get(line.productId);
+        const gross = round2(Number(line.qty) * Number(line.unitPrice));
+        const discount = Math.min(Math.max(Number(line.discount), 0), gross);
+        return {
+          key: `${line.productId}-${index}`,
+          productId: line.productId,
+          productName: product?.name ?? 'Deleted product',
+          productCode: product?.code ?? '—',
+          qty: Number(line.qty),
+          unitPrice: Number(line.unitPrice),
+          discount,
+          lineTotal: round2(gross - discount),
+        };
+      });
       const subtotal = round2(lines.reduce((sum, line) => sum + line.lineTotal, 0));
       const grandTotal = round2(subtotal - Number(document.discount));
-      const party = people.find((person) => person.id === document.partyId);
+      const party = people.get(document.partyId);
       return {
         id: document.id,
         kind: document.kind,
@@ -348,9 +435,9 @@ export class ReturnsService {
         partyId: document.partyId,
         partyName: party?.name ?? 'Unknown',
         warehouseId: document.warehouseId,
-        warehouseName: warehouses.find((warehouse) => warehouse.id === document.warehouseId)?.name ?? 'Unknown',
+        warehouseName: warehouses.get(document.warehouseId)?.name ?? 'Unknown',
         bankId: document.bankId,
-        bankName: banks.find((bank) => bank.id === document.bankId)?.name ?? null,
+        bankName: banks.get(document.bankId ?? '')?.name ?? null,
         lines,
         discount: Number(document.discount),
         subtotal,
@@ -366,11 +453,7 @@ export class ReturnsService {
     });
   }
 
-  private async loadSource(
-    kind: ReturnKind,
-    sourceId: string,
-    manager = this.dataSource.manager,
-  ) {
+  private async loadSource(kind: ReturnKind, sourceId: string, manager = this.dataSource.manager) {
     const document =
       kind === 'sale'
         ? await manager.findOne(Sale, { where: { id: sourceId } })
@@ -378,12 +461,20 @@ export class ReturnsService {
     if (!document) throw new NotFoundException(kind === 'sale' ? 'Sale not found' : 'Purchase not found');
     const rawLines =
       kind === 'sale'
-        ? await manager.find(SaleLine, { where: { documentId: sourceId }, order: { sortOrder: 'ASC' } })
-        : await manager.find(PurchaseLine, { where: { documentId: sourceId }, order: { sortOrder: 'ASC' } });
+        ? await manager.find(SaleLine, {
+            where: { documentId: sourceId },
+            order: { sortOrder: 'ASC' },
+          })
+        : await manager.find(PurchaseLine, {
+            where: { documentId: sourceId },
+            order: { sortOrder: 'ASC' },
+          });
     const [people, warehouses, products] = await Promise.all([
-      manager.find(Person),
-      manager.find(Warehouse),
-      manager.find(Product),
+      manager.find(Person, { where: { id: document.partyId } }),
+      manager.find(Warehouse, { where: { id: document.warehouseId } }),
+      manager.find(Product, {
+        where: { id: In(rawLines.map((line) => line.productId)) },
+      }),
     ]);
     const grouped = new Map<string, { soldQty: number; net: number }>();
     for (const line of rawLines) {
@@ -419,22 +510,22 @@ export class ReturnsService {
   }
 
   private async returnedQty(kind: ReturnKind, sourceId: string, exceptId?: string, manager = this.dataSource.manager) {
-    const documents = await manager.find(StockReturn, { where: { kind, sourceId } });
+    const documents = await manager.find(StockReturn, {
+      where: { kind, sourceId },
+    });
     const ids = documents.map((document) => document.id).filter((id) => id !== exceptId);
     const totals = new Map<string, number>();
     if (!ids.length) return totals;
-    const rows = await manager.find(StockReturnLine, { where: { documentId: In(ids) } });
+    const rows = await manager.find(StockReturnLine, {
+      where: { documentId: In(ids) },
+    });
     for (const line of rows) {
       totals.set(line.productId, round2((totals.get(line.productId) ?? 0) + Number(line.qty)));
     }
     return totals;
   }
 
-  private priceLines(
-    input: SaveReturnDto['lines'],
-    source: SourceLine[],
-    returned: Map<string, number>,
-  ): StoredLine[] {
+  private priceLines(input: SaveReturnDto['lines'], source: SourceLine[], returned: Map<string, number>): StoredLine[] {
     if (!Array.isArray(input) || input.length === 0) throw new BadRequestException('Enter a quantity to return');
     const lines: StoredLine[] = [];
     const seen = new Set<string>();
@@ -449,7 +540,12 @@ export class ReturnsService {
       if (qty - available > 0.001) {
         throw new BadRequestException(`${product.productName} cannot be returned above ${available.toFixed(2)}`);
       }
-      lines.push({ productId: product.productId, qty, unitPrice: product.unitPrice, discount: 0 });
+      lines.push({
+        productId: product.productId,
+        qty,
+        unitPrice: product.unitPrice,
+        discount: 0,
+      });
     }
     if (!lines.length) throw new BadRequestException('Enter a quantity to return');
     return lines;

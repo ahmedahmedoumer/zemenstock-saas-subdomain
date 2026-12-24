@@ -3,6 +3,8 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { AdjustmentsModule } from '../adjustments/adjustments.module.js';
 import { BanksModule } from '../banks/banks.module.js';
 import { EntitlementsModule } from '../entitlements/entitlements.module.js';
+import { ExpenseCategoriesModule } from '../expense-categories/expense-categories.module.js';
+import { ExpensesModule } from '../expenses/expenses.module.js';
 import { PeopleModule } from '../people/people.module.js';
 import { ProductsModule } from '../products/products.module.js';
 import { PurchasesModule } from '../purchases/purchases.module.js';
@@ -12,7 +14,6 @@ import { SettingsModule } from '../settings/settings.module.js';
 import { TransactionsModule } from '../transactions/transactions.module.js';
 import { TransfersModule } from '../transfers/transfers.module.js';
 import { WarehousesModule } from '../warehouses/warehouses.module.js';
-import { Stock } from '../products/entities/stock.entity.js';
 import { SyncChange } from './entities/sync-change.entity.js';
 import { SyncIdMap } from './entities/sync-id-map.entity.js';
 import { SyncOperation } from './entities/sync-operation.entity.js';
@@ -21,7 +22,7 @@ import { SyncService } from './sync.service.js';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([SyncOperation, SyncChange, SyncIdMap, Stock]),
+    TypeOrmModule.forFeature([SyncOperation, SyncChange, SyncIdMap]),
     ProductsModule,
     WarehousesModule,
     PeopleModule,
@@ -34,6 +35,8 @@ import { SyncService } from './sync.service.js';
     SettingsModule,
     EntitlementsModule,
     TransactionsModule,
+    ExpensesModule,
+    ExpenseCategoriesModule,
   ],
   controllers: [SyncController],
   providers: [SyncService],

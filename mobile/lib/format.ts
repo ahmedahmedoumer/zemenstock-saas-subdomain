@@ -1,3 +1,5 @@
+import { textLanguage } from "@/lib/i18n-text";
+
 export function money(value: number) {
   const formatted = Math.abs(value).toLocaleString("en-US", {
     minimumFractionDigits: 2,
@@ -43,12 +45,47 @@ export function previousRange(from: string, to: string) {
   return { from: day(previousStart), to: day(previousEnd) };
 }
 
-const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const months: Record<string, string[]> = {
+  en: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+  am: ["ጃንዩ", "ፌብሩ", "ማርች", "ኤፕሪ", "ሜይ", "ጁን", "ጁላይ", "ኦገስ", "ሴፕቴ", "ኦክቶ", "ኖቬም", "ዲሴም"],
+};
+const fullMonths: Record<string, string[]> = {
+  en: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
+  am: ["ጃንዩወሪ", "ፌብሩወሪ", "ማርች", "ኤፕሪል", "ሜይ", "ጁን", "ጁላይ", "ኦገስት", "ሴፕቴምበር", "ኦክቶበር", "ኖቬምበር", "ዲሴምበር"],
+};
+const weekdays: Record<string, string[]> = {
+  en: ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"],
+  am: ["እ", "ሰ", "ማ", "ረ", "ሐ", "ዓ", "ቅ"],
+};
+
+function inLanguage(names: Record<string, string[]>) {
+  return names[textLanguage()] ?? names.en;
+}
+
+/** Weekday initials from Sunday on. */
+export function weekdayNames() {
+  return inLanguage(weekdays);
+}
+
+/** "December 2026" for a day or month such as 2026-12. */
+export function monthTitle(value: string) {
+  const [year, month] = value.split("-");
+  const name = inLanguage(fullMonths)[Number(month) - 1];
+  return name ? `${name} ${year}` : value;
+}
+
+/** The phone's own time of a moment, such as "24 Dec 2026, 14:05". */
+export function dateTime(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  const time = `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+  return `${date.getDate()} ${inLanguage(months)[date.getMonth()]} ${date.getFullYear()}, ${time}`;
+}
 
 export function shortDay(value: string | null | undefined) {
   if (!value) return "";
   const [year, month, date] = value.slice(0, 10).split("-");
-  const name = months[Number(month) - 1];
+  const name = inLanguage(months)[Number(month) - 1];
   if (!year || !name || !date) return value;
   return `${date} ${name}`;
 }

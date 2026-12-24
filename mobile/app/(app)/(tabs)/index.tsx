@@ -5,6 +5,7 @@ import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, TextInp
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CashBars } from "@/components/dashboard-charts";
 import { DateField } from "@/components/date-field";
+import { FirstSteps } from "@/components/first-steps";
 import { HeaderActions } from "@/components/header-actions";
 import { Appear, BottomSheet, PressableScale } from "@/components/motion";
 import { PaymentSheet, PaymentTarget } from "@/components/payment-sheet";
@@ -12,10 +13,13 @@ import { SelectField } from "@/components/select-field";
 import { PayButton } from "@/components/trade-row";
 import { Message, shadow } from "@/components/ui";
 import { DashboardPoint, PaymentStatus, Product } from "@/lib/api";
+import { useSyncStore } from "@/lib/offline/sync-store";
+import { tr } from "@/lib/i18n-text";
 import { usePackage } from "@/lib/package";
 import { useScanPref } from "@/lib/scan-pref";
 import { currentMonth, day, money, prettyDay, previousRange, recentRange, shortDay, todayRange } from "@/lib/format";
 import { useDashboard, useProducts, useWarehouses } from "@/lib/queries";
+import { useWide } from "@/lib/use-wide";
 import { alertLevel, isLowStock, quantityOf } from "@/lib/stock";
 
 const start = recentRange();
@@ -48,8 +52,9 @@ export default function DashboardScreen() {
   const [alertsY, setAlertsY] = useState(0);
   const [choosing, setChoosing] = useState(false);
   const [paying, setPaying] = useState<PaymentTarget | null>(null);
-  const rangeError = from > to ? "Start date must be on or before the end date." : null;
+  const rangeError = from > to ? tr("Start date must be on or before the end date.") : null;
   const prior = previousRange(from, to);
+  const online = useSyncStore((state) => state.online);
   const dashboard = useDashboard({ from, to, warehouseId: warehouseId || undefined }, !rangeError);
   const previous = useDashboard({ from: prior.from, to: prior.to, warehouseId: warehouseId || undefined }, !rangeError);
   const report = dashboard.data;
@@ -78,12 +83,12 @@ export default function DashboardScreen() {
   const preset = from === today.from && to === today.to ? "today" : from === week.from && to === week.to ? "week" : from === month.from && to === month.to ? "month" : "";
 
   const stats = [
-    { label: "Sales", value: report?.sales ?? 0, previous: previous.data?.sales, tone: "green" as const, ios: "chart.line.uptrend.xyaxis", android: "trending_up", href: canSell ? "/sales" : undefined },
-    { label: "Purchases", value: report?.purchases ?? 0, previous: previous.data?.purchases, tone: "blue" as const, ios: "cart", android: "shopping_cart", href: canBuy ? "/purchases" : undefined },
-    { label: "Sales return", value: report?.salesReturn ?? 0, previous: previous.data?.salesReturn, tone: "amber" as const, ios: "arrow.uturn.backward", android: "undo", href: pack.has("sales-return") ? "/more/records/sale-returns" : undefined },
-    { label: "Purchase return", value: report?.purchasesReturn ?? 0, previous: previous.data?.purchasesReturn, tone: "purple" as const, ios: "arrow.uturn.forward", android: "redo", href: pack.has("purchase-return") ? "/more/records/purchase-returns" : undefined },
-    { label: "Profit", value: report?.profit ?? 0, previous: previous.data?.profit, tone: "green" as const, ios: "banknote", android: "payments" },
-    { label: "Expenses", value: report?.expenses ?? 0, previous: previous.data?.expenses, tone: "red" as const, ios: "creditcard", android: "receipt_long", href: pack.has("expenses") ? "/expenses" : undefined },
+    { label: tr("Sales"), value: report?.sales ?? 0, previous: previous.data?.sales, tone: "green" as const, ios: "chart.line.uptrend.xyaxis", android: "trending_up", href: canSell ? "/sales" : undefined },
+    { label: tr("Purchases"), value: report?.purchases ?? 0, previous: previous.data?.purchases, tone: "blue" as const, ios: "cart", android: "shopping_cart", href: canBuy ? "/purchases" : undefined },
+    { label: tr("Sales return"), value: report?.salesReturn ?? 0, previous: previous.data?.salesReturn, tone: "amber" as const, ios: "arrow.uturn.backward", android: "undo", href: pack.has("sales-return") ? "/more/records/sale-returns" : undefined },
+    { label: tr("Purchase return"), value: report?.purchasesReturn ?? 0, previous: previous.data?.purchasesReturn, tone: "purple" as const, ios: "arrow.uturn.forward", android: "redo", href: pack.has("purchase-return") ? "/more/records/purchase-returns" : undefined },
+    { label: tr("Profit"), value: report?.profit ?? 0, previous: previous.data?.profit, tone: "green" as const, ios: "banknote", android: "payments" },
+    { label: tr("Expenses"), value: report?.expenses ?? 0, previous: previous.data?.expenses, tone: "red" as const, ios: "creditcard", android: "receipt_long", href: pack.has("expenses") ? "/expenses" : undefined },
   ];
 
   return (
@@ -94,19 +99,19 @@ export default function DashboardScreen() {
       contentContainerStyle={{ paddingTop: insets.top + 12 }}
       refreshControl={<RefreshControl refreshing={dashboard.isRefetching} onRefresh={() => void dashboard.refetch()} tintColor="#7c5cfc" />}
     >
-      <View className="w-full max-w-[720px] gap-4">
+      <View className="w-full max-w-[1120px] gap-4">
       <View className="flex-row items-start justify-between">
         <View className="flex-1 pr-3">
-          <Text className="text-[30px] font-bold leading-9 text-ink">Dashboard</Text>
+          <Text className="text-[30px] font-bold leading-9 text-ink">{tr("Dashboard")}</Text>
           <Text className="mt-1 text-sm text-muted">
             {prettyDay(from)} – {prettyDay(to)}
-            <Text className="font-semibold text-good">  ·  {dashboard.isFetching ? "Updating" : "Live"}</Text>
+            {online ? <Text className="font-semibold text-good">  ·  {dashboard.isFetching ? tr("Updating") : tr("Live")}</Text> : null}
           </Text>
         </View>
         <View className="flex-row gap-2.5">
           {(canSell || canBuy) && !hideScanQr ? (
             <PressableScale
-              accessibilityLabel="Scan barcode to create a sale or purchase"
+              accessibilityLabel={tr("Scan barcode to create a sale or purchase")}
               onPress={() => setChoosing(true)}
               contentStyle={shadow}
               className="h-12 w-12 items-center justify-center rounded-2xl bg-brand"
@@ -118,25 +123,27 @@ export default function DashboardScreen() {
         </View>
       </View>
 
+      <FirstSteps />
+
       <Appear index={3}>
         <View style={shadow} className="gap-3 rounded-3xl bg-card p-3">
           <SelectField
-            label="Warehouse"
+            label={tr("Warehouse")}
             value={warehouseId}
-            placeholder="All warehouses"
-            options={[{ id: "", title: "All warehouses" }, ...(warehouses.data ?? []).map((item) => ({ id: item.id, title: item.name }))]}
+            placeholder={tr("All warehouses")}
+            options={[{ id: "", title: tr("All warehouses") }, ...(warehouses.data ?? []).map((item) => ({ id: item.id, title: item.name }))]}
             onChange={(id) => setWarehouseId(id || null)}
           />
           <View className="flex-row rounded-2xl bg-canvas p-1">
-            <Segment label="Today" selected={preset === "today"} onPress={() => { setFrom(today.from); setTo(today.to); }} />
-            <Segment label="7 days" selected={preset === "week"} onPress={() => { setFrom(week.from); setTo(week.to); }} />
-            <Segment label="Month" selected={preset === "month"} onPress={() => { setFrom(month.from); setTo(month.to); }} />
+            <Segment label={tr("Today")} selected={preset === "today"} onPress={() => { setFrom(today.from); setTo(today.to); }} />
+            <Segment label={tr("7 days")} selected={preset === "week"} onPress={() => { setFrom(week.from); setTo(week.to); }} />
+            <Segment label={tr("Month")} selected={preset === "month"} onPress={() => { setFrom(month.from); setTo(month.to); }} />
           </View>
           <View className="flex-row items-end gap-2">
-            <DateField label="From" value={from} maximum={to} onChange={setFrom} />
-            <DateField label="To" value={to} minimum={from} onChange={setTo} />
+            <DateField label={tr("From")} value={from} maximum={to} onChange={setFrom} />
+            <DateField label={tr("To")} value={to} minimum={from} onChange={setTo} />
             <Pressable
-              accessibilityLabel="Reset filters"
+              accessibilityLabel={tr("Reset filters")}
               onPress={() => {
                 const range = recentRange();
                 const unchanged = !warehouseId && from === range.from && to === range.to;
@@ -153,7 +160,7 @@ export default function DashboardScreen() {
         </View>
       </Appear>
       {rangeError ? <Text className="text-sm text-bad">{rangeError}</Text> : null}
-      {dashboard.isError && !report ? <Message title="Could not load the dashboard" detail={dashboard.error.message} fill={false} /> : null}
+      {dashboard.isError && !report ? <Message title={tr("Could not load the dashboard")} detail={dashboard.error.message} fill={false} /> : null}
 
       <View className="flex-row flex-wrap justify-between">
         {stats.map((stat, index) => (
@@ -179,19 +186,17 @@ export default function DashboardScreen() {
 
       <Appear index={4}>
         <View style={shadow} className="rounded-3xl bg-card p-4">
-          <Text className="text-lg font-bold text-ink">Cash in and out</Text>
-          <Text className="text-[13px] text-muted">Payments received and sent</Text>
+          <Text className="text-lg font-bold text-ink">{tr("Cash in and out")}</Text>
+          <Text className="text-[13px] text-muted">{tr("Payments received and sent")}</Text>
           <View className="mb-3 mt-3 self-start flex-row rounded-full bg-canvas p-1">
-            <Mode label="Daily" selected={!weekly} onPress={() => setWeekly(false)} />
-            <Mode label="Weekly" selected={weekly} onPress={() => setWeekly(true)} />
+            <Mode label={tr("Daily")} selected={!weekly} onPress={() => setWeekly(false)} />
+            <Mode label={tr("Weekly")} selected={weekly} onPress={() => setWeekly(true)} />
           </View>
           <View className="mb-3 flex-row gap-2">
-            <FlowBox label="Received" value={money(received)} wash="#e7f6ee" ink="#178a48" />
-            <FlowBox label="Sent" value={money(sent)} wash="#fdecec" ink="#c62828" />
+            <FlowBox label={tr("Received")} value={money(received)} wash="#e7f6ee" ink="#178a48" />
+            <FlowBox label={tr("Sent")} value={money(sent)} wash="#fdecec" ink="#c62828" />
           </View>
-          <Text className={`mb-3 text-sm font-semibold ${received - sent >= 0 ? "text-good" : "text-bad"}`}>
-            Net Cash Flow {received - sent >= 0 ? "+" : ""}
-            {money(received - sent)}
+          <Text className={`mb-3 text-sm font-semibold ${received - sent >= 0 ? "text-good" : "text-bad"}`}>{tr("Net cash flow {amount}", { amount: `${received - sent >= 0 ? "+" : ""}${money(received - sent)}` })}
           </Text>
           <CashBars series={bars} />
         </View>
@@ -199,11 +204,11 @@ export default function DashboardScreen() {
 
       <Appear index={5}>
         <View style={shadow} className="rounded-3xl bg-card p-4">
-          <Text className="text-lg font-bold text-ink">Top performers</Text>
-          <Text className="text-[13px] text-muted">Best sellers and customers</Text>
+          <Text className="text-lg font-bold text-ink">{tr("Top performers")}</Text>
+          <Text className="text-[13px] text-muted">{tr("Best sellers and customers")}</Text>
           <View className="my-3 flex-row rounded-2xl bg-canvas p-1">
-            <Segment label="Products" selected={performers === "products"} onPress={() => setPerformers("products")} />
-            <Segment label="Customers" selected={performers === "customers"} onPress={() => setPerformers("customers")} />
+            <Segment label={tr("Products")} selected={performers === "products"} onPress={() => setPerformers("products")} />
+            <Segment label={tr("Customers")} selected={performers === "customers"} onPress={() => setPerformers("customers")} />
           </View>
           {performers === "products" ? (
             topProducts.length ? (
@@ -211,7 +216,7 @@ export default function DashboardScreen() {
                 <RankRow
                   key={item.id}
                   title={item.name}
-                  detail={`${codes.get(item.id) ?? "—"} · ${trimCount(item.qty)} units`}
+                  detail={tr("{code} · {qty} units", { code: codes.get(item.id) ?? "—", qty: trimCount(item.qty) })}
                   amount={money(item.amount)}
                   rank={`#${index + 1} Seller`}
                   width={item.amount / peakProduct}
@@ -219,14 +224,14 @@ export default function DashboardScreen() {
                 />
               ))
             ) : (
-              <Text className="py-4 text-sm text-muted">No sales in this period.</Text>
+              <Text className="py-4 text-sm text-muted">{tr("No sales in this period.")}</Text>
             )
           ) : topCustomers.length ? (
             topCustomers.map((item, index) => (
               <RankRow
                 key={item.id}
                 title={item.name}
-                detail="Customer"
+                detail={tr("Customer")}
                 amount={money(item.amount)}
                 rank={`#${index + 1} Buyer`}
                 width={item.amount / peakCustomer}
@@ -234,7 +239,7 @@ export default function DashboardScreen() {
               />
             ))
           ) : (
-            <Text className="py-4 text-sm text-muted">No customers in this period.</Text>
+            <Text className="py-4 text-sm text-muted">{tr("No customers in this period.")}</Text>
           )}
         </View>
       </Appear>
@@ -243,14 +248,14 @@ export default function DashboardScreen() {
         <View style={shadow} className="rounded-3xl bg-card p-4">
           <View className="mb-3 flex-row items-center justify-between">
             <View className="flex-1 pr-3">
-              <Text className="text-lg font-bold text-ink">Stock alerts</Text>
-              <Text className="text-[13px] text-muted">Items at or below their minimum</Text>
+              <Text className="text-lg font-bold text-ink">{tr("Stock alerts")}</Text>
+              <Text className="text-[13px] text-muted">{tr("Items at or below their minimum")}</Text>
             </View>
             <View className={`rounded-full px-2.5 py-1 ${lowStock.length ? "bg-bad/10" : "bg-good/15"}`}>
-              <Text className={`text-xs font-semibold ${lowStock.length ? "text-bad" : "text-good"}`}>{lowStock.length ? `${lowStock.length} to reorder` : "All clear"}</Text>
+              <Text className={`text-xs font-semibold ${lowStock.length ? "text-bad" : "text-good"}`}>{lowStock.length ? tr("{count} to reorder", { count: lowStock.length }) : tr("All clear")}</Text>
             </View>
           </View>
-          {alerts.length === 0 ? <Text className="text-sm text-muted">No products are at or below their stock alert.</Text> : null}
+          {alerts.length === 0 ? <Text className="text-sm text-muted">{tr("No products are at or below their stock alert.")}</Text> : null}
           {alerts.map((product) => {
             const qty = quantityOf(product, warehouse);
             const minimum = alertLevel(product, warehouse);
@@ -271,7 +276,7 @@ export default function DashboardScreen() {
                   </View>
                 </View>
                 <View className="mt-2 flex-row items-center justify-between">
-                  <Text className="text-[13px] text-muted">Min: {minimum ?? "—"}</Text>
+                  <Text className="text-[13px] text-muted">{tr("Min: {minimum}", { minimum: minimum ?? "—" })}</Text>
                   {canSell ? (
                     <Pressable
                       onPress={() => {
@@ -285,7 +290,7 @@ export default function DashboardScreen() {
                       }}
                       className="rounded-full bg-tint px-3 py-1.5 active:opacity-70"
                     >
-                      <Text className="text-xs font-semibold text-brand">Reorder</Text>
+                      <Text className="text-xs font-semibold text-brand">{tr("Reorder")}</Text>
                     </Pressable>
                   ) : null}
                 </View>
@@ -299,19 +304,19 @@ export default function DashboardScreen() {
         <View style={shadow} className="rounded-3xl bg-card p-4">
           <View className="mb-3 flex-row items-center justify-between">
             <View className="flex-1 pr-3">
-              <Text className="text-lg font-bold text-ink">Recent sales</Text>
-              <Text className="text-[13px] text-muted">Open an invoice for the receipt</Text>
+              <Text className="text-lg font-bold text-ink">{tr("Recent sales")}</Text>
+              <Text className="text-[13px] text-muted">{tr("Open an invoice for the receipt")}</Text>
             </View>
             {canSell ? (
               <Pressable onPress={() => router.push("/sales/new")} className="rounded-full bg-brand px-3 py-2 active:opacity-80">
-                <Text className="text-xs font-semibold text-white">New sale</Text>
+                <Text className="text-xs font-semibold text-white">{tr("New sale")}</Text>
               </Pressable>
             ) : null}
           </View>
           <TextInput
             value={saleQuery}
             onChangeText={setSaleQuery}
-            placeholder="Search invoice # or customer..."
+            placeholder={tr("Search invoice # or customer...")}
             placeholderTextColor="#9aa3b5"
             className="mb-3 rounded-xl border border-line bg-canvas px-3 py-2.5 text-sm text-ink"
           />
@@ -319,12 +324,12 @@ export default function DashboardScreen() {
             {(["", "paid", "partial", "pending"] as const).map((status) => (
               <Pressable key={status || "all"} onPress={() => setSaleStatus(status)} className={`rounded-full px-3 py-1.5 ${saleStatus === status ? "bg-ink" : "bg-canvas"}`}>
                 <Text className={`text-xs font-semibold ${saleStatus === status ? "text-white" : "text-muted"}`}>
-                  {status === "" ? "All" : status === "pending" ? "Due" : status[0].toUpperCase() + status.slice(1)}
+                  {status === "" ? tr("All") : status === "pending" ? tr("Due") : status[0].toUpperCase() + status.slice(1)}
                 </Text>
               </Pressable>
             ))}
           </View>
-          {sales.length === 0 ? <Text className="py-3 text-sm text-muted">No sales in this period.</Text> : null}
+          {sales.length === 0 ? <Text className="py-3 text-sm text-muted">{tr("No sales in this period.")}</Text> : null}
           {sales.map((sale) => (
             <Pressable key={sale.id} disabled={!canSell} onPress={() => router.push(`/sales/${sale.id}`)} className="border-t border-line py-3 active:opacity-70">
               <View className="flex-row items-center justify-between">
@@ -379,12 +384,12 @@ function CreateChoiceSheet({
   return (
     <BottomSheet visible={visible} onClose={onClose}>
       <View className="px-4">
-        <Text className="text-xl font-bold text-ink">Scan to create</Text>
-        <Text className="mb-4 mt-1 text-sm text-muted">Pick what you are recording, then scan each product's barcode.</Text>
+        <Text className="text-xl font-bold text-ink">{tr("Scan to create")}</Text>
+        <Text className="mb-4 mt-1 text-sm text-muted">{tr("Pick what you are recording, then scan each product's barcode.")}</Text>
         {sale ? (
           <ChoiceRow
-            title="Create sale"
-            detail="Scan items you are selling"
+            title={tr("Create sale")}
+            detail={tr("Scan items you are selling")}
             ios="cart.fill.badge.plus"
             android="point_of_sale"
             wash={tones.green.wash}
@@ -394,8 +399,8 @@ function CreateChoiceSheet({
         ) : null}
         {purchase ? (
           <ChoiceRow
-            title="Create purchase"
-            detail="Scan items you are receiving"
+            title={tr("Create purchase")}
+            detail={tr("Scan items you are receiving")}
             ios="shippingbox.fill"
             android="add_shopping_cart"
             wash={tones.blue.wash}
@@ -404,7 +409,7 @@ function CreateChoiceSheet({
           />
         ) : null}
         <Pressable onPress={onClose} className="mt-1 items-center rounded-2xl py-3.5 active:opacity-70">
-          <Text className="text-base font-semibold text-muted">Cancel</Text>
+          <Text className="text-base font-semibold text-muted">{tr("Cancel")}</Text>
         </Pressable>
       </View>
     </BottomSheet>
@@ -492,8 +497,9 @@ function StatCard({
 }) {
   const color = tones[tone];
   const down = change?.startsWith("-");
+  const wide = useWide();
   return (
-    <Appear index={index} style={{ width: "48%", marginBottom: 12 }}>
+    <Appear index={index} style={{ width: wide ? "32%" : "48%", marginBottom: 12 }}>
       <PressableScale disabled={!onPress} onPress={onPress} contentStyle={shadow} className="rounded-2xl bg-card px-4 py-4">
         <View className="flex-row items-center justify-between">
           <View style={{ backgroundColor: color.wash }} className="h-10 w-10 items-center justify-center rounded-xl">
@@ -560,17 +566,17 @@ function StatusPill({ status }: { status: PaymentStatus }) {
   return (
     <View style={{ backgroundColor: wash }} className="rounded-full px-2 py-1">
       <Text style={{ color: ink }} className="text-[11px] font-semibold">
-        {paid ? "Paid" : partial ? "Partial" : "Due"}
+        {paid ? tr("Paid") : partial ? tr("Partial") : tr("Due")}
       </Text>
     </View>
   );
 }
 
 function stockState(qty: number, alert: number | null) {
-  if (qty <= 0) return { label: "Out of Stock: 0", wash: "#fdecec", ink: "#c62828" };
+  if (qty <= 0) return { label: tr("Out of Stock: 0"), wash: "#fdecec", ink: "#c62828" };
   const left = trimCount(qty);
-  if (alert != null && qty <= alert / 2) return { label: `Critical: ${left} left`, wash: "#fdecec", ink: "#c62828" };
-  return { label: `Low: ${left} left`, wash: "#fff4e5", ink: "#b45309" };
+  if (alert != null && qty <= alert / 2) return { label: tr("Critical: {left} left", { left }), wash: "#fdecec", ink: "#c62828" };
+  return { label: tr("Low: {left} left", { left }), wash: "#fff4e5", ink: "#b45309" };
 }
 
 function trimCount(value: number) {

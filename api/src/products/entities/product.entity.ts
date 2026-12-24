@@ -1,6 +1,7 @@
 import { Column, Entity, PrimaryColumn, Index } from 'typeorm';
 import { nullableNumericColumn, numericColumn } from '../../common/column.js';
 
+@Index('IDX_products_tenant_created', ['tenantId', 'createdAt'])
 @Entity('products')
 export class Product {
   @PrimaryColumn()

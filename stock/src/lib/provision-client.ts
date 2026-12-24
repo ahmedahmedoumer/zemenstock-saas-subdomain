@@ -129,6 +129,11 @@ export async function provisionClient(
     if (code === "23505" || /already|exists|unique/i.test(message)) {
       return { ok: false as const, status: 409, message: "That address or owner email already exists. Try another name." };
     }
+    // A database error describes our tables, which says nothing to the person and too much to anyone else.
+    if (code) {
+      console.error("Could not create the client", error);
+      return { ok: false as const, status: 500, message: "Could not create the stock. Try again in a moment." };
+    }
     return { ok: false as const, status: 400, message: message || "Could not create the client." };
   }
 

@@ -13,10 +13,11 @@ import { SelectField } from "@/components/select-field";
 import { Field, Loading, Message } from "@/components/ui";
 import { TradeRow, filterTrades } from "@/components/trade-row";
 import { PaymentStatus, Product, Trade, deletePurchase, deleteSale } from "@/lib/api";
+import { tr, trMessage } from "@/lib/i18n-text";
 import { queryKeys, usePeople, useProducts, usePurchases, useSales, useWarehouses } from "@/lib/queries";
 import { useScanPref } from "@/lib/scan-pref";
 import { purchaseImport, saleImport } from "@/lib/samples";
-import { exportPdf, shareTextFile } from "@/lib/table-file";
+import { exportPdf, exportCsv } from "@/lib/table-file";
 
 const empty = { reference: "", partyId: "", warehouseId: "", status: "" as "" | PaymentStatus };
 
@@ -49,55 +50,53 @@ export function TradeBrowser({ kind }: { kind: "sale" | "purchase" }) {
   }, [applied, queryResult.data, search]);
   const sample = kind === "sale" ? saleImport : purchaseImport;
   const pages = useInfinitePage(rows, `${search}|${applied.reference}|${applied.partyId}|${applied.warehouseId}|${applied.status}`);
-  const noun = kind === "sale" ? "Sale" : "Purchase";
+  const noun = kind === "sale" ? tr("Sale") : tr("Purchase");
 
   function openPayment(item: Trade, mode: "add" | "show") {
     setPaying({ id: item.id, reference: item.reference, due: item.due, kind, mode });
   }
 
   function scanProduct(code: string): ScanFeedback {
-    if (products.isPending) return { ok: false, text: "Products are still loading." };
+    if (products.isPending) return { ok: false, text: tr("Products are still loading.") };
     const product = findProductByCode(products.data ?? [], code);
-    if (!product) return { ok: false, text: `No product with code ${code}` };
+    if (!product) return { ok: false, text: tr("No product with code {code}", { code }) };
     setScanning(false);
     const warehouseId = kind === "sale" ? product.stocks.find((stock) => stock.tracked && stock.qty > 0)?.warehouseId : product.warehouseId;
     router.push({
       pathname: kind === "sale" ? "/sales/new" : "/purchases/new",
       params: warehouseId ? { product: product.id, warehouse: warehouseId } : { product: product.id },
     });
-    return { ok: true, text: `Selected ${product.name}` };
+    return { ok: true, text: tr("Selected {name}", { name: product.name }) };
   }
 
   function sendMail(item: Trade) {
     const subject = `${noun} ${item.reference}`;
-    const body = `${noun} ${item.reference}\n${item.partyName}\n${item.warehouseName}\nTotal ${item.grandTotal.toFixed(2)}\nPaid ${item.paidAmount.toFixed(2)}\nDue ${item.due.toFixed(2)}`;
+    const body = `${noun} ${item.reference}\n${item.partyName}\n${item.warehouseName}\n${tr("Total")} ${item.grandTotal.toFixed(2)}\n${tr("Paid")} ${item.paidAmount.toFixed(2)}\n${tr("Due")} ${item.due.toFixed(2)}`;
     void Linking.openURL(`mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`);
   }
 
   function remove(item: Trade) {
-    Alert.alert(`Delete ${item.reference}?`, `This removes the ${noun.toLowerCase()} and its payments.`, [
-      { text: "Cancel", style: "cancel" },
+    Alert.alert(tr("Delete {reference}?", { reference: item.reference }), kind === "sale" ? tr("This removes the sale and its payments.") : tr("This removes the purchase and its payments."), [
+      { text: tr("Cancel"), style: "cancel" },
       {
-        text: "Delete",
+        text: tr("Delete"),
         style: "destructive",
         onPress: () => {
           void (kind === "sale" ? deleteSale(item.id) : deletePurchase(item.id))
             .then(() => client.invalidateQueries({ queryKey: kind === "sale" ? queryKeys.sales : queryKeys.purchases }))
-            .catch((cause: unknown) => Alert.alert("Could not delete", cause instanceof Error ? cause.message : "Try again."));
+            .catch((cause: unknown) => Alert.alert(tr("Could not delete"), trMessage(cause instanceof Error ? cause.message : "Try again.")));
         },
       },
     ]);
   }
 
   async function onExcel() {
-    const partyName = kind === "sale" ? "Customer" : "Supplier";
-    const header = ["Date", "Reference", partyName, "Warehouse", "Status", "Grand Total", "Paid", "Due", "Payment Status"];
-    const body = rows.map((trade) =>
-      [trade.date, trade.reference, trade.partyName, trade.warehouseName, trade.fulfillmentStatus ?? "", trade.grandTotal.toFixed(2), trade.paidAmount.toFixed(2), trade.due.toFixed(2), trade.paymentStatus]
-        .map((value) => `"${String(value).replaceAll('"', '""')}"`)
-        .join(","),
+    const header = ["Date", "Reference", party, "Warehouse", "Status", "Grand Total", "Paid", "Due", "Payment Status"];
+    await exportCsv(
+      kind === "sale" ? "Sales" : "Purchases",
+      header,
+      rows.map((trade) => [trade.date, trade.reference, trade.partyName, trade.warehouseName, trade.fulfillmentStatus ?? "", trade.grandTotal.toFixed(2), trade.paidAmount.toFixed(2), trade.due.toFixed(2), trade.paymentStatus]),
     );
-    await shareTextFile(`${kind}s.csv`, [header.join(","), ...body].join("\n"), "text/csv");
   }
 
   async function onExport() {
@@ -118,7 +117,7 @@ export function TradeBrowser({ kind }: { kind: "sale" | "purchase" }) {
   }
 
   if (queryResult.isPending) return <Loading />;
-  if (queryResult.isError) return <Message title={`Could not load ${kind}s`} detail={queryResult.error.message} />;
+  if (queryResult.isError) return <Message title={kind === "sale" ? tr("Could not load sales") : tr("Could not load purchases")} detail={queryResult.error.message} />;
 
   return (
     <View className="flex-1 bg-canvas">
@@ -126,7 +125,7 @@ export function TradeBrowser({ kind }: { kind: "sale" | "purchase" }) {
         <TextInput
           value={search}
           onChangeText={setSearch}
-          placeholder={kind === "sale" ? "Search sales" : "Search purchases"}
+          placeholder={kind === "sale" ? tr("Search sales") : tr("Search purchases")}
           placeholderTextColor="#9aa3b5"
           className="rounded-xl border border-line bg-card px-3 py-3 text-base text-ink"
         />
@@ -149,7 +148,7 @@ export function TradeBrowser({ kind }: { kind: "sale" | "purchase" }) {
           if (pages.hasMore) pages.loadMore();
         }}
         onEndReachedThreshold={0.4}
-        ListEmptyComponent={<Message title={kind === "sale" ? "No sales yet" : "No purchases yet"} fill={false} />}
+        ListEmptyComponent={<Message title={kind === "sale" ? tr("No sales yet") : tr("No purchases yet")} fill={false} />}
         renderItem={({ item }) => (
           <TradeRow
             trade={item}
@@ -157,15 +156,15 @@ export function TradeBrowser({ kind }: { kind: "sale" | "purchase" }) {
             onPay={item.due > 0.001 ? () => openPayment(item, "add") : undefined}
             actions={[
               {
-                label: `${noun} detail`,
+                label: kind === "sale" ? tr("Sale detail") : tr("Purchase detail"),
                 onPress: () => router.push(kind === "sale" ? `/sales/${item.id}` : `/purchases/${item.id}`),
               },
               {
-                label: `Edit ${noun.toLowerCase()}`,
+                label: kind === "sale" ? tr("Edit sale") : tr("Edit purchase"),
                 onPress: () => router.push((kind === "sale" ? `/sales/edit?id=${encodeURIComponent(item.id)}` : `/purchases/edit?id=${encodeURIComponent(item.id)}`) as never),
               },
               {
-                label: kind === "sale" ? "Sale return" : "Purchase return",
+                label: kind === "sale" ? tr("Sale return") : tr("Purchase return"),
                 onPress: () =>
                   router.push(
                     (kind === "sale"
@@ -173,10 +172,10 @@ export function TradeBrowser({ kind }: { kind: "sale" | "purchase" }) {
                       : `/more/records/purchase-returns/new?source=${encodeURIComponent(item.id)}`) as never,
                   ),
               },
-              { label: "Show payments", onPress: () => openPayment(item, "show") },
-              ...(item.due > 0.001 ? [{ label: "Create payment", onPress: () => openPayment(item, "add") }] : []),
+              { label: tr("Show payments"), onPress: () => openPayment(item, "show") },
+              ...(item.due > 0.001 ? [{ label: tr("Create payment"), onPress: () => openPayment(item, "add") }] : []),
               {
-                label: "Download PDF",
+                label: tr("Download PDF"),
                 onPress: () =>
                   void exportPdf(
                     item.reference,
@@ -184,8 +183,8 @@ export function TradeBrowser({ kind }: { kind: "sale" | "purchase" }) {
                     [[item.reference, item.partyName, item.warehouseName, item.grandTotal.toFixed(2), item.paidAmount.toFixed(2), item.due.toFixed(2)]],
                   ),
               },
-              { label: `Send ${noun.toLowerCase()} on email`, onPress: () => sendMail(item) },
-              { label: `Delete ${noun.toLowerCase()}`, danger: true, onPress: () => remove(item) },
+              { label: tr("Send by email"), onPress: () => sendMail(item) },
+              { label: kind === "sale" ? tr("Delete sale") : tr("Delete purchase"), danger: true, onPress: () => remove(item) },
             ]}
           />
         )}
@@ -193,12 +192,12 @@ export function TradeBrowser({ kind }: { kind: "sale" | "purchase" }) {
       {hideScanQr ? null : (
         <View pointerEvents="box-none" className="absolute inset-x-0 bottom-0 z-10 items-center pb-3 pt-2">
           <Pressable
-            accessibilityLabel={kind === "sale" ? "Scan QR to create a sale" : "Scan QR to create a purchase"}
+            accessibilityLabel={kind === "sale" ? tr("Scan QR to create a sale") : tr("Scan QR to create a purchase")}
             onPress={() => setScanning(true)}
             className="min-h-12 flex-row items-center justify-center gap-2 rounded-full bg-brand px-6 py-3 active:opacity-80"
           >
             <SymbolView name={{ ios: "qrcode.viewfinder", android: "qr_code_scanner", web: "qr_code_scanner" }} tintColor="#ffffff" size={20} />
-            <Text className="text-base font-semibold text-white">Scan QR</Text>
+            <Text className="text-base font-semibold text-white">{tr("Scan QR")}</Text>
           </Pressable>
         </View>
       )}
@@ -207,7 +206,7 @@ export function TradeBrowser({ kind }: { kind: "sale" | "purchase" }) {
       </ActionBar>
       <FilterSheet
         visible={open}
-        title={kind === "sale" ? "Filter sales" : "Filter purchases"}
+        title={kind === "sale" ? tr("Filter sales") : tr("Filter purchases")}
         onClose={() => setOpen(false)}
         onApply={() => {
           setApplied(draft);
@@ -218,29 +217,29 @@ export function TradeBrowser({ kind }: { kind: "sale" | "purchase" }) {
           setApplied(empty);
         }}
       >
-        <Field label="Reference" value={draft.reference} onChangeText={(reference) => setDraft({ ...draft, reference })} />
+        <Field label={tr("Reference")} value={draft.reference} onChangeText={(reference) => setDraft({ ...draft, reference })} />
         <SelectField
-          label={party}
+          label={tr(party)}
           value={draft.partyId || null}
-          placeholder={`All ${party.toLowerCase()}s`}
+          placeholder={kind === "sale" ? tr("All customers") : tr("All suppliers")}
           options={(people.data ?? []).map((person) => ({ id: person.id, title: person.name }))}
           onChange={(partyId) => setDraft({ ...draft, partyId })}
           allowClear
         />
         <SelectField
-          label="Warehouse"
+          label={tr("Warehouse")}
           value={draft.warehouseId || null}
-          placeholder="All warehouses"
+          placeholder={tr("All warehouses")}
           options={(warehouses.data ?? []).map((warehouse) => ({ id: warehouse.id, title: warehouse.name }))}
           onChange={(warehouseId) => setDraft({ ...draft, warehouseId })}
           allowClear
         />
-        <Text className="text-sm font-medium text-muted">Payment status</Text>
+        <Text className="text-sm font-medium text-muted">{tr("Payment status")}</Text>
         <View className="flex-row flex-wrap gap-2">
           {(["", "paid", "partial", "pending"] as const).map((status) => (
             <Pressable key={status || "all"} onPress={() => setDraft({ ...draft, status })} className={`rounded-full px-3 py-2 ${draft.status === status ? "bg-brand" : "bg-card"}`}>
               <Text className={`text-sm font-semibold capitalize ${draft.status === status ? "text-white" : "text-ink"}`}>
-                {status === "" ? "All" : status === "pending" ? "Unpaid" : status}
+                {status === "" ? tr("All") : status === "pending" ? tr("Unpaid") : tr(status)}
               </Text>
             </Pressable>
           ))}
@@ -248,7 +247,7 @@ export function TradeBrowser({ kind }: { kind: "sale" | "purchase" }) {
       </FilterSheet>
       <ImportSheet
         visible={importing}
-        title={kind === "sale" ? "Import sales" : "Import purchases"}
+        title={kind === "sale" ? tr("Import sales") : tr("Import purchases")}
         columns={sample.columns}
         sampleName={sample.name}
         sampleCsv={sample.csv}
@@ -259,7 +258,7 @@ export function TradeBrowser({ kind }: { kind: "sale" | "purchase" }) {
       <PaymentSheet target={paying} onClose={() => setPaying(null)} />
       <BarcodeScanner
         visible={scanning && !hideScanQr}
-        title={kind === "sale" ? "Scan QR for sale" : "Scan QR for purchase"}
+        title={kind === "sale" ? tr("Scan QR for sale") : tr("Scan QR for purchase")}
         formats="all"
         onScan={scanProduct}
         onClose={() => setScanning(false)}

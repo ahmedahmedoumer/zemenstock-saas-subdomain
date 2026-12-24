@@ -5,6 +5,7 @@ import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { AccessModule } from './access/access.module.js';
 import { AdjustmentsModule } from './adjustments/adjustments.module.js';
+import { AuditModule } from './audit/audit.module.js';
 import { BanksModule } from './banks/banks.module.js';
 import { DashboardModule } from './dashboard/dashboard.module.js';
 import { DatabaseModule } from './database/database.module.js';
@@ -40,6 +41,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     DatabaseModule,
     EntitlementsModule,
     AccessModule,
+    AuditModule,
     WarehousesModule,
     BanksModule,
     ProductsModule,

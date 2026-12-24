@@ -1,28 +1,18 @@
-import * as SecureStore from "expo-secure-store";
-import { Platform } from "react-native";
 import { authUrl } from "@/lib/config";
+import { deleteStored, readStored, writeStored } from "@/lib/device-store";
 
 const KEY = "zemen-tenant-slug";
 
 export async function readTenantSlug() {
-  if (Platform.OS === "web") return typeof localStorage === "undefined" ? null : localStorage.getItem(KEY);
-  return SecureStore.getItemAsync(KEY);
+  return readStored(KEY);
 }
 
 export async function saveTenantSlug(slug: string) {
-  if (Platform.OS === "web") {
-    localStorage.setItem(KEY, slug);
-    return;
-  }
-  await SecureStore.setItemAsync(KEY, slug);
+  await writeStored(KEY, slug);
 }
 
 export async function clearTenantSlug() {
-  if (Platform.OS === "web") {
-    localStorage.removeItem(KEY);
-    return;
-  }
-  await SecureStore.deleteItemAsync(KEY);
+  await deleteStored(KEY);
 }
 
 export function serverUnreachableMessage() {
@@ -106,6 +96,22 @@ export async function registerStock(input: {
   }
   await saveTenantSlug(body.slug);
   return body as RegisteredStock;
+}
+
+export type MyStock = { slug: string; stockName: string; role: string };
+
+/** The stocks the signed-in person belongs to, or null from a server too old to say. */
+export async function myStocks(): Promise<MyStock[] | null> {
+  const { sessionToken } = await import("@/lib/auth-client");
+  let response: Response;
+  try {
+    response = await fetch(`${authUrl()}/api/tenants/mine`, { headers: { Authorization: `Bearer ${await sessionToken()}` } });
+  } catch {
+    throw new Error(serverUnreachableMessage());
+  }
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error("Could not find your stock. Try again.");
+  return (await response.json()) as MyStock[];
 }
 
 export type StockNameCheck = {

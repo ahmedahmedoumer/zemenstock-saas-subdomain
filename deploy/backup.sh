@@ -4,7 +4,7 @@
 set -euo pipefail
 umask 077
 
-API_DIR="${API_DIR:-/api}"
+API_DIR="${API_DIR:-/var/www/zemenstocks/api}"
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/zemenstock}"
 KEEP_DAYS="${KEEP_DAYS:-14}"
 what="${1:-all}"

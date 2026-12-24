@@ -3,8 +3,11 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Person } from '../people/entities/person.entity.js';
 import { Warehouse } from '../warehouses/entities/warehouse.entity.js';
+import { optionalText } from '../common/text.js';
 import { currentTenantId } from '../tenancy/context.js';
 import { CompanySetting } from './company-setting.entity.js';
+
+const DEFAULT_LANGUAGE = 'en';
 
 export type CompanySettingsView = {
   company: string;
@@ -15,6 +18,7 @@ export type CompanySettingsView = {
   allowNegativeSale: boolean;
   defaultCustomerId: string | null;
   defaultWarehouseId: string | null;
+  language: string;
 };
 
 type CompanySettingsInput = {
@@ -26,6 +30,7 @@ type CompanySettingsInput = {
   allowNegativeSale?: boolean;
   defaultCustomerId?: string | null;
   defaultWarehouseId?: string | null;
+  language?: string;
 };
 
 @Injectable()
@@ -65,6 +70,7 @@ export class SettingsService {
       allowNegativeSale: typeof body.allowNegativeSale === 'boolean' ? body.allowNegativeSale : current?.allowNegativeSale === true,
       defaultCustomerId: customerId,
       defaultWarehouseId: warehouseId,
+      language: this.language(body.language, current?.language),
     });
     return this.present(saved);
   }
@@ -79,16 +85,22 @@ export class SettingsService {
       allowNegativeSale: row?.allowNegativeSale === true,
       defaultCustomerId: row?.defaultCustomerId ?? null,
       defaultWarehouseId: row?.defaultWarehouseId ?? null,
+      language: row?.language || DEFAULT_LANGUAGE,
     };
   }
 
   private text(value: string | undefined, current: string | undefined) {
-    const source = value ?? current ?? '';
-    return source.trim().slice(0, 180);
+    return (optionalText(value ?? current) ?? '').slice(0, 180);
+  }
+
+  private language(value: string | undefined, current: string | undefined) {
+    if (value === undefined) return current || DEFAULT_LANGUAGE;
+    const code = String(value).trim().toLowerCase();
+    if (!/^[a-z]{2,8}(-[a-z0-9]{2,8})?$/.test(code)) throw new BadRequestException('Choose a language');
+    return code;
   }
 
   private optionalId(value: string | null | undefined) {
-    const id = (value ?? '').trim();
-    return id || null;
+    return typeof value === 'string' ? optionalText(value) : null;
   }
 }

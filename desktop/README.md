@@ -1,43 +1,54 @@
-# Zemen Stock Desktop
+# Zemen Stock for Windows
 
-Secure Electron shell that opens the stock web app and packages a Windows `.exe`.
+The staff app from `mobile/`, built for a computer and run in Electron. Both share the screens, the sync engine, the
+API calls and the rules for offline work, so a change in `mobile/` reaches the phone and the computer together.
+
+What this folder adds:
+
+| File | Does |
+| --- | --- |
+| `main.js` | The window, the page's requests, saving files and PDFs, one running copy at a time |
+| `preload.js` | The small list of things the page may ask for (`window.zemenDesktop`) |
+| `src/database.js` | One encrypted SQLite file per stock |
+| `src/vault.js` | The login and the database key, encrypted by Windows for the signed-in Windows account |
+| `src/server.js` | Gives the page its files, and passes its calls on to the API and the sign-in service only |
+| `src/updates.js` | Fetches new versions with the person's login |
 
 ## Develop
 
 ```bash
-cd desktop
-npm install
-ZEMENSTOCK_URL=http://127.0.0.1:3000 npm start
+npm --prefix ../mobile ci
 ```
-
-## Build Windows installer / portable exe
-
-Prefer GitHub Actions on Windows (`Desktop Windows` workflow) for reliable `.exe` artifacts.
-
-Locally (Linux can pack `win-unpacked`; NSIS/portable needs Wine or a Windows runner):
 
 ```bash
-cd desktop
-npm install
-npm run dist
+npm ci
 ```
-
-Artifacts land in `desktop/release/`:
-
-- `win-unpacked/Zemen Stock.exe` (unpacked app)
-- `ZemenStock-Windows-*-x64.zip` (zip of unpacked app)
-- `ZemenStock-Setup-1.0.0.exe` / `ZemenStock-Portable-1.0.0.exe` (from Windows CI)
-
-The app opens `https://zemenstocks.com`, where each stock is a subdomain. To build it for another address, save that address first. The GitHub workflow takes it from the `ZEMENSTOCK_URL` repository variable.
 
 ```bash
-npm pkg set zemenstockUrl=https://your-stock-host
+npm run build:app
 ```
-
-While developing, an environment variable is enough:
 
 ```bash
-ZEMENSTOCK_URL=https://your-tenant.example.com npm start
+ZEMENSTOCK_URL=http://localhost:3000 ZEMENSTOCK_API_URL=http://localhost:3001 npm start
 ```
 
-Security defaults: sandboxed renderer, no Node in the page, navigation limited to that host and its subdomains, external links open in the system browser.
+The addresses must be https, except on this computer. An installed app ignores these variables and uses the ones in
+`package.json`. `ZEMENSTOCK_DATA` keeps a development run's files in another folder.
+
+`npm test` checks the vault, the database, the page's server and the updates.
+
+## Build the installer
+
+The `Desktop Windows` workflow does it on Windows, then installs, starts and removes the result. On Linux,
+`npm run dist` needs Wine. Files land in `release/`:
+
+- `ZemenStock-Setup-<version>.exe`, the installer, with `latest.yml` for the updates
+- `ZemenStock-Portable-<version>.exe`, which needs no installation and does not update itself
+
+See "Windows app" in `DEPLOY.md` for how people get it.
+
+## Where a computer keeps its data
+
+`%APPDATA%\zemenstock-desktop\stock`. Signing out deletes the stock's records there. Uninstalling leaves the folder, so
+unsent sales survive a reinstall. If the Windows account that made the key is gone, the file is put aside as
+`*.locked-*` and the stock is read from the server again.

@@ -2,6 +2,8 @@ import { pushAlert } from "@/lib/alerts";
 import { requestTenantSlug } from "@/lib/tenant";
 
 export const packageExpiredEvent = "zemen:package-expired";
+/** Sent when the API says this login was switched off, so the app can close itself at once. */
+export const accountDisabledEvent = "zemen:account-disabled";
 
 export function backendUrl(path: string) {
   const normalized = path.startsWith("/") ? path : `/${path}`;
@@ -91,6 +93,10 @@ export async function request<T>(path: string, init?: RequestOptions): Promise<T
     const failure = await readFailure(response);
     if (failure.code === "package_expired") {
       if (typeof window !== "undefined") window.dispatchEvent(new Event(packageExpiredEvent));
+      throw new Error(failure.message);
+    }
+    if (failure.code === "account_disabled") {
+      if (typeof window !== "undefined") window.dispatchEvent(new Event(accountDisabledEvent));
       throw new Error(failure.message);
     }
     const raw = failure.message;

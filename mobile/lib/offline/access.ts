@@ -1,10 +1,8 @@
 import type { StaffAccess } from "@/lib/api";
 import { request } from "@/lib/http";
-import { requireDatabase } from "@/lib/offline/context";
-import { cacheReply, readCachedReply } from "@/lib/offline/reply-cache";
+import { hideRecords, requireDatabase } from "@/lib/offline/context";
+import { cacheReply, readCachedReply, readPulledAccess, writePulledAccess } from "@/lib/offline/reply-cache";
 import { roleAllows, type PermissionAction } from "@/lib/permissions";
-
-const DOCUMENT_TABLES = ["sales", "purchases", "payments", "stock_adjustments", "stock_transfers", "stock_returns"];
 
 export async function refreshAccess() {
   const access = await request<StaffAccess>("/access/me");
@@ -31,29 +29,17 @@ export function accessFingerprint(access: StaffAccess) {
 }
 
 /**
- * Hides the documents already on the phone when the person may now see different ones, and starts
- * the next pull from the beginning. The pull brings back what they can still see. Changes waiting
- * to be sent stay.
+ * Hides the records already on the phone when the person may now see different ones, and starts the
+ * next pull from the beginning. The pull brings back what they can still see. Changes waiting to be
+ * sent stay.
  */
-export async function forgetWhenAccessChanged() {
-  let access: StaffAccess;
-  try {
-    access = await refreshAccess();
-  } catch {
-    return;
-  }
+export async function forgetWhenAccessChanged(access: StaffAccess) {
   const next = accessFingerprint(access);
-  const previous = await readCachedReply<string>("pulled-access");
+  const previous = await readPulledAccess();
   if (previous === next) return;
   if (previous !== null || !access.owner) {
-    const { db, session } = await requireDatabase();
-    for (const table of DOCUMENT_TABLES) {
-      await db.run(`UPDATE ${table} SET deleted_at = ? WHERE tenant_id = ? AND sync_status = 'synced' AND deleted_at IS NULL`, [
-        new Date().toISOString(),
-        session.tenantId,
-      ]);
-    }
-    await db.run("UPDATE sync_metadata SET cursor = NULL WHERE tenant_id = ? OR tenant_id = ?", [session.tenantId, session.slug]);
+    const { db } = await requireDatabase();
+    await db.transaction(hideRecords);
   }
-  await cacheReply("pulled-access", next);
+  await writePulledAccess(next);
 }

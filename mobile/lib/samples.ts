@@ -24,7 +24,7 @@ export const productImport = {
   name: "products-sample.csv",
   path: "/products/import",
   columns: productColumns,
-  csv: sampleCsv(productColumns, ["Sample product", "SAMPLE-001", "Medicine", "Acme", "10", "15", "pc", "2", ""]),
+  csv: sampleCsv(productColumns, ["Sample product", "SAMPLE-001", "Medicine", "Acme", "10", "15", "pcs", "2", ""]),
 };
 
 const saleColumns: ImportColumn[] = [

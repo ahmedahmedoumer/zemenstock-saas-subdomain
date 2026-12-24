@@ -1,316 +1,387 @@
-import { asNumber, nowIso } from "@/lib/offline/context";
-import type { OfflineDatabase, SqlRow } from "@/lib/offline/db";
-import { upsertCatalogFromServer } from "@/lib/offline/catalog-store";
-import { confirmMovements, setConfirmedBalance } from "@/lib/offline/ledger";
-import { rememberServerId } from "@/lib/offline/map";
-import type { PullPage } from "@/lib/offline/remote";
+import { asNumber, asText, hideRecords, nowIso, tableOf } from "@/lib/offline/context";
+import type { OfflineDatabase, SqlValue } from "@/lib/offline/db";
 import { uuidv7 } from "@/lib/offline/ids";
+import { setConfirmedBalance } from "@/lib/offline/ledger";
+import type { PullPage, ServerRecord } from "@/lib/offline/remote";
 
-export async function applyPullPage(db: OfflineDatabase, tenantId: string, page: PullPage) {
-  if (page.snapshot) {
-    await upsertCatalogFromServer(db, tenantId, page.snapshot);
-    await applyDocuments(db, tenantId, page.snapshot);
-  }
-  for (const change of page.changes) {
-    if (change.operation === "delete") {
-      await applyDelete(db, change.entityType, change.entityId);
-      continue;
+type Values = Record<string, SqlValue>;
+
+/**
+ * Writes the server's records into the phone's tables. A record made on this phone keeps the id it
+ * was given here, so everything that points at it is translated on the way in.
+ */
+export class RecordWriter {
+  private readonly localIds = new Map<string, Map<string, string>>();
+  private waiting: Set<string> | null = null;
+  private readonly stamped = nowIso();
+
+  constructor(private readonly db: OfflineDatabase) {}
+
+  async page(page: PullPage) {
+    if (page.snapshot) {
+      // A full copy. Whatever is not in it was deleted, or this person may no longer see it.
+      await hideRecords(this.db);
+      await this.snapshot(page.snapshot);
     }
-    if (change.record && typeof change.record === "object") {
-      await applyUpsert(db, tenantId, change.entityType, change.record as Record<string, unknown>);
+    for (const change of page.changes) {
+      if (change.operation === "delete") await this.remove(change.entityType, change.entityId);
+      else if (change.record && typeof change.record === "object") await this.write(change.entityType, change.record as ServerRecord);
     }
   }
-}
 
-async function applyDocuments(db: OfflineDatabase, tenantId: string, snapshot: Record<string, unknown>) {
-  for (const sale of asArray(snapshot.sales)) await upsertTrade(db, tenantId, "sale", sale);
-  for (const purchase of asArray(snapshot.purchases)) await upsertTrade(db, tenantId, "purchase", purchase);
-  for (const payment of asArray(snapshot.payments)) await upsertPayment(db, tenantId, payment);
-  for (const adjustment of asArray(snapshot.adjustments)) await upsertAdjustment(db, tenantId, adjustment);
-  for (const transfer of asArray(snapshot.transfers)) await upsertTransfer(db, tenantId, transfer);
-  for (const item of asArray(snapshot.saleReturns)) await upsertReturn(db, tenantId, "sale", item);
-  for (const item of asArray(snapshot.purchaseReturns)) await upsertReturn(db, tenantId, "purchase", item);
-}
-
-async function applyUpsert(db: OfflineDatabase, tenantId: string, entityType: string, record: Record<string, unknown>) {
-  if (entityType === "warehouse" || entityType === "product" || entityType === "person" || entityType === "unit" || entityType === "bank" || entityType === "settings" || entityType === "stock") {
-    await upsertCatalogFromServer(db, tenantId, wrap(entityType, record));
-    return;
+  private async snapshot(snapshot: ServerRecord) {
+    // Records come after the ones they point at.
+    const kinds: [string, string][] = [
+      ["warehouses", "warehouse"],
+      ["units", "unit"],
+      ["people", "person"],
+      ["banks", "bank"],
+      ["expenseCategories", "expense_category"],
+      ["products", "product"],
+      ["sales", "sale"],
+      ["purchases", "purchase"],
+      ["adjustments", "stock_adjustment"],
+      ["transfers", "stock_transfer"],
+      ["saleReturns", "sale_return"],
+      ["purchaseReturns", "purchase_return"],
+      ["expenses", "expense"],
+      ["payments", "payment"],
+    ];
+    for (const [list, type] of kinds) {
+      for (const record of asRecords(snapshot[list])) await this.write(type, record);
+    }
+    if (snapshot.settings) await this.write("settings", snapshot.settings as ServerRecord);
+    if (snapshot.entitlements) {
+      await this.db.run("INSERT OR REPLACE INTO entitlements_cache (tenant_id, payload, updated_at) VALUES (?, ?, ?)", [
+        this.db.slug,
+        JSON.stringify(snapshot.entitlements),
+        this.stamped,
+      ]);
+    }
   }
-  if (entityType === "sale") await upsertTrade(db, tenantId, "sale", record);
-  if (entityType === "purchase") await upsertTrade(db, tenantId, "purchase", record);
-  if (entityType === "payment") await upsertPayment(db, tenantId, record);
-  if (entityType === "stock_adjustment") await upsertAdjustment(db, tenantId, record);
-  if (entityType === "stock_transfer") await upsertTransfer(db, tenantId, record);
-  if (entityType === "sale_return") await upsertReturn(db, tenantId, "sale", record);
-  if (entityType === "purchase_return") await upsertReturn(db, tenantId, "purchase", record);
-}
 
-async function applyDelete(db: OfflineDatabase, entityType: string, entityId: string) {
-  const table = tableOf(entityType);
-  if (!table) return;
-  const current = await db.get<SqlRow>(`SELECT sync_status FROM ${table} WHERE id = ? OR server_id = ?`, [entityId, entityId]);
-  if (current?.sync_status && current.sync_status !== "synced") return;
-  await db.run(`UPDATE ${table} SET deleted_at = ? WHERE id = ? OR server_id = ?`, [nowIso(), entityId, entityId]);
-}
-
-async function upsertTrade(db: OfflineDatabase, tenantId: string, kind: "sale" | "purchase", record: Record<string, unknown>) {
-  const serverId = String(record.id);
-  const existing = await db.get<SqlRow>(
-    `SELECT * FROM ${kind === "sale" ? "sales" : "purchases"} WHERE server_id = ? OR id = ?`,
-    [serverId, serverId],
-  );
-  if (existing && existing.sync_status !== "synced" && existing.confirmation === "local") return;
-  const id = existing?.id ? String(existing.id) : serverId;
-  const table = kind === "sale" ? "sales" : "purchases";
-  const itemTable = kind === "sale" ? "sale_items" : "purchase_items";
-  const fk = kind === "sale" ? "sale_id" : "purchase_id";
-  const stamped = nowIso();
-  await db.run(
-    `INSERT OR REPLACE INTO ${table} (
-      id, tenant_id, server_id, reference, party_id, warehouse_id, discount, payment_status, payment_method, bank_id, paid_amount,
-      fulfillment_status, notes, date, created_at, updated_at, created_by_id, sync_status, confirmation, version, deleted_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced', 'server', 1, NULL)`,
-    [
-      id,
-      tenantId,
-      serverId,
-      String(record.reference ?? ""),
-      String(record.partyId ?? ""),
-      String(record.warehouseId ?? ""),
-      asNumber(record.discount),
-      String(record.paymentStatus ?? "pending"),
-      record.paymentMethod == null ? null : String(record.paymentMethod),
-      record.bankId == null ? null : String(record.bankId),
-      asNumber(record.paidAmount),
-      String(record.fulfillmentStatus ?? (kind === "sale" ? "completed" : "received")),
-      record.notes == null ? null : String(record.notes),
-      record.date == null ? null : String(record.date),
-      String(record.createdAt ?? stamped),
-      stamped,
-      record.createdById == null ? null : String(record.createdById),
-    ],
-  );
-  await db.run(`DELETE FROM ${itemTable} WHERE ${fk} = ?`, [id]);
-  const lines = Array.isArray(record.lines) ? (record.lines as Record<string, unknown>[]) : [];
-  for (const [index, line] of lines.entries()) {
-    await db.run(
-      `INSERT INTO ${itemTable} (id, tenant_id, ${fk}, product_id, qty, unit, unit_price, discount, tax, tax_type, sort_order)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        uuidv7(),
-        tenantId,
-        id,
-        String(line.productId ?? ""),
-        asNumber(line.qty),
-        line.unit == null ? null : String(line.unit),
-        asNumber(line.unitPrice),
-        asNumber(line.discount),
-        asNumber(line.tax),
-        line.taxType === "inclusive" ? "inclusive" : "exclusive",
-        index,
-      ],
-    );
+  async write(entityType: string, record: ServerRecord) {
+    switch (entityType) {
+      case "settings":
+        return this.settings(record);
+      case "product":
+        return this.product(record);
+      case "warehouse":
+        return this.save("warehouse", record, {
+          name: String(record.name ?? ""),
+          phone: asText(record.phone),
+          email: asText(record.email),
+          country: asText(record.country),
+          city: asText(record.city),
+          zip_code: asText(record.zipCode),
+        });
+      case "unit":
+        return this.save("unit", record, { name: String(record.name ?? ""), short_name: String(record.shortName ?? record.name ?? "") });
+      case "person":
+        return this.save("person", record, {
+          role: String(record.role ?? "customer"),
+          name: String(record.name ?? ""),
+          phone: asText(record.phone),
+          email: asText(record.email),
+          telegram_username: asText(record.telegramUsername),
+          warehouse_id: await this.localId("warehouse", record.warehouseId),
+          warehouse_ids: JSON.stringify(await Promise.all(asList(record.warehouseIds).map((id) => this.localId("warehouse", id)))),
+          all_warehouses: record.allWarehouses ? 1 : 0,
+          permission_group_id: asText(record.permissionGroupId),
+          owner: record.owner ? 1 : 0,
+          active: record.active === false ? 0 : 1,
+        });
+      case "bank":
+        return this.save("bank", record, {
+          name: String(record.name ?? ""),
+          account_number: asText(record.accountNumber),
+          kind: record.kind === "cash" ? "cash" : "bank",
+          opening_balance: asNumber(record.openingBalance),
+        });
+      case "sale":
+      case "purchase":
+        return this.trade(entityType, record);
+      case "payment":
+        return this.payment(record);
+      case "stock_adjustment":
+        return this.adjustment(record);
+      case "stock_transfer":
+        return this.transfer(record);
+      case "sale_return":
+      case "purchase_return":
+        return this.returned(entityType, record);
+      case "expense_category":
+        return this.save("expense_category", record, { name: String(record.name ?? "") });
+      case "expense":
+        return this.save("expense", record, {
+          reference: String(record.reference ?? ""),
+          category_id: await this.localId("expense_category", record.categoryId),
+          category_name: asText(record.categoryName),
+          warehouse_id: (await this.localId("warehouse", record.warehouseId)) ?? "",
+          amount: asNumber(record.amount),
+          payment_method: asText(record.paymentMethod),
+          bank_id: await this.localId("bank", record.bankId),
+          payslip_url: asText(record.payslipUrl),
+          schedule: record.schedule === "range" ? "range" : "fixed",
+          date: asText(record.date),
+          start_date: asText(record.startDate),
+          end_date: asText(record.endDate),
+          details: asText(record.details),
+          created_by_id: asText(record.createdById),
+          confirmation: "server",
+        });
+    }
   }
-  await rememberServerId(db, tenantId, kind, id, serverId);
-}
 
-async function upsertPayment(db: OfflineDatabase, tenantId: string, record: Record<string, unknown>) {
-  const serverId = String(record.id);
-  const existing = await db.get<SqlRow>("SELECT * FROM payments WHERE server_id = ? OR id = ?", [serverId, serverId]);
-  if (existing && existing.sync_status !== "synced" && existing.confirmation === "local") return;
-  const id = existing?.id ? String(existing.id) : serverId;
-  const stamped = nowIso();
-  await db.run(
-    `INSERT OR REPLACE INTO payments (
-      id, tenant_id, server_id, source, source_id, reference, party_name, method, bank_id, payslip_url, direction, amount, warehouse_id,
-      created_at, updated_at, created_by_id, sync_status, confirmation, version, deleted_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced', 'server', 1, NULL)`,
-    [
-      id,
-      tenantId,
-      serverId,
-      String(record.source ?? "sale"),
-      String(record.sourceId ?? ""),
-      String(record.reference ?? ""),
-      String(record.partyName ?? ""),
-      record.method === "bank" ? "bank" : "cash",
-      record.bankId == null ? null : String(record.bankId),
-      record.payslipUrl == null ? null : String(record.payslipUrl),
-      record.direction === "out" ? "out" : "in",
-      asNumber(record.amount),
-      record.warehouseId == null ? null : String(record.warehouseId),
-      String(record.createdAt ?? stamped),
-      stamped,
-      record.createdById == null ? null : String(record.createdById),
-    ],
-  );
-}
+  async remove(entityType: string, serverId: string) {
+    const table = tableOf(entityType);
+    const id = await this.localId(entityType, serverId);
+    if (!table || !id || (await this.isWaiting(id))) return;
+    await this.db.run(`UPDATE ${table} SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL`, [this.stamped, id]);
+  }
 
-async function upsertAdjustment(db: OfflineDatabase, tenantId: string, record: Record<string, unknown>) {
-  const serverId = String(record.id);
-  const existing = await db.get<SqlRow>("SELECT * FROM stock_adjustments WHERE server_id = ? OR id = ?", [serverId, serverId]);
-  if (existing && existing.confirmation === "local" && existing.sync_status !== "synced") return;
-  const id = existing?.id ? String(existing.id) : serverId;
-  const stamped = nowIso();
-  await db.run(
-    `INSERT OR REPLACE INTO stock_adjustments (
-      id, tenant_id, server_id, reference, warehouse_id, notes, kind, date, created_at, updated_at, created_by_id, sync_status, confirmation, version, deleted_at
-    ) VALUES (?, ?, ?, ?, ?, ?, 'adjustment', ?, ?, ?, ?, 'synced', 'server', 1, NULL)`,
-    [
-      id,
-      tenantId,
-      serverId,
-      String(record.reference ?? ""),
-      String(record.warehouseId ?? ""),
-      record.notes == null ? null : String(record.notes),
-      record.date == null ? null : String(record.date),
-      String(record.createdAt ?? stamped),
-      stamped,
-      record.createdById == null ? null : String(record.createdById),
-    ],
-  );
-  await confirmMovements(db, tenantId, "stock_adjustment", id);
-}
+  /** The payments of one document as the server has them, in place of the ones guessed for `operationId`. */
+  async replacePayments(documentId: string, operationId: string, payments: ServerRecord[]) {
+    await this.db.run("DELETE FROM payments WHERE operation_id = ? AND confirmation = 'local'", [operationId]);
+    await this.db.run("UPDATE payments SET deleted_at = ? WHERE source_id = ? AND confirmation = 'server' AND deleted_at IS NULL", [
+      this.stamped,
+      documentId,
+    ]);
+    for (const payment of payments) await this.payment(payment);
+  }
 
-async function upsertTransfer(db: OfflineDatabase, tenantId: string, record: Record<string, unknown>) {
-  const serverId = String(record.id);
-  const existing = await db.get<SqlRow>("SELECT * FROM stock_transfers WHERE server_id = ? OR id = ?", [serverId, serverId]);
-  if (existing && existing.confirmation === "local" && existing.sync_status !== "synced") return;
-  const id = existing?.id ? String(existing.id) : serverId;
-  const stamped = nowIso();
-  await db.run(
-    `INSERT OR REPLACE INTO stock_transfers (
-      id, tenant_id, server_id, reference, from_warehouse_id, to_warehouse_id, receiver_id, status, notes, discount, order_tax, shipping,
-      date, created_at, updated_at, created_by_id, sync_status, confirmation, version, deleted_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced', 'server', 1, NULL)`,
-    [
-      id,
-      tenantId,
-      serverId,
-      String(record.reference ?? ""),
-      String(record.fromWarehouseId ?? ""),
-      String(record.toWarehouseId ?? ""),
-      record.receiverId == null ? null : String(record.receiverId),
-      String(record.status ?? "pending"),
-      record.notes == null ? null : String(record.notes),
-      asNumber(record.discount),
-      asNumber(record.orderTax),
-      asNumber(record.shipping),
-      record.date == null ? null : String(record.date),
-      String(record.createdAt ?? stamped),
-      stamped,
-      record.createdById == null ? null : String(record.createdById),
-    ],
-  );
-}
+  /** Records are matched again after a change is settled, because it may have given one its server id. */
+  forget() {
+    this.waiting = null;
+    this.localIds.clear();
+  }
 
-async function upsertReturn(db: OfflineDatabase, tenantId: string, kind: "sale" | "purchase", record: Record<string, unknown>) {
-  const serverId = String(record.id);
-  const existing = await db.get<SqlRow>("SELECT * FROM stock_returns WHERE server_id = ? OR id = ?", [serverId, serverId]);
-  if (existing && existing.confirmation === "local" && existing.sync_status !== "synced") return;
-  const id = existing?.id ? String(existing.id) : serverId;
-  const stamped = nowIso();
-  await db.run(
-    `INSERT OR REPLACE INTO stock_returns (
-      id, tenant_id, server_id, kind, reference, source_id, source_reference, party_id, warehouse_id, discount, payment_status, paid_amount,
-      notes, created_at, updated_at, created_by_id, sync_status, confirmation, version, deleted_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced', 'server', 1, NULL)`,
-    [
-      id,
-      tenantId,
-      serverId,
+  private async product(record: ServerRecord) {
+    const id = await this.save("product", record, {
+      name: String(record.name ?? ""),
+      generic_name: asText(record.genericName),
+      code: String(record.code ?? ""),
+      cost: asNumber(record.cost),
+      price: asNumber(record.price),
+      unit: String(record.unit ?? "pcs"),
+      purchase_unit: asText(record.purchaseUnit),
+      sales_unit: asText(record.salesUnit),
+      discount: asNumber(record.discount),
+      order_tax: asNumber(record.orderTax),
+      tax_type: record.taxType === "inclusive" ? "inclusive" : "exclusive",
+      warehouse_id: (await this.localId("warehouse", record.warehouseId)) ?? "",
+      category: asText(record.category),
+      brand: asText(record.brand),
+      model: asText(record.model),
+      barcode_symbology: asText(record.barcodeSymbology),
+      featured: record.featured ? 1 : 0,
+      has_commission: record.hasCommission ? 1 : 0,
+      commission_type: asText(record.commissionType),
+      commission_value: record.commissionValue == null ? null : asNumber(record.commissionValue),
+      note: asText(record.note),
+      stock_alert: record.stockAlert == null ? null : asNumber(record.stockAlert),
+      image_url: asText(record.imageUrl),
+      image_urls: JSON.stringify(record.imageUrls ?? []),
+      confirmation: "server",
+    });
+    // The count is the server's even while an edit to the product waits.
+    for (const stock of asRecords(record.stocks)) {
+      if (!stock.tracked) continue;
+      const warehouseId = await this.localId("warehouse", stock.warehouseId);
+      if (!warehouseId) continue;
+      await setConfirmedBalance(this.db, id, warehouseId, asNumber(stock.qty), stock.stockAlert == null ? null : asNumber(stock.stockAlert));
+    }
+  }
+
+  private async trade(kind: "sale" | "purchase", record: ServerRecord) {
+    const id = await this.save(kind, record, {
+      reference: String(record.reference ?? ""),
+      party_id: (await this.localId("person", record.partyId)) ?? "",
+      warehouse_id: (await this.localId("warehouse", record.warehouseId)) ?? "",
+      discount: asNumber(record.discount),
+      payment_status: String(record.paymentStatus ?? "pending"),
+      payment_method: asText(record.paymentMethod),
+      bank_id: await this.localId("bank", record.bankId),
+      paid_amount: asNumber(record.paidAmount),
+      fulfillment_status: String(record.fulfillmentStatus ?? (kind === "sale" ? "completed" : "received")),
+      notes: asText(record.notes),
+      date: asText(record.date),
+      created_by_id: asText(record.createdById),
+      confirmation: "server",
+    });
+    const table = kind === "sale" ? "sale_items" : "purchase_items";
+    await this.lines(table, kind === "sale" ? "sale_id" : "purchase_id", id, record.lines, async (line, index) => ({
+      product_id: (await this.localId("product", line.productId)) ?? "",
+      qty: asNumber(line.qty),
+      unit: asText(line.unit),
+      unit_price: asNumber(line.unitPrice),
+      discount: asNumber(line.discount),
+      tax: asNumber(line.tax),
+      tax_type: line.taxType === "inclusive" ? "inclusive" : "exclusive",
+      sort_order: index,
+    }));
+  }
+
+  private async payment(record: ServerRecord) {
+    const source = String(record.source ?? "sale");
+    const parent = source.replace("-", "_");
+    await this.save("payment", record, {
+      source,
+      source_id: (await this.localId(tableOf(parent) ? parent : "sale", record.sourceId)) ?? "",
+      reference: String(record.reference ?? ""),
+      party_name: String(record.partyName ?? ""),
+      method: record.method === "bank" ? "bank" : "cash",
+      bank_id: await this.localId("bank", record.bankId),
+      payslip_url: asText(record.payslipUrl),
+      direction: record.direction === "out" ? "out" : "in",
+      amount: asNumber(record.amount),
+      warehouse_id: await this.localId("warehouse", record.warehouseId),
+      created_by_id: asText(record.createdById),
+      confirmation: "server",
+    });
+  }
+
+  private async adjustment(record: ServerRecord) {
+    const id = await this.save("stock_adjustment", record, {
+      reference: String(record.reference ?? ""),
+      warehouse_id: (await this.localId("warehouse", record.warehouseId)) ?? "",
+      notes: asText(record.notes),
+      date: asText(record.date),
+      created_by_id: asText(record.createdById),
+      confirmation: "server",
+    });
+    await this.lines("stock_adjustment_items", "adjustment_id", id, record.lines, async (line) => ({
+      product_id: (await this.localId("product", line.productId)) ?? "",
+      system_qty: asNumber(line.systemQty),
+      actual_qty: asNumber(line.actualQty),
+      difference: asNumber(line.difference),
+    }));
+  }
+
+  private async transfer(record: ServerRecord) {
+    const id = await this.save("stock_transfer", record, {
+      reference: String(record.reference ?? ""),
+      from_warehouse_id: (await this.localId("warehouse", record.fromWarehouseId)) ?? "",
+      to_warehouse_id: (await this.localId("warehouse", record.toWarehouseId)) ?? "",
+      receiver_id: await this.localId("person", record.receiverId),
+      status: String(record.status ?? "pending"),
+      notes: asText(record.notes),
+      discount: asNumber(record.discount),
+      order_tax: asNumber(record.orderTax),
+      shipping: asNumber(record.shipping),
+      date: asText(record.date),
+      created_by_id: asText(record.createdById),
+      confirmation: "server",
+    });
+    await this.lines("stock_transfer_items", "transfer_id", id, record.lines, async (line) => ({
+      product_id: (await this.localId("product", line.productId)) ?? "",
+      qty: asNumber(line.qty),
+      unit_cost: line.unitCost == null ? null : asNumber(line.unitCost),
+      discount: asNumber(line.discount),
+      tax: asNumber(line.tax),
+    }));
+  }
+
+  private async returned(type: "sale_return" | "purchase_return", record: ServerRecord) {
+    const kind = type === "sale_return" ? "sale" : "purchase";
+    const id = await this.save(type, record, {
       kind,
-      String(record.reference ?? ""),
-      String(record.sourceId ?? ""),
-      String(record.sourceReference ?? ""),
-      String(record.partyId ?? ""),
-      String(record.warehouseId ?? ""),
-      asNumber(record.discount),
-      String(record.paymentStatus ?? "pending"),
-      asNumber(record.paidAmount),
-      record.notes == null ? null : String(record.notes),
-      String(record.createdAt ?? stamped),
-      stamped,
-      record.createdById == null ? null : String(record.createdById),
-    ],
-  );
-}
+      reference: String(record.reference ?? ""),
+      source_id: (await this.localId(kind, record.sourceId)) ?? "",
+      source_reference: String(record.sourceReference ?? ""),
+      party_id: (await this.localId("person", record.partyId)) ?? "",
+      warehouse_id: (await this.localId("warehouse", record.warehouseId)) ?? "",
+      discount: asNumber(record.discount),
+      payment_status: String(record.paymentStatus ?? "pending"),
+      paid_amount: asNumber(record.paidAmount),
+      notes: asText(record.notes),
+      created_by_id: asText(record.createdById),
+      confirmation: "server",
+    });
+    await this.lines("stock_return_items", "return_id", id, record.lines, async (line) => ({
+      product_id: (await this.localId("product", line.productId)) ?? "",
+      qty: asNumber(line.qty),
+      unit_price: asNumber(line.unitPrice),
+      discount: asNumber(line.discount),
+    }));
+  }
 
-export async function markSynced(
-  db: OfflineDatabase,
-  tenantId: string,
-  entityType: string,
-  localId: string,
-  serverId: string | null | undefined,
-  record?: unknown,
-) {
-  const table = tableOf(entityType === "payment" ? "payment" : entityType);
-  if (table) {
-    await db.run(`UPDATE ${table} SET server_id = COALESCE(?, server_id), sync_status = 'synced', confirmation = 'server', updated_at = ? WHERE id = ?`, [
-      serverId ?? null,
-      nowIso(),
-      localId,
+  private async settings(record: ServerRecord) {
+    if (await this.isWaiting(this.db.slug)) return;
+    const settings = {
+      ...record,
+      defaultCustomerId: await this.localId("person", record.defaultCustomerId),
+      defaultWarehouseId: await this.localId("warehouse", record.defaultWarehouseId),
+    };
+    await this.db.run("INSERT OR REPLACE INTO company_settings (tenant_id, payload, updated_at, sync_status) VALUES (?, ?, ?, 'synced')", [
+      this.db.slug,
+      JSON.stringify(settings),
+      this.stamped,
     ]);
   }
-  if (serverId) await rememberServerId(db, tenantId, entityType, localId, serverId);
-  if (entityType === "sale" || entityType === "purchase" || entityType === "stock_adjustment" || entityType === "sale_return" || entityType === "purchase_return") {
-    await confirmMovements(db, tenantId, entityType === "sale_return" ? "sale_return" : entityType === "purchase_return" ? "purchase_return" : entityType, localId);
+
+  /** Inserts or updates one record and returns its id on this phone. A record with an unsent change stays as it is. */
+  private async save(entityType: string, record: ServerRecord, values: Values) {
+    const table = tableOf(entityType)!;
+    const serverId = String(record.id);
+    const id = (await this.localId(entityType, serverId))!;
+    if (await this.isWaiting(id)) {
+      await this.db.run(`UPDATE ${table} SET server_id = ? WHERE id = ? AND server_id IS NULL`, [serverId, id]);
+      return id;
+    }
+    const kept: Values = { ...values, server_id: serverId, updated_at: this.stamped, sync_status: "synced", deleted_at: null };
+    const all: Values = { id, tenant_id: this.db.slug, created_at: asText(record.createdAt) ?? this.stamped, ...kept };
+    const updates = { ...kept, ...(record.createdAt ? { created_at: all.created_at } : {}) };
+    await this.db.run(
+      `INSERT INTO ${table} (${Object.keys(all).join(", ")}) VALUES (${Object.keys(all).map(() => "?").join(", ")})
+       ON CONFLICT (id) DO UPDATE SET ${Object.keys(updates).map((column) => `${column} = excluded.${column}`).join(", ")}`,
+      Object.values(all),
+    );
+    return id;
   }
-  if (record && typeof record === "object" && (entityType === "sale" || entityType === "purchase")) {
-    const trade = record as Record<string, unknown>;
-    if (trade.reference) {
-      await db.run(`UPDATE ${entityType === "sale" ? "sales" : "purchases"} SET reference = ? WHERE id = ?`, [String(trade.reference), localId]);
+
+  private async lines(table: string, column: string, id: string, lines: unknown, toValues: (line: ServerRecord, index: number) => Promise<Values>) {
+    if (!Array.isArray(lines) || (await this.isWaiting(id))) return;
+    await this.db.run(`DELETE FROM ${table} WHERE ${column} = ?`, [id]);
+    for (const [index, line] of asRecords(lines).entries()) {
+      const values: Values = { id: uuidv7(), tenant_id: this.db.slug, [column]: id, ...(await toValues(line, index)) };
+      await this.db.run(
+        `INSERT INTO ${table} (${Object.keys(values).join(", ")}) VALUES (${Object.keys(values).map(() => "?").join(", ")})`,
+        Object.values(values),
+      );
     }
   }
-  if (entityType === "product" && record && typeof record === "object") {
-    const product = record as Record<string, unknown>;
-    const stocks = Array.isArray(product.stocks) ? (product.stocks as Record<string, unknown>[]) : [];
-    for (const stock of stocks) {
-      await setConfirmedBalance(db, tenantId, localId, String(stock.warehouseId), asNumber(stock.qty), stock.stockAlert == null ? null : asNumber(stock.stockAlert));
+
+  /** Only records made on this phone have two ids, so those are the only ones read. */
+  private async localId(entityType: string, value: unknown): Promise<string | null> {
+    const id = asText(value);
+    if (!id) return null;
+    const table = tableOf(entityType);
+    if (!table) return id;
+    let ids = this.localIds.get(table);
+    if (!ids) {
+      const rows = await this.db.all<{ id: string; server_id: string }>(`SELECT id, server_id FROM ${table} WHERE server_id <> id`);
+      ids = new Map(rows.map((row) => [row.server_id, row.id]));
+      this.localIds.set(table, ids);
     }
+    return ids.get(id) ?? id;
+  }
+
+  private async isWaiting(id: string) {
+    if (!this.waiting) {
+      const rows = await this.db.all<{ id: string }>(
+        "SELECT entity_id as id FROM sync_queue UNION SELECT document_id FROM sync_queue WHERE document_id IS NOT NULL",
+      );
+      this.waiting = new Set(rows.map((row) => row.id));
+    }
+    return this.waiting.has(id);
   }
 }
 
-function wrap(entityType: string, record: Record<string, unknown>) {
-  if (entityType === "warehouse") return { warehouses: [record] };
-  if (entityType === "product" || entityType === "stock") return { products: [record] };
-  if (entityType === "person") return { people: [record] };
-  if (entityType === "unit") return { units: [record] };
-  if (entityType === "bank") return { banks: [record] };
-  if (entityType === "settings") return { settings: record };
-  return {};
+function asRecords(value: unknown) {
+  return Array.isArray(value) ? (value.filter((item) => item && typeof item === "object") as ServerRecord[]) : [];
 }
 
-function tableOf(entityType: string) {
-  switch (entityType) {
-    case "product":
-      return "products";
-    case "warehouse":
-      return "warehouses";
-    case "person":
-      return "people";
-    case "sale":
-      return "sales";
-    case "purchase":
-      return "purchases";
-    case "bank":
-      return "banks";
-    case "stock_transfer":
-      return "stock_transfers";
-    case "stock_adjustment":
-    case "stock_withdrawal":
-      return "stock_adjustments";
-    case "sale_return":
-    case "purchase_return":
-      return "stock_returns";
-    case "payment":
-      return "payments";
-    default:
-      return null;
-  }
-}
-
-function asArray(value: unknown) {
-  return Array.isArray(value) ? (value as Record<string, unknown>[]) : [];
+function asList(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
 }

@@ -23,30 +23,18 @@ import {
 } from "@/lib/api";
 import { useAccess } from "@/lib/access";
 import { useAppearance } from "@/lib/appearance";
+import { presetRange } from "@/lib/report-range";
 import { errorText, useDashboard, useProducts, useWarehouses } from "@/lib/queries";
 
 const pieColors = ["var(--theme)", "var(--blue)", "var(--green)", "#e39b2b", "var(--red)"];
 
 const statTones = {
-  green: "bg-[color-mix(in_srgb,var(--green)_14%,white)] text-[var(--green)]",
-  blue: "bg-[color-mix(in_srgb,var(--blue)_14%,white)] text-[var(--blue)]",
-  amber: "bg-[color-mix(in_srgb,#e39b2b_18%,white)] text-[#c4841d]",
-  theme: "bg-[color-mix(in_srgb,var(--theme)_14%,white)] text-[var(--theme)]",
-  red: "bg-[color-mix(in_srgb,var(--red)_12%,white)] text-[var(--red)]",
+  green: "bg-[color-mix(in_srgb,var(--green)_14%,var(--card))] text-[var(--green)]",
+  blue: "bg-[color-mix(in_srgb,var(--blue)_14%,var(--card))] text-[var(--blue)]",
+  amber: "bg-[color-mix(in_srgb,#e39b2b_18%,var(--card))] text-[#c4841d]",
+  theme: "bg-[color-mix(in_srgb,var(--theme)_14%,var(--card))] text-[var(--theme)]",
+  red: "bg-[color-mix(in_srgb,var(--red)_12%,var(--card))] text-[var(--red)]",
 } as const;
-
-function isoDate(date: Date) {
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${date.getFullYear()}-${month}-${day}`;
-}
-
-function defaultRange() {
-  const to = new Date();
-  const from = new Date();
-  from.setDate(to.getDate() - 6);
-  return { from: isoDate(from), to: isoDate(to) };
-}
 
 const emptyReport: DashboardReport = {
   from: "",
@@ -71,7 +59,7 @@ export function DashboardView() {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   useEffect(() => {
-    const range = defaultRange();
+    const range = presetRange("week");
     setFrom(range.from);
     setTo(range.to);
   }, []);
@@ -116,8 +104,8 @@ export function DashboardView() {
           label={t("filterByWarehouse")}
           value={warehouseId}
           onValueChange={setWarehouseId}
-          emptyLabel={t("chooseWarehouse")}
-          placeholder={t("chooseWarehouse")}
+          emptyLabel={t("allWarehousesOption")}
+          placeholder={t("allWarehousesOption")}
           className="w-full lg:max-w-xs"
           options={warehouses.map((warehouse) => ({ value: warehouse.id, label: warehouse.name }))}
         />
@@ -131,7 +119,7 @@ export function DashboardView() {
             title={t("resetFilters")}
             aria-label={t("resetFilters")}
             onClick={() => {
-              const range = defaultRange();
+              const range = presetRange("week");
               setWarehouseId("");
               setFrom(range.from);
               setTo(range.to);
@@ -152,7 +140,7 @@ export function DashboardView() {
       <div className="stat-grid grid grid-cols-2 gap-3 xl:grid-cols-3">
         {stats.map((stat) => {
           const className =
-            "group flex items-center gap-3 rounded-2xl border border-[#eef0f6] bg-white px-3 py-3 shadow-[0_8px_24px_rgba(15,23,42,0.04)] transition duration-200 hover:-translate-y-0.5 hover:shadow-[0_14px_30px_rgba(15,23,42,0.08)] sm:gap-4 sm:px-5 sm:py-4";
+            "group flex items-center gap-3 surface px-3 py-3 transition duration-200 hover:-translate-y-0.5 hover:border-[color-mix(in_srgb,var(--theme)_40%,var(--border))] sm:gap-4 sm:px-5 sm:py-4";
           const body = (
             <>
               <span className={`flex size-10 shrink-0 items-center justify-center rounded-2xl transition duration-200 group-hover:scale-105 sm:size-12 [&_svg]:h-5 [&_svg]:w-5 sm:[&_svg]:h-7 sm:[&_svg]:w-7 ${statTones[stat.tone]}`}>
@@ -160,7 +148,11 @@ export function DashboardView() {
               </span>
               <div className="min-w-0">
                 <p className="text-sm text-zinc-500">{stat.label}</p>
-                <p className="mt-0.5 truncate text-base font-semibold tabular-nums text-zinc-800 sm:text-xl">{money(stat.value)}</p>
+                {loaded ? (
+                  <p className="mt-0.5 truncate text-base font-bold tabular-nums text-foreground sm:text-xl">{money(stat.value)}</p>
+                ) : (
+                  <span className="skeleton mt-1.5 block h-6 w-24" />
+                )}
               </div>
               {stat.href ? (
                 <span aria-hidden className="ml-auto text-lg text-zinc-300 transition group-hover:text-[var(--theme)]">
@@ -182,12 +174,12 @@ export function DashboardView() {
       </div>
 
       <div className="wide-grid grid gap-4 xl:grid-cols-3">
-        <section className="rounded-2xl border border-[#eef0f6] bg-white p-4 shadow-[0_8px_24px_rgba(15,23,42,0.04)] sm:p-5 xl:col-span-2">
-          <h2 className="mb-4 font-semibold text-zinc-800">{t("salesAndPurchases")}</h2>
-          <WeekChart series={report.series} />
+        <section className="surface p-4 sm:p-5 xl:col-span-2">
+          <h2 className="mb-4 text-base font-semibold text-foreground">{t("salesAndPurchases")}</h2>
+          {loaded ? <WeekChart series={report.series} /> : <div className="skeleton h-64" />}
         </section>
-        <section className="rounded-2xl border border-[#eef0f6] bg-white p-4 shadow-[0_8px_24px_rgba(15,23,42,0.04)] sm:p-5">
-          <h2 className="mb-2 font-semibold text-zinc-800">{t("top5SellingProducts")}</h2>
+        <section className="surface p-4 sm:p-5">
+          <h2 className="mb-2 text-base font-semibold text-foreground">{t("top5SellingProducts")}</h2>
           <SharePie items={report.topProducts.map((item) => ({ id: item.id, name: item.name, amount: item.amount }))} />
         </section>
       </div>
@@ -244,7 +236,7 @@ export function DashboardView() {
                       href={`/sales/new?product=${encodeURIComponent(product.id)}${warehouseId ? `&warehouse=${encodeURIComponent(warehouseId)}` : ""}`}
                       className="text-sm font-semibold text-[var(--theme)] hover:underline"
                     >
-                      Reorder
+                      {t("reorder")}
                     </Link>
                   ) : (
                     "—"
@@ -276,14 +268,14 @@ export function DashboardView() {
       </div>
 
       <div className="wide-grid grid gap-4 xl:grid-cols-3">
-        <section className="rounded-2xl border border-[#eef0f6] bg-white p-4 shadow-[0_8px_24px_rgba(15,23,42,0.04)] sm:p-5 xl:col-span-2">
-          <h2 className="mb-4 font-semibold text-zinc-800">{t("paymentSentAndReceived")}</h2>
-          <PaymentChart series={report.series} />
+        <section className="surface p-4 sm:p-5 xl:col-span-2">
+          <h2 className="mb-4 text-base font-semibold text-foreground">{t("paymentSentAndReceived")}</h2>
+          {loaded ? <PaymentChart series={report.series} /> : <div className="skeleton h-64" />}
         </section>
-        <section className="rounded-2xl border border-[#eef0f6] bg-white p-4 shadow-[0_8px_24px_rgba(15,23,42,0.04)] sm:p-5">
+        <section className="surface p-4 sm:p-5">
           <div className="mb-2 flex items-start justify-between">
-            <h2 className="font-semibold text-zinc-800">{t("top5Customers")}</h2>
-            <span className="flex size-10 items-center justify-center rounded-2xl bg-[color-mix(in_srgb,var(--theme)_14%,white)] text-[var(--theme)]">
+            <h2 className="text-base font-semibold text-foreground">{t("top5Customers")}</h2>
+            <span className="flex size-10 items-center justify-center rounded-2xl bg-[color-mix(in_srgb,var(--theme)_14%,var(--card))] text-[var(--theme)]">
               <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8">
                 <circle cx="9" cy="9" r="2.2" />
                 <circle cx="16" cy="10" r="1.7" />
@@ -366,9 +358,9 @@ function quantityOf(product: Product, warehouseId: string) {
 function PaymentBadge({ status }: { status: PaymentStatus }) {
   const { t } = useAppearance();
   const styles = {
-    paid: "bg-[color-mix(in_srgb,var(--green)_12%,white)] text-[var(--green)]",
-    partial: "bg-[color-mix(in_srgb,var(--theme)_12%,white)] text-[var(--theme)]",
-    pending: "bg-[color-mix(in_srgb,var(--red)_10%,white)] text-[var(--red)]",
+    paid: "bg-[color-mix(in_srgb,var(--green)_12%,var(--card))] text-[var(--green)]",
+    partial: "bg-[color-mix(in_srgb,var(--theme)_12%,var(--card))] text-[var(--theme)]",
+    pending: "bg-[color-mix(in_srgb,var(--red)_10%,var(--card))] text-[var(--red)]",
   };
   const label = status === "paid" ? t("paid") : status === "partial" ? t("partial") : t("unpaid");
   return <span className={`inline-flex rounded-md px-2.5 py-1 text-xs font-medium ${styles[status]}`}>{label}</span>;

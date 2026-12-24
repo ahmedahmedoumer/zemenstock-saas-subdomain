@@ -1,6 +1,9 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { SettingsService } from './settings.service.js';
 
+/** Enough for a year of a busy shop, and few enough that a file is made in a moment. */
+const MAX_ROWS = 20_000;
+
 const TAX_HEADER = /discount|tax/i;
 
 type ExportFile = { filename: string; type: string; body: Buffer };
@@ -15,7 +18,7 @@ export class ExportService {
     const title = (input.title ?? 'Report').trim().slice(0, 120) || 'Report';
     const headers = (input.headers ?? []).slice(0, 16).map((header) => String(header ?? '').slice(0, 80));
     if (!headers.length) throw new BadRequestException('Choose the columns to export');
-    const source = (input.rows ?? []).slice(0, 500);
+    const source = (input.rows ?? []).slice(0, MAX_ROWS);
     const settings = await this.settings.get();
     const kept = settings.taxDiscountEnabled ? headers.map((_, index) => index) : headers.map((header, index) => (TAX_HEADER.test(header) ? -1 : index)).filter((index) => index >= 0);
     const usedHeaders = kept.map((index) => headers[index] ?? '');

@@ -22,4 +22,11 @@ export class TradesQueryDto extends PaginationQueryDto {
 
   @Allow()
   fulfillmentStatus?: string;
+
+  /** First and last day, as YYYY-MM-DD. */
+  @Allow()
+  from?: string;
+
+  @Allow()
+  to?: string;
 }

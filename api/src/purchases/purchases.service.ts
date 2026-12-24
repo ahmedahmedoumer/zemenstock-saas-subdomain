@@ -4,26 +4,14 @@ import { DataSource, Repository } from 'typeorm';
 import { Person } from '../people/entities/person.entity.js';
 import { Product } from '../products/entities/product.entity.js';
 import { readTradeSheet } from '../common/trade-import.js';
-import { TradeEngine } from '../common/trade.engine.js';
+import { TradeEngine, type TradeListQuery } from '../common/trade.engine.js';
 import { Transaction } from '../transactions/entities/transaction.entity.js';
 import { Warehouse } from '../warehouses/entities/warehouse.entity.js';
 import { ReturnsService } from '../returns/returns.service.js';
-import { TradesQueryDto } from '../common/dto/trades-query.dto.js';
-import { wantsPage } from '../common/pagination.js';
 import { CreateTradeDto } from './dto/create-trade.dto.js';
 import { PaymentDto } from './dto/payment.dto.js';
 import { PurchaseLine } from './entities/purchase-line.entity.js';
 import { Purchase } from './entities/purchase.entity.js';
-
-function hasTradeFilters(query: TradesQueryDto) {
-  return Boolean(
-    query.reference?.trim() ||
-      query.party?.trim() ||
-      query.warehouse?.trim() ||
-      query.status?.trim() ||
-      query.fulfillmentStatus?.trim(),
-  );
-}
 
 @Injectable()
 export class PurchasesService {
@@ -39,10 +27,14 @@ export class PurchasesService {
   }
 
   findAll(): ReturnType<TradeEngine<Purchase, PurchaseLine>['list']>;
-  findAll(query: TradesQueryDto): ReturnType<TradeEngine<Purchase, PurchaseLine>['listPage']>;
-  findAll(query?: TradesQueryDto) {
-    if (!query || (!wantsPage(query) && !hasTradeFilters(query))) return this.trade.list();
+  findAll(query: TradeListQuery): ReturnType<TradeEngine<Purchase, PurchaseLine>['listPage']>;
+  findAll(query?: TradeListQuery) {
+    if (!query) return this.trade.list();
     return this.trade.listPage(query);
+  }
+
+  findSome(ids: string[]) {
+    return this.trade.some(ids);
   }
 
   findOne(id: string) {
@@ -83,6 +75,11 @@ export class PurchasesService {
     return this.trade.openDues(partyId);
   }
 
+  /** What each person still owes on these documents. */
+  dues(partyIds?: string[]) {
+    return this.trade.dues(partyIds);
+  }
+
   partyUsed(partyId: string) {
     return this.purchases.exists({ where: { partyId } });
   }
@@ -110,7 +107,12 @@ export class PurchasesService {
         const lines = document.lines.map((line) => {
           const product = products.find((item) => item.code.toLowerCase() === line.productCode.toLowerCase());
           if (!product) throw new BadRequestException(`Unknown product code "${line.productCode}"`);
-          return { productId: product.id, qty: Number(line.qty), unitPrice: Number(line.unitPrice), discount: Number(line.discount || 0) };
+          return {
+            productId: product.id,
+            qty: Number(line.qty),
+            unitPrice: Number(line.unitPrice),
+            discount: Number(line.discount || 0),
+          };
         });
         const status = document.paymentStatus || 'pending';
         const view = await this.trade.create({

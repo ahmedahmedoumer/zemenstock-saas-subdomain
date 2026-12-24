@@ -80,6 +80,7 @@ export function AttendanceReport() {
   const access = useAccess();
   const { t } = useAppearance();
   const range = useReportRange();
+  const period = t("exportPeriod").replace("{from}", range.from).replace("{to}", range.to);
   const days = useAttendanceDays(access.canOpen("hrm"));
   const rows = (days.data ?? []).filter((row) => inRange(row.day, range.from, range.to));
   const headers = [t("date"), t("present"), t("absent"), t("leave"), t("halfDay")];
@@ -101,10 +102,10 @@ export function AttendanceReport() {
         ]}
         toolbar={(filtered) => (
           <>
-            <ToolbarButton tone="green" onClick={() => printTable(t("attendanceReport"), headers, filtered.map(attendanceCells))}>
+            <ToolbarButton tone="green" onClick={() => printTable(`${t("attendanceReport")} - ${period}`, headers, filtered.map(attendanceCells))}>
               <FileIcon /> {t("pdf")}
             </ToolbarButton>
-            <ToolbarButton tone="red" onClick={() => downloadExcel("attendance-report.xls", headers, filtered.map(attendanceCells))}>
+            <ToolbarButton tone="red" onClick={() => downloadExcel(`attendance-report - ${period}.xls`, headers, filtered.map(attendanceCells))}>
               {t("excel")}
             </ToolbarButton>
           </>
@@ -122,6 +123,7 @@ export function LeaveReport() {
   const access = useAccess();
   const { t } = useAppearance();
   const range = useReportRange();
+  const period = t("exportPeriod").replace("{from}", range.from).replace("{to}", range.to);
   const leave = useLeave(access.canOpen("hrm"));
   const rows = (leave.data ?? []).filter((row) => row.to >= range.from && row.from <= range.to && range.from <= range.to);
   const headers = [t("name"), t("from"), t("to"), t("leaveReason"), t("status")];
@@ -145,13 +147,13 @@ export function LeaveReport() {
           <>
             <ToolbarButton
               tone="green"
-              onClick={() => printTable(t("leaveReport"), headers, filtered.map((row) => [row.personName, row.from, row.to, row.reason, t(row.status)]))}
+              onClick={() => printTable(`${t("leaveReport")} - ${period}`, headers, filtered.map((row) => [row.personName, row.from, row.to, row.reason, t(row.status)]))}
             >
               <FileIcon /> {t("pdf")}
             </ToolbarButton>
             <ToolbarButton
               tone="red"
-              onClick={() => downloadExcel("leave-report.xls", headers, filtered.map((row) => [row.personName, row.from, row.to, row.reason, t(row.status)]))}
+              onClick={() => downloadExcel(`leave-report - ${period}.xls`, headers, filtered.map((row) => [row.personName, row.from, row.to, row.reason, t(row.status)]))}
             >
               {t("excel")}
             </ToolbarButton>
@@ -166,6 +168,7 @@ export function PayrollReport() {
   const access = useAccess();
   const { t } = useAppearance();
   const range = useReportRange();
+  const period = t("exportPeriod").replace("{from}", range.from).replace("{to}", range.to);
   const report = usePayrollReport(range.from, range.to, access.canOpen("hrm"));
   const rows = report.data ?? [];
   const headers = [t("payMonth"), t("name"), t("monthlySalary"), t("absent"), t("halfDay"), t("leave"), t("unpaidDays"), t("deduction"), t("netPay"), t("status")];
@@ -192,10 +195,10 @@ export function PayrollReport() {
         ]}
         toolbar={(filtered) => (
           <>
-            <ToolbarButton tone="green" onClick={() => printTable(t("payrollReport"), headers, filtered.map((row) => payrollCells(row, t)))}>
+            <ToolbarButton tone="green" onClick={() => printTable(`${t("payrollReport")} - ${period}`, headers, filtered.map((row) => payrollCells(row, t)))}>
               <FileIcon /> {t("pdf")}
             </ToolbarButton>
-            <ToolbarButton tone="red" onClick={() => downloadExcel("payroll-report.xls", headers, filtered.map((row) => payrollCells(row, t)))}>
+            <ToolbarButton tone="red" onClick={() => downloadExcel(`payroll-report - ${period}.xls`, headers, filtered.map((row) => payrollCells(row, t)))}>
               {t("excel")}
             </ToolbarButton>
           </>

@@ -288,6 +288,7 @@ function SystemTab() {
   const [allowNegativeSale, setAllowNegativeSale] = useState(false);
   const [defaultCustomerId, setDefaultCustomerId] = useState("");
   const [defaultWarehouseId, setDefaultWarehouseId] = useState("");
+  const [companyLanguage, setCompanyLanguage] = useState("en");
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -304,6 +305,7 @@ function SystemTab() {
         setAllowNegativeSale(company.allowNegativeSale === true);
         setDefaultCustomerId(company.defaultCustomerId ?? "");
         setDefaultWarehouseId(company.defaultWarehouseId ?? "");
+        setCompanyLanguage(company.language || "en");
         setForm({
           ...local,
           company: company.company || local.company,
@@ -334,6 +336,7 @@ function SystemTab() {
           allowNegativeSale,
           defaultCustomerId: defaultCustomerId || null,
           defaultWarehouseId: defaultWarehouseId || null,
+          language: companyLanguage,
         };
         Promise.all([
           saveStoreSaleSettings({ onlineWarehouseId: saleWarehouseId || null, saleStatus }),
@@ -359,6 +362,15 @@ function SystemTab() {
       <label className="block text-sm text-zinc-500">
         {t("address")}
         <input value={form.address} onChange={(event) => setForm({ ...form, address: event.target.value })} className={`${fieldClass} mt-1`} />
+      </label>
+      <label className="block text-sm text-zinc-500">
+        {t("companyLanguage")}
+        <select value={companyLanguage} onChange={(event) => setCompanyLanguage(event.target.value)} className={`${fieldClass} mt-1`}>
+          {companyLanguage !== "en" && companyLanguage !== "am" ? <option value={companyLanguage}>{companyLanguage.toUpperCase()}</option> : null}
+          <option value="en">English</option>
+          <option value="am">አማርኛ</option>
+        </select>
+        <span className="mt-1 block text-xs text-zinc-400">{t("companyLanguageHint")}</span>
       </label>
       <label className="block text-sm text-zinc-500">
         {t("footerText")}

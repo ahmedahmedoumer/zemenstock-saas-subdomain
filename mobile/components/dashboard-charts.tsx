@@ -3,6 +3,7 @@ import { Pressable, Text, View } from "react-native";
 import Svg, { Circle, G, Text as SvgText } from "react-native-svg";
 import { DashboardPoint } from "@/lib/api";
 import { money, shortDay } from "@/lib/format";
+import { tr } from "@/lib/i18n-text";
 import { useTheme } from "@/lib/theme";
 
 const salesColor = "#7c5cfc";
@@ -40,7 +41,7 @@ export function BarChart({
   const [hover, setHover] = useState<number | null>(null);
   const peak = Math.max(0, ...series.map((day) => Math.max(leftOn ? day[leftKey] : 0, rightOn ? day[rightKey] : 0)));
   const chartMax = niceMax(peak);
-  if (!series.length) return <Text className="py-8 text-center text-sm text-muted">Nothing in this period.</Text>;
+  if (!series.length) return <Text className="py-8 text-center text-sm text-muted">{tr("Nothing in this period.")}</Text>;
   const day = hover === null ? null : series[hover];
   return (
     <View>
@@ -49,7 +50,7 @@ export function BarChart({
         <Toggle label={rightLabel} color={rightColor} pressed={rightOn} onPress={() => setRightOn((value) => !value)} />
       </View>
       <Text className="mb-2 min-h-5 text-xs text-muted">
-        {day ? `${day.date.slice(5)}  ${leftOn ? `${leftLabel} ${money(day[leftKey])}` : ""}  ${rightOn ? `${rightLabel} ${money(day[rightKey])}` : ""}` : "Tap a day"}
+        {day ? `${day.date.slice(5)}  ${leftOn ? `${leftLabel} ${money(day[leftKey])}` : ""}  ${rightOn ? `${rightLabel} ${money(day[rightKey])}` : ""}` : tr("Tap a day")}
       </Text>
       <View className="h-40 flex-row items-end gap-1">
         {series.map((point, index) => (
@@ -71,8 +72,8 @@ export function SalesPurchasesChart({ series }: { series: DashboardPoint[] }) {
       series={series}
       leftKey="sales"
       rightKey="purchases"
-      leftLabel="Sales"
-      rightLabel="Purchases"
+      leftLabel={tr("Sales")}
+      rightLabel={tr("Purchases")}
       leftColor={salesColor}
       rightColor={purchaseColor}
     />
@@ -85,8 +86,8 @@ export function PaymentChart({ series }: { series: DashboardPoint[] }) {
       series={series}
       leftKey="received"
       rightKey="sent"
-      leftLabel="Received"
-      rightLabel="Sent"
+      leftLabel={tr("Received")}
+      rightLabel={tr("Sent")}
       leftColor={receivedColor}
       rightColor={sentColor}
     />
@@ -96,7 +97,7 @@ export function PaymentChart({ series }: { series: DashboardPoint[] }) {
 export function CashBars({ series }: { series: DashboardPoint[] }) {
   const peak = niceMax(Math.max(0, ...series.flatMap((point) => [point.received, point.sent])));
   const compact = series.length > 10;
-  if (!series.length) return <Text className="py-8 text-center text-sm text-muted">Nothing in this period.</Text>;
+  if (!series.length) return <Text className="py-8 text-center text-sm text-muted">{tr("Nothing in this period.")}</Text>;
   return (
     <View>
       <View className="h-40 flex-row items-end gap-1">
@@ -115,11 +116,11 @@ export function CashBars({ series }: { series: DashboardPoint[] }) {
       <View className="mt-3 flex-row justify-center gap-4">
         <View className="flex-row items-center gap-1.5">
           <View className="h-2 w-2 rounded-full bg-good" />
-          <Text className="text-xs text-muted">Payment Received</Text>
+          <Text className="text-xs text-muted">{tr("Payment Received")}</Text>
         </View>
         <View className="flex-row items-center gap-1.5">
           <View className="h-2 w-2 rounded-full bg-bad" />
-          <Text className="text-xs text-muted">Payment Sent</Text>
+          <Text className="text-xs text-muted">{tr("Payment Sent")}</Text>
         </View>
       </View>
     </View>
@@ -152,7 +153,7 @@ export function SharePie({ items }: { items: { id?: string; name: string; amount
   const [active, setActive] = useState<string | null>(null);
   const ranked = items.filter((item) => item.amount > 0).slice(0, 5);
   const total = ranked.reduce((sum, item) => sum + item.amount, 0);
-  if (!ranked.length || total <= 0) return <Text className="py-8 text-center text-sm text-muted">Nothing to chart in this period.</Text>;
+  if (!ranked.length || total <= 0) return <Text className="py-8 text-center text-sm text-muted">{tr("Nothing to chart in this period.")}</Text>;
   const radius = 58;
   const ring = 2 * Math.PI * radius;
   let cursor = 0;
@@ -191,7 +192,7 @@ export function SharePie({ items }: { items: { id?: string; name: string; amount
           {money(selected?.amount ?? total)}
         </SvgText>
         <SvgText x={100} y={114} textAnchor="middle" fill={colors.muted} fontSize={11}>
-          {selected ? selected.name.slice(0, 14) : "Total"}
+          {selected ? selected.name.slice(0, 14) : tr("Total")}
         </SvgText>
       </Svg>
       <View className="mt-1 w-full gap-1">

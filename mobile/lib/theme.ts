@@ -1,4 +1,4 @@
-import { Appearance } from "react-native";
+import { Appearance, Platform } from "react-native";
 import { vars } from "nativewind";
 import { create } from "zustand";
 import { readColorMode, writeColorMode, type ColorMode } from "@/lib/prefs";
@@ -88,6 +88,21 @@ export const useTheme = create<ThemeState>((set) => ({
     set({ colorMode: next, resolved, colors: resolved === "dark" ? dark : light });
   },
 }));
+
+/** In a browser window, pop-ups are drawn beside the app and not inside it, so the page itself carries the colors too. */
+if (Platform.OS === "web" && typeof document !== "undefined") {
+  const paint = (resolved: "light" | "dark") => {
+    const values = {
+      ...(resolved === "dark" ? dark : light),
+      tint: resolved === "dark" ? "#241c3d" : "#f3effe",
+    };
+    for (const name of ["canvas", "ink", "muted", "line", "card", "tint"] as const) {
+      document.documentElement.style.setProperty(`--color-${name}`, values[name]);
+    }
+  };
+  paint(useTheme.getState().resolved);
+  useTheme.subscribe((state) => paint(state.resolved));
+}
 
 Appearance.addChangeListener(() => {
   const mode = useTheme.getState().colorMode;

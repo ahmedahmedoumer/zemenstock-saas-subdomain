@@ -1,4 +1,4 @@
-import { ValidationPipe, type INestApplication } from '@nestjs/common';
+import { type INestApplication } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 import { createHmac, randomUUID } from 'node:crypto';
 import { Client } from 'pg';
@@ -56,19 +56,20 @@ export async function startApi(database: string, client: Client) {
   });
   delete process.env.TYPEORM_SYNC;
   await createAuthTables(client);
-  const [{ Test }, { AppModule }, { bindActor }, { prepareTenants }, { installTenantScope }] = await Promise.all([
+  const [{ Test }, { AppModule }, { bindActor }, { prepareTenants }, { installTenantScope }, { BodyPipe }] = await Promise.all([
     import('@nestjs/testing'),
     import('../src/app.module.js'),
     import('../src/auth/actor-context.js'),
     import('../src/tenancy/prepare.js'),
     import('../src/tenancy/scope.js'),
+    import('../src/common/body.pipe.js'),
   ]);
   installTenantScope();
   const module = await Test.createTestingModule({ imports: [AppModule] }).compile();
   const app: INestApplication<App> = module.createNestApplication({ logger: ['error', 'warn'] });
   const dataSource = app.get(DataSource);
   app.use((req: Request, res: Response, next: NextFunction) => void bindActor(dataSource, req, res, next));
-  app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
+  app.useGlobalPipes(new BodyPipe());
   await app.init();
   await prepareTenants(dataSource);
   return { app, dataSource, prepare: () => prepareTenants(dataSource) };
@@ -86,7 +87,12 @@ export async function addStock(client: Client, slug: string) {
 type Stock = { id: string; slug: string };
 
 /** A login with a live session. The returned function sends requests as that login. */
-export async function addLogin(client: Client, app: INestApplication<App>, stock: Stock, input: { email: string; role: 'owner' | 'member' }) {
+export async function addLogin(
+  client: Client,
+  app: INestApplication<App>,
+  stock: Stock,
+  input: { email: string; role: 'owner' | 'member' },
+) {
   const userId = randomUUID();
   const token = randomUUID();
   await client.query(`insert into "user" (id, name, email) values ($1, $2, $2)`, [userId, input.email]);

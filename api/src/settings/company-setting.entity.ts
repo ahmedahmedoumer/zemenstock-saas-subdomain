@@ -28,4 +28,8 @@ export class CompanySetting {
 
   @Column({ type: 'varchar', nullable: true })
   defaultWarehouseId: string | null;
+
+  /** What people see before they choose a language for themselves. */
+  @Column({ type: 'varchar', default: 'en' })
+  language: string;
 }

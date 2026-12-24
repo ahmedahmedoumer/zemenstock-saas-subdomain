@@ -1,11 +1,16 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { allocateExpense, eachDay, inRange, parseDay } from '../common/dates.js';
-import { asDay, iso, round2 } from '../common/money.js';
+import { In, Repository } from 'typeorm';
+import { allocateExpense, eachDay, inRange, madeBetween, parseDay } from '../common/dates.js';
+import { asDay, dayOf, round2 } from '../common/money.js';
 import { Expense } from '../expenses/entities/expense.entity.js';
 import { Product } from '../products/entities/product.entity.js';
+import type { TradeView } from '../common/trade.engine.js';
+import { Purchase } from '../purchases/entities/purchase.entity.js';
+import { Sale } from '../sales/entities/sale.entity.js';
 import { PurchasesService } from '../purchases/purchases.service.js';
+import { StockReturnLine } from '../returns/entities/stock-return-line.entity.js';
+import { StockReturn } from '../returns/entities/stock-return.entity.js';
 import { SalesService } from '../sales/sales.service.js';
 import { Transaction } from '../transactions/entities/transaction.entity.js';
 import { Warehouse } from '../warehouses/entities/warehouse.entity.js';
@@ -33,13 +38,16 @@ export class DashboardService {
     const days = eachDay(from, to);
     if (days.length > 366) throw new BadRequestException('Choose a range of 366 days or less');
 
-    const [sales, purchases, expenses, transactions, products, warehouses] = await Promise.all([
-      this.sales.findAll(),
-      this.purchases.findAll(),
+    const created = madeBetween(from, to);
+    const manager = this.transactions.manager;
+    const [sales, purchases, expenses, transactions, products, warehouses, returns] = await Promise.all([
+      this.sales.findAll({ from, to }) as Promise<TradeView[]>,
+      this.purchases.findAll({ from, to }) as Promise<TradeView[]>,
       this.expenses.find(),
-      this.transactions.find(),
-      this.products.find(),
+      this.transactions.find({ where: { createdAt: created } }),
+      this.products.find({ select: { id: true, cost: true } }),
       this.warehouses.find(),
+      manager.find(StockReturn, { where: { createdAt: created } }),
     ]);
     const warehouseId = query.warehouseId?.trim() ?? '';
     if (warehouseId && !warehouses.some((warehouse) => warehouse.id === warehouseId)) {
@@ -58,10 +66,10 @@ export class DashboardService {
     };
     const owned = (createdById: string | null | undefined) => !actorId || createdById === actorId;
     const salesDocs = sales.filter(
-      (document) => owned(document.createdById) && inWarehouse(document.warehouseId) && inRange(document.createdAt, from, to),
+      (document) => owned(document.createdById) && inWarehouse(document.warehouseId) && inRange(document.date, from, to),
     );
     const purchaseDocs = purchases.filter(
-      (document) => owned(document.createdById) && inWarehouse(document.warehouseId) && inRange(document.createdAt, from, to),
+      (document) => owned(document.createdById) && inWarehouse(document.warehouseId) && inRange(document.date, from, to),
     );
     const salesTotal = round2(salesDocs.reduce((sum, document) => sum + document.grandTotal, 0));
     const purchasesTotal = round2(purchaseDocs.reduce((sum, document) => sum + document.grandTotal, 0));
@@ -87,26 +95,41 @@ export class DashboardService {
         expenseTotal = round2(expenseTotal + slice.amount);
       }
     }
-    const salesReturn = 0;
-    const purchasesReturn = 0;
-    const profit = includeProfit ? round2(salesTotal - salesReturn - cogs - expenseTotal) : 0;
+    const counted = new Map(
+      returns.filter((row) => owned(row.createdById) && inWarehouse(row.warehouseId)).map((row) => [row.id, row] as const),
+    );
+    const returnedLines = counted.size ? await manager.find(StockReturnLine, { where: { documentId: In([...counted.keys()]) } }) : [];
+    let salesReturn = 0;
+    let purchasesReturn = 0;
+    // The goods came back, so what they cost is not spent.
+    let returnedCost = 0;
+    for (const line of returnedLines) {
+      const amount = round2(Number(line.qty) * Number(line.unitPrice) - Number(line.discount));
+      if (counted.get(line.documentId)?.kind === 'sale') {
+        salesReturn = round2(salesReturn + amount);
+        returnedCost += Number(line.qty) * (costOf.get(line.productId) ?? 0);
+      } else purchasesReturn = round2(purchasesReturn + amount);
+    }
+    const profit = includeProfit ? round2(salesTotal - salesReturn - (cogs - returnedCost) - expenseTotal) : 0;
     const salesByDay = new Map<string, number>();
     const purchasesByDay = new Map<string, number>();
     for (const document of salesDocs) {
-      const day = document.createdAt.slice(0, 10);
+      const day = document.date;
       salesByDay.set(day, round2((salesByDay.get(day) ?? 0) + document.grandTotal));
     }
     for (const document of purchaseDocs) {
-      const day = document.createdAt.slice(0, 10);
+      const day = document.date;
       purchasesByDay.set(day, round2((purchasesByDay.get(day) ?? 0) + document.grandTotal));
     }
-    const saleWarehouse = new Map(sales.map((document) => [document.id, document.warehouseId]));
-    const purchaseWarehouse = new Map(purchases.map((document) => [document.id, document.warehouseId]));
+    const [saleWarehouse, purchaseWarehouse] = await Promise.all([
+      this.warehousesOf(Sale, sales, transactions, 'sale'),
+      this.warehousesOf(Purchase, purchases, transactions, 'purchase'),
+    ]);
     const expenseWarehouse = new Map(expenses.map((expense) => [expense.id, expense.warehouseId]));
     const sentByDay = new Map<string, number>();
     const receivedByDay = new Map<string, number>();
     for (const transaction of transactions) {
-      const day = iso(transaction.createdAt).slice(0, 10);
+      const day = dayOf(transaction.createdAt);
       if (day < from || day > to) continue;
       const sourceWarehouse =
         transaction.source === 'sale'
@@ -163,7 +186,7 @@ export class DashboardService {
         paid: document.paidAmount,
         due: document.due,
         paymentStatus: document.paymentStatus,
-        date: document.createdAt.slice(0, 10),
+        date: document.date,
       }));
     return {
       from,
@@ -179,5 +202,23 @@ export class DashboardService {
       topCustomers: [...customerTotals.values()].sort((left, right) => right.amount - left.amount).slice(0, 5),
       recentSales,
     };
+  }
+
+  /** The warehouse behind each payment. A payment can be for a document from before the chosen days. */
+  private async warehousesOf(
+    entity: typeof Sale | typeof Purchase,
+    loaded: TradeView[],
+    transactions: Transaction[],
+    source: Transaction['source'],
+  ) {
+    const found = new Map(loaded.map((document) => [document.id, document.warehouseId]));
+    const missing = new Set(transactions.filter((row) => row.source === source && !found.has(row.sourceId)).map((row) => row.sourceId));
+    if (!missing.size) return found;
+    const rows = await this.transactions.manager.find<Sale | Purchase>(entity, {
+      where: { id: In([...missing]) },
+      select: { id: true, warehouseId: true },
+    });
+    for (const row of rows) found.set(row.id, row.warehouseId);
+    return found;
   }
 }

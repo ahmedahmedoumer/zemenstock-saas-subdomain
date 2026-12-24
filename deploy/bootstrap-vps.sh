@@ -23,8 +23,8 @@ if [ "$current" -lt "$NODE_MAJOR" ]; then
 fi
 command -v pm2 >/dev/null || as_root npm install -g pm2
 
-as_root mkdir -p /api/uploads /stock /zemenstock /var/backups/zemenstock
-as_root chown "$owner" /api /api/uploads /stock /zemenstock /var/backups/zemenstock
+as_root mkdir -p /var/www/zemenstocks/api/uploads /var/www/zemenstocks/stock /var/www/zemenstocks/zemenstock /var/backups/zemenstock
+as_root chown "$owner" /var/www/zemenstocks/api /var/www/zemenstocks/api/uploads /var/www/zemenstocks/stock /var/www/zemenstocks/zemenstock /var/backups/zemenstock
 as_root chmod 700 /var/backups/zemenstock
 as_root systemctl enable --now nginx postgresql
 

@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { FlatList, Modal, Pressable, Text, TextInput, View } from "react-native";
+import { tr } from "@/lib/i18n-text";
 
 export type Choice = { id: string; title: string; subtitle?: string };
 
@@ -64,7 +65,7 @@ export function SelectField({
       <View className="flex-row items-center gap-2">
         {trigger}
         {onAdd ? (
-          <Pressable onPress={onAdd} accessibilityLabel={`Add ${label}`} className="h-12 w-12 items-center justify-center rounded-xl bg-brand">
+          <Pressable onPress={onAdd} accessibilityLabel={tr("Add {label}", { label })} className="h-12 w-12 items-center justify-center rounded-xl bg-brand">
             <Text className="text-2xl leading-7 text-white">+</Text>
           </Pressable>
         ) : null}
@@ -72,17 +73,17 @@ export function SelectField({
       <Modal visible={open} transparent animationType="slide" onRequestClose={close}>
         <View className="flex-1 justify-end bg-black/40">
           <Pressable style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }} onPress={close} />
-          <View className="max-h-[70%] rounded-t-3xl bg-canvas px-4 pb-8 pt-4">
+          <View className="max-h-[70%] w-full max-w-[640px] self-center rounded-t-3xl bg-canvas px-4 pb-8 pt-4">
             <View className="mb-3 flex-row items-center justify-between">
               <Text className="text-lg font-semibold text-ink">{label}</Text>
               <Pressable onPress={close}>
-                <Text className="text-base font-semibold text-brand">Done</Text>
+                <Text className="text-base font-semibold text-brand">{tr("Done")}</Text>
               </Pressable>
             </View>
             <TextInput
               value={query}
               onChangeText={setQuery}
-              placeholder="Search"
+              placeholder={tr("Search")}
               placeholderTextColor="#9aa3b5"
               className="mb-3 rounded-xl border border-line bg-card px-3 py-3 text-base text-ink"
             />
@@ -94,7 +95,7 @@ export function SelectField({
                 }}
                 className="mb-2 rounded-2xl bg-card px-4 py-3"
               >
-                <Text className="text-base font-semibold text-ink">All</Text>
+                <Text className="text-base font-semibold text-ink">{tr("All")}</Text>
               </Pressable>
             ) : null}
             <FlatList
@@ -114,7 +115,7 @@ export function SelectField({
                   {item.subtitle ? <Text className="mt-0.5 text-sm text-muted">{item.subtitle}</Text> : null}
                 </Pressable>
               )}
-              ListEmptyComponent={<Text className="pb-2 text-sm text-muted">{requireQuery && !query.trim() ? "Type a name to search." : "Nothing matches."}</Text>}
+              ListEmptyComponent={<Text className="pb-2 text-sm text-muted">{requireQuery && !query.trim() ? tr("Type a name to search.") : tr("Nothing matches.")}</Text>}
             />
           </View>
         </View>

@@ -4,13 +4,14 @@ import { randomUUID } from 'node:crypto';
 import { In, Repository } from 'typeorm';
 import { assertWarehouse } from '../access/policy.js';
 import { asDay, iso, round2 } from '../common/money.js';
-import { nextReference } from '../common/reference.js';
+import { nextReference, takeReference } from '../common/reference.js';
 import { currentActor } from '../common/actor.js';
 import { optionalText } from '../common/text.js';
 import { Person } from '../people/entities/person.entity.js';
 import { Product } from '../products/entities/product.entity.js';
 import { Warehouse } from '../warehouses/entities/warehouse.entity.js';
 import { chargesEnabled } from '../settings/commercial.js';
+import { dayRange } from '../common/dates.js';
 import { ListQueryDto } from '../common/dto/list-query.dto.js';
 import { CreateQuotationDto } from './dto/create-quotation.dto.js';
 import { QuotationLine } from './entities/quotation-line.entity.js';
@@ -44,8 +45,7 @@ export class QuotationsService {
     const partyId = query.partyId?.trim();
     const warehouseId = query.warehouseId?.trim();
     const status = query.status?.trim();
-    const from = query.from?.trim();
-    const to = query.to?.trim();
+    const { from, to } = dayRange(query.from, query.to);
     return rows
       .filter((row) => {
         if (partyId && row.partyId !== partyId) return false;
@@ -63,7 +63,10 @@ export class QuotationsService {
     const row = await this.quotations.findOne({ where: { id } });
     if (!row) throw new NotFoundException('Quotation not found');
     const [lines, people, warehouses, products] = await Promise.all([
-      this.lines.find({ where: { documentId: id }, order: { sortOrder: 'ASC' } }),
+      this.lines.find({
+        where: { documentId: id },
+        order: { sortOrder: 'ASC' },
+      }),
       this.people.find(),
       this.warehouses.find(),
       this.products.find(),
@@ -72,14 +75,19 @@ export class QuotationsService {
   }
 
   async nextReference() {
-    const rows = await this.quotations.find();
-    return { reference: nextReference(rows, 'QT') };
+    return {
+      reference: await nextReference(this.quotations.manager, Quotation, 'QT'),
+    };
   }
 
   async create(body: CreateQuotationDto) {
-    const customer = await this.people.findOne({ where: { id: body.partyId, role: 'customer' } });
+    const customer = await this.people.findOne({
+      where: { id: body.partyId ?? '', role: 'customer' },
+    });
     if (!customer) throw new BadRequestException('Choose a customer');
-    const warehouse = await this.warehouses.findOne({ where: { id: body.warehouseId } });
+    const warehouse = await this.warehouses.findOne({
+      where: { id: body.warehouseId ?? '' },
+    });
     if (!warehouse) throw new BadRequestException('Choose a warehouse');
     assertWarehouse(warehouse.id);
     const charges = await chargesEnabled(this.quotations.manager);
@@ -88,41 +96,50 @@ export class QuotationsService {
     const discount = charges ? round2(Number(body.discount ?? 0)) : 0;
     if (!Number.isFinite(discount) || discount < 0) throw new BadRequestException('Discount must be zero or greater');
     if (discount > subtotal) throw new BadRequestException('Discount cannot be more than the total');
-    const existing = await this.quotations.find();
     const id = randomUUID();
-    const quotation = await this.quotations.save({
-      id,
-      reference: nextReference(existing, 'QT'),
-      partyId: customer.id,
-      warehouseId: warehouse.id,
-      discount,
-      notes: optionalText(body.notes),
-      validUntil: this.parseDay(body.validUntil),
-      status: 'draft',
-      createdAt: new Date(),
-      createdById: currentActor(),
+    const { quotation, lines } = await this.quotations.manager.transaction(async (manager) => {
+      const quotation = await manager.save(Quotation, {
+        id,
+        reference: await takeReference(manager, Quotation, 'QT'),
+        partyId: customer.id,
+        warehouseId: warehouse.id,
+        discount,
+        notes: optionalText(body.notes),
+        validUntil: this.parseDay(body.validUntil),
+        status: 'draft',
+        createdAt: new Date(),
+        createdById: currentActor(),
+      });
+      const lines = await manager.save(
+        QuotationLine,
+        parsed.map((line, index) => ({
+          id: randomUUID(),
+          documentId: id,
+          productId: line.productId,
+          qty: line.qty,
+          unitPrice: line.unitPrice,
+          discount: line.discount,
+          sortOrder: index,
+        })),
+      );
+      return { quotation, lines };
     });
-    const lines = await this.lines.save(
-      parsed.map((line, index) => ({
-        id: randomUUID(),
-        documentId: id,
-        productId: line.productId,
-        qty: line.qty,
-        unitPrice: line.unitPrice,
-        discount: line.discount,
-        sortOrder: index,
-      })),
-    );
-    const products = await this.products.find({ where: { id: In(parsed.map((line) => line.productId)) } });
+    const products = await this.products.find({
+      where: { id: In(parsed.map((line) => line.productId)) },
+    });
     return this.present(quotation, lines, [customer], [warehouse], products);
   }
 
   async update(id: string, body: CreateQuotationDto) {
     const current = await this.quotations.findOne({ where: { id } });
     if (!current) throw new NotFoundException('Quotation not found');
-    const customer = await this.people.findOne({ where: { id: body.partyId, role: 'customer' } });
+    const customer = await this.people.findOne({
+      where: { id: body.partyId ?? '', role: 'customer' },
+    });
     if (!customer) throw new BadRequestException('Choose a customer');
-    const warehouse = await this.warehouses.findOne({ where: { id: body.warehouseId } });
+    const warehouse = await this.warehouses.findOne({
+      where: { id: body.warehouseId ?? '' },
+    });
     if (!warehouse) throw new BadRequestException('Choose a warehouse');
     assertWarehouse(warehouse.id);
     const charges = await chargesEnabled(this.quotations.manager);
@@ -149,7 +166,9 @@ export class QuotationsService {
         sortOrder: index,
       })),
     );
-    const products = await this.products.find({ where: { id: In(parsed.map((line) => line.productId)) } });
+    const products = await this.products.find({
+      where: { id: In(parsed.map((line) => line.productId)) },
+    });
     return this.present(current, lines, [customer], [warehouse], products);
   }
 
@@ -179,7 +198,9 @@ export class QuotationsService {
   private async parseLines(input: CreateQuotationDto['lines'], charges = true) {
     if (!Array.isArray(input) || input.length === 0) throw new BadRequestException('Add at least one product');
     const ids = [...new Set(input.map((line) => line.productId).filter((id): id is string => Boolean(id)))];
-    const products = await this.products.find({ where: { id: In(ids.length ? ids : ['__none__']) } });
+    const products = await this.products.find({
+      where: { id: In(ids.length ? ids : ['__none__']) },
+    });
     return input.map((line) => {
       const product = products.find((item) => item.id === line.productId);
       if (!product) throw new BadRequestException('Choose a product');
@@ -199,20 +220,17 @@ export class QuotationsService {
       if (discount > gross) {
         throw new BadRequestException(`Discount for ${product.name} cannot be more than the line total`);
       }
-      return { productId: product.id, qty: round2(qty), unitPrice: round2(unitPrice), discount };
+      return {
+        productId: product.id,
+        qty: round2(qty),
+        unitPrice: round2(unitPrice),
+        discount,
+      };
     });
   }
 
-  private present(
-    row: Quotation,
-    lines: QuotationLine[],
-    people: Person[],
-    warehouses: Warehouse[],
-    products: Product[],
-  ) {
-    const own = lines
-      .filter((line) => line.documentId === row.id)
-      .sort((left, right) => left.sortOrder - right.sortOrder);
+  private present(row: Quotation, lines: QuotationLine[], people: Person[], warehouses: Warehouse[], products: Product[]) {
+    const own = lines.filter((line) => line.documentId === row.id).sort((left, right) => left.sortOrder - right.sortOrder);
     const viewLines = own.map((line, index) => {
       const product = products.find((item) => item.id === line.productId);
       const gross = round2(Number(line.qty) * Number(line.unitPrice));

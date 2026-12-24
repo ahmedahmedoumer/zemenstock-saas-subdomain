@@ -1,6 +1,7 @@
 import { useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import { Pressable } from "react-native";
+import { tr } from "@/lib/i18n-text";
 
 /** Clears nested More screens and returns to the main More options. */
 export function MoreBackButton() {
@@ -8,7 +9,7 @@ export function MoreBackButton() {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel="Back to More"
+      accessibilityLabel={tr("Back to More")}
       hitSlop={10}
       onPress={() => router.replace("/more" as never)}
       className="mr-1 h-10 w-10 items-center justify-center"

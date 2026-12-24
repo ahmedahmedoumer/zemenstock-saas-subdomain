@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { desktop } from "@/lib/desktop/bridge";
 import { readHideScanQr, writeHideScanQr } from "@/lib/prefs";
 
 type ScanPrefState = {
@@ -12,7 +13,8 @@ export const useScanPref = create<ScanPrefState>((set) => ({
   hidden: false,
   ready: false,
   async hydrate() {
-    const hidden = await readHideScanQr().catch(() => false);
+    // Only a phone's camera reads barcodes. A computer uses a scanner that types into the product field.
+    const hidden = desktop() ? true : await readHideScanQr().catch(() => false);
     set({ hidden, ready: true });
   },
   async setHidden(hidden) {

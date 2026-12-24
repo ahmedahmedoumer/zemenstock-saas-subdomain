@@ -5,7 +5,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 export function headerKey(value: string) {
-  return value.trim().toLowerCase().replace(/[\s_]+/g, '');
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_]+/g, '');
 }
 
 export function readTabular(buffer: Buffer, filename = '') {
@@ -53,9 +56,7 @@ export function parseCsv(text: string) {
 function readHtmlTable(html: string) {
   const table = html.match(/<table[\s\S]*?<\/table>/i)?.[0] ?? '';
   const rows = [...table.matchAll(/<tr[\s\S]*?<\/tr>/gi)].map((match) =>
-    [...match[0].matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi)].map((cell) =>
-      decodeXml(cell[1].replace(/<[^>]+>/g, '')).trim(),
-    ),
+    [...match[0].matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi)].map((cell) => decodeXml(cell[1].replace(/<[^>]+>/g, '')).trim()),
   );
   return rows.filter((line) => line.some((value) => value.trim()));
 }
@@ -87,7 +88,7 @@ function readXlsx(buffer: Buffer) {
       const rowIndex = Number(ref[2]) - 1;
       const kind = attrs.match(/\bt="([^"]+)"/)?.[1] ?? '';
       const raw = body.match(/<v>([\s\S]*?)<\/v>/)?.[1] ?? body.match(/<t[^>]*>([\s\S]*?)<\/t>/)?.[1] ?? '';
-      const value = kind === 's' ? strings[Number(raw)] ?? '' : decodeXml(raw);
+      const value = kind === 's' ? (strings[Number(raw)] ?? '') : decodeXml(raw);
       const line = grid.get(rowIndex) ?? new Map<number, string>();
       line.set(column, value);
       grid.set(rowIndex, line);
@@ -113,7 +114,7 @@ function readPdf(buffer: Buffer) {
       .split(/\n/)
       .map((line) => line.trim())
       .filter(Boolean)
-      .map((line) => (line.includes(',') ? parseCsv(line)[0] ?? [] : line.split(/\s{2,}/).map((cell) => cell.trim())));
+      .map((line) => (line.includes(',') ? (parseCsv(line)[0] ?? []) : line.split(/\s{2,}/).map((cell) => cell.trim())));
     if (rows.length < 2) throw new BadRequestException('This PDF does not contain a table. Import a CSV or Excel file instead.');
     return rows;
   });
@@ -135,10 +136,5 @@ function columnIndex(letters: string) {
 }
 
 function decodeXml(value: string) {
-  return value
-    .replaceAll('&lt;', '<')
-    .replaceAll('&gt;', '>')
-    .replaceAll('&quot;', '"')
-    .replaceAll('&apos;', "'")
-    .replaceAll('&amp;', '&');
+  return value.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&apos;', "'").replaceAll('&amp;', '&');
 }

@@ -15,5 +15,5 @@
     "expo-env.d.ts",
     "nativewind-env.d.ts"
   ],
-  "exclude": ["**/*.spec.ts", "vitest.config.ts"]
+  "exclude": ["**/*.spec.ts", "test", "vitest.config.ts", "vitest.e2e.config.ts"]
 }

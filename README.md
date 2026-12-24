@@ -5,7 +5,7 @@
 | `api/` | NestJS inventory API |
 | `stock/` | Stock web app |
 | `mobile/` | Expo staff app |
-| `desktop/` | Windows shell |
+| `desktop/` | Windows app: the staff app in Electron, with encrypted offline records |
 | `deploy/` | VPS scripts, PM2, and Nginx |
 | `ecommerce/` | Public shop, not part of the current launch |
 

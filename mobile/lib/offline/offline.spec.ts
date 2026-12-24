@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { uuidv7 } from "./ids";
-import { resolveLineTax, round2, nextReference } from "./money";
-import { backoffMs, dependenciesReady } from "./queue-helpers";
-import type { SyncQueueItem } from "./types";
+import { resolveLineTax, round2 } from "./money";
 
 describe("offline identifiers", () => {
   it("creates time-ordered UUID v7 values", () => {
@@ -27,30 +25,5 @@ describe("offline totals", () => {
     expect(line.tax).toBe(2.7);
     expect(line.payable).toBe(20.7);
     expect(round2(10.126)).toBe(10.13);
-  });
-
-  it("builds the next local reference", () => {
-    expect(nextReference([{ reference: "SL_0007" }], "SL")).toBe("SL_0008");
-  });
-});
-
-describe("sync queue helpers", () => {
-  it("backs off exponentially", () => {
-    expect(backoffMs(0)).toBe(500);
-    expect(backoffMs(3)).toBe(4000);
-  });
-
-  it("waits for unfinished dependencies", () => {
-    const item = {
-      dependsOn: JSON.stringify(["a"]),
-    } as SyncQueueItem;
-    expect(dependenciesReady(item, new Set(), new Set(["a"]))).toBe(false);
-    expect(dependenciesReady(item, new Set(["a"]), new Set(["a"]))).toBe(true);
-  });
-});
-
-describe("tenant isolation", () => {
-  it("keeps a separate database name for each stock address", () => {
-    expect(`zemenstock-${"abebe-shop"}.db`).not.toBe(`zemenstock-${"other-shop"}.db`);
   });
 });
