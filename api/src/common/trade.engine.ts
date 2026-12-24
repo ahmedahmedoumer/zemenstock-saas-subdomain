@@ -20,7 +20,9 @@ import { Transaction } from '../transactions/entities/transaction.entity.js';
 import { Warehouse } from '../warehouses/entities/warehouse.entity.js';
 import type { PaymentMethod, PaymentStatus, PersonRole, TransactionSource } from './enums.js';
 import { payableAmount, resolveLineTax, taxTypeOf, tradeUnit, type TaxType } from './line-tax.js';
-import { iso, round2 } from './money.js';
+import { recordTime } from './clock.js';
+import { dayRange, instantOnDay, madeBetween } from './dates.js';
+import { dayOf, iso, round2 } from './money.js';
 import { nextReference, takeReference } from './reference.js';
 import { cashBank } from './cash-account.js';
 import { payslipUrl, removePayslip } from './payslip.js';
@@ -264,11 +266,13 @@ export class TradeEngine<D extends TradeRecord, L extends TradeLineRecord> {
     if (query.onlyCreators) where.createdById = In(query.onlyCreators);
     if (query.status?.trim()) where.paymentStatus = query.status.trim();
     if (query.fulfillmentStatus?.trim()) where.fulfillmentStatus = query.fulfillmentStatus.trim();
-    if (query.from || query.to) {
-      where.createdAt = Between(
-        new Date(`${query.from || '0001-01-01'}T00:00:00.000Z`),
-        new Date(`${query.to || '9999-12-31'}T23:59:59.999Z`),
-      );
+    const { from, to } = dayRange(query.from, query.to);
+    if (from || to) {
+      // The day on the document counts, which is not always the day it was typed in. Old ones have none.
+      return [
+        { ...where, date: Between(from ?? '0001-01-01', to ?? '9999-12-31') },
+        { ...where, date: IsNull(), createdAt: madeBetween(from, to) },
+      ] as unknown as FindOptionsWhere<D>[];
     }
     return where as FindOptionsWhere<D>;
   }
@@ -340,15 +344,24 @@ export class TradeEngine<D extends TradeRecord, L extends TradeLineRecord> {
       const payment = await this.resolveLegs(manager, body, grandTotal, catalog.banks);
       const fulfillmentStatus = this.parseFulfillment(body.fulfillmentStatus);
       const notes = optionalText(body.notes);
-      const now = new Date();
+      const now = recordTime();
       const date = this.parseDate(body.date, now);
+      // Money taken with a sale entered later belongs to the day of the sale.
+      const paidAt = date === dayOf(now) ? now : instantOnDay(date);
       const id = randomUUID();
       const reference = await takeReference(manager, this.documents, this.prefix);
       const allowNegative = this.kind === 'sale' && (await saleAllowsNegative(manager));
       if (this.movesStock(fulfillmentStatus))
-        await applyStock(manager, warehouse.id, parsed, this.stockSign(), {
-          allowNegative,
-        });
+        await applyStock(
+          manager,
+          warehouse.id,
+          parsed,
+          this.stockSign(),
+          { kind: this.kind, id, reference },
+          {
+            allowNegative,
+          },
+        );
       await manager.save(this.documents, {
         id,
         reference,
@@ -380,7 +393,7 @@ export class TradeEngine<D extends TradeRecord, L extends TradeLineRecord> {
           amount: leg.amount,
           warehouseId: warehouse.id,
           createdById: currentActor(),
-          createdAt: now,
+          createdAt: paidAt,
         });
       }
       return this.toView(
@@ -448,9 +461,10 @@ export class TradeEngine<D extends TradeRecord, L extends TradeLineRecord> {
       }
       const undo = (this.stockSign() * -1) as 1 | -1;
       const allowNegative = this.kind === 'sale' && (await saleAllowsNegative(manager));
-      if (wasStocked) await applyStock(manager, current.warehouseId, current.lines, undo);
+      const source = { kind: this.kind, id, reference: current.reference };
+      if (wasStocked) await applyStock(manager, current.warehouseId, current.lines, undo, { ...source, undo: true });
       if (nowStocked)
-        await applyStock(manager, warehouse.id, parsed, this.stockSign(), {
+        await applyStock(manager, warehouse.id, parsed, this.stockSign(), source, {
           allowNegative,
         });
       const paymentStatus: PaymentStatus =
@@ -491,7 +505,13 @@ export class TradeEngine<D extends TradeRecord, L extends TradeLineRecord> {
       const document = await this.loadOne(manager, id, true);
       if (!document) throw new NotFoundException(this.missing());
       const undo = (this.stockSign() * -1) as 1 | -1;
-      if (this.movesStock(document.fulfillmentStatus)) await applyStock(manager, document.warehouseId, document.lines, undo);
+      if (this.movesStock(document.fulfillmentStatus))
+        await applyStock(manager, document.warehouseId, document.lines, undo, {
+          kind: this.kind,
+          id,
+          reference: document.reference,
+          undo: true,
+        });
       const payments = await manager.find(Transaction, {
         where: { source: this.kind, sourceId: id },
       });
@@ -570,7 +590,7 @@ export class TradeEngine<D extends TradeRecord, L extends TradeLineRecord> {
         amount,
         warehouseId: document.warehouseId,
         createdById: document.createdById,
-        createdAt: new Date(),
+        createdAt: recordTime(),
       });
       return this.toView(
         {
@@ -794,7 +814,7 @@ export class TradeEngine<D extends TradeRecord, L extends TradeLineRecord> {
       paymentMethod: document.paymentMethod,
       fulfillmentStatus: document.fulfillmentStatus || this.defaultFulfillment(),
       notes: document.notes ?? null,
-      date: document.date || iso(document.createdAt).slice(0, 10),
+      date: document.date || dayOf(document.createdAt),
       createdAt: iso(document.createdAt),
       createdById: document.createdById ?? null,
       returned: data.returnedSourceIds.has(document.id),
@@ -949,7 +969,7 @@ export class TradeEngine<D extends TradeRecord, L extends TradeLineRecord> {
 
   private parseDate(value: string | undefined, fallback: Date) {
     const raw = value?.trim();
-    if (!raw) return iso(fallback).slice(0, 10);
+    if (!raw) return dayOf(fallback);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) throw new BadRequestException('Choose a date');
     return raw;
   }

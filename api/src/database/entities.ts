@@ -61,6 +61,8 @@ import { SyncChange } from '../sync/entities/sync-change.entity.js';
 import { SyncIdMap } from '../sync/entities/sync-id-map.entity.js';
 import { SyncOperation } from '../sync/entities/sync-operation.entity.js';
 import { Tenant } from '../tenancy/tenant.entity.js';
+import { AuditLog } from '../audit/audit-log.entity.js';
+import { StockMovement } from '../products/entities/stock-movement.entity.js';
 
 export const entities = [
   Warehouse,
@@ -69,6 +71,7 @@ export const entities = [
   Product,
   Unit,
   Stock,
+  StockMovement,
   Purchase,
   PurchaseLine,
   Sale,
@@ -124,4 +127,5 @@ export const entities = [
   SyncOperation,
   SyncChange,
   SyncIdMap,
+  AuditLog,
 ];

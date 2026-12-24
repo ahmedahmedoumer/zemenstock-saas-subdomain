@@ -42,6 +42,10 @@ export class Person {
   @Column({ default: false })
   owner: boolean;
 
+  /** Set while the person's login is switched off for this stock. */
+  @Column({ type: 'timestamptz', nullable: true })
+  disabledAt: Date | null;
+
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;
 }

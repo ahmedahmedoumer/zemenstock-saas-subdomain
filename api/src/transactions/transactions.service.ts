@@ -2,6 +2,7 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { type FindOptionsWhere, In, IsNull, Repository } from 'typeorm';
 import { Bank } from '../banks/entities/bank.entity.js';
+import { madeBetween } from '../common/dates.js';
 import { ListQueryDto } from '../common/dto/list-query.dto.js';
 import { asMap } from '../common/lookup.js';
 import { iso } from '../common/money.js';
@@ -21,8 +22,12 @@ export class TransactionsService {
     const banks = await this.banks.find();
     const bankId = query.bankId?.trim();
     const cash = banks.find((bank) => bank.kind === 'cash');
-    const where: FindOptionsWhere<Transaction>[] = bankId ? [{ bankId }] : [];
-    if (bankId && bankId === cash?.id) where.push({ bankId: IsNull(), method: 'cash' });
+    const shared: FindOptionsWhere<Transaction> = {};
+    const made = madeBetween(query.from, query.to);
+    if (made) shared.createdAt = made;
+    if (query.warehouseId?.trim()) shared.warehouseId = query.warehouseId.trim();
+    const where: FindOptionsWhere<Transaction>[] = [bankId ? { ...shared, bankId } : shared];
+    if (bankId && bankId === cash?.id) where.push({ ...shared, bankId: IsNull(), method: 'cash' });
     return this.present(await this.transactions.find({ where, order: { createdAt: 'DESC' } }), banks);
   }
 

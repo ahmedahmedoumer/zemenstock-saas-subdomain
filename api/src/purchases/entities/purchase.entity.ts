@@ -4,6 +4,7 @@ import type { PaymentMethod, PaymentStatus } from '../../common/enums.js';
 
 @Index(['tenantId', 'reference'], { unique: true })
 @Index('IDX_purchases_tenant_created', ['tenantId', 'createdAt'])
+@Index('IDX_purchases_tenant_date', ['tenantId', 'date'])
 @Index('IDX_purchases_tenant_party', ['tenantId', 'partyId'])
 @Entity('purchases')
 export class Purchase {

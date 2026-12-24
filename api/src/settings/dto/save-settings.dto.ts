@@ -24,4 +24,7 @@ export class SaveSettingsDto {
 
   @Allow()
   defaultWarehouseId?: string | null;
+
+  @Allow()
+  language?: string;
 }

@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { Repository } from 'typeorm';
 import { assertWarehouse } from '../access/policy.js';
 import { Bank } from '../banks/entities/bank.entity.js';
-import { allocateExpense, eachDay, parseDay } from '../common/dates.js';
+import { eachDay, parseDay, dayRange } from '../common/dates.js';
 import type { ExpenseSchedule, PaymentMethod } from '../common/enums.js';
 import { asDay, iso, round2 } from '../common/money.js';
 import { cashBank } from '../common/cash-account.js';
@@ -16,6 +16,7 @@ import { optionalText } from '../common/text.js';
 import { ExpenseCategory } from '../expense-categories/entities/expense-category.entity.js';
 import { Transaction } from '../transactions/entities/transaction.entity.js';
 import { Warehouse } from '../warehouses/entities/warehouse.entity.js';
+import { recordTime } from '../common/clock.js';
 import { ListQueryDto } from '../common/dto/list-query.dto.js';
 import { CreateExpenseDto } from './dto/create-expense.dto.js';
 import { Expense } from './entities/expense.entity.js';
@@ -45,8 +46,7 @@ export class ExpensesService {
     const categoryId = query.categoryId?.trim();
     const warehouseId = query.warehouseId?.trim();
     const paymentMethod = query.paymentMethod?.trim();
-    const from = query.from?.trim();
-    const to = query.to?.trim();
+    const { from, to } = dayRange(query.from, query.to);
     return expenses
       .filter((expense) => {
         if (categoryId && expense.categoryId !== categoryId) return false;
@@ -129,7 +129,7 @@ export class ExpensesService {
         date,
         startDate,
         endDate,
-        createdAt: new Date(),
+        createdAt: recordTime(),
         createdById: currentActor(),
       });
       await manager.save(Transaction, {

@@ -3,6 +3,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { CreatePersonDto } from './dto/create-person.dto.js';
 import { PayDueDto } from './dto/pay-due.dto.js';
 import { PeopleQueryDto } from './dto/people-query.dto.js';
+import { PersonStatusDto } from './dto/person-status.dto.js';
 import { UpdatePersonDto } from './dto/update-person.dto.js';
 import { PeopleService } from './people.service.js';
 import { RequiresModule } from '../entitlements/entitlement.decorators.js';
@@ -53,6 +54,13 @@ export class PeopleController {
   @RequiresPermission('people', { action: 'edit' })
   payReturnDue(@Param('id') id: string, @Body() body: PayDueDto) {
     return this.people.payReturnDue(id, body);
+  }
+
+  /** Switches a user's login on or off for this stock. Off takes effect on their next request. */
+  @Patch(':id/status')
+  @RequiresPermission('user-role', { action: 'edit' })
+  setStatus(@Param('id') id: string, @Body() body: PersonStatusDto) {
+    return this.people.setStatus(id, body.active);
   }
 
   @Patch(':id')

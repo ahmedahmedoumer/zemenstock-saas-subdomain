@@ -11,6 +11,9 @@ import { asMap, groupBy } from '../common/lookup.js';
 import { holdLock, takeReference } from '../common/reference.js';
 import { cashBank } from '../common/cash-account.js';
 import { payslipUrl, removePayslip } from '../common/payslip.js';
+import { recordTime } from '../common/clock.js';
+import { madeBetween } from '../common/dates.js';
+import { ListQueryDto } from '../common/dto/list-query.dto.js';
 import { currentActor } from '../common/actor.js';
 import { optionalText } from '../common/text.js';
 import { applyStock } from '../common/stock.js';
@@ -87,6 +90,16 @@ export class ReturnsService {
     private readonly banks: Repository<Bank>,
   ) {}
 
+  /** The returns of one kind, narrowed to a warehouse, a person or some days. */
+  search(kind: ReturnKind, query: ListQueryDto = {}) {
+    const where: FindOptionsWhere<StockReturn> = {};
+    const made = madeBetween(query.from, query.to);
+    if (made) where.createdAt = made;
+    if (query.warehouseId?.trim()) where.warehouseId = query.warehouseId.trim();
+    if (query.partyId?.trim()) where.partyId = query.partyId.trim();
+    return this.list(kind, where);
+  }
+
   async list(kind: ReturnKind, where: FindOptionsWhere<StockReturn> = {}) {
     const documents = await this.documents.find({
       where: { ...where, kind },
@@ -139,11 +152,11 @@ export class ReturnsService {
       if (!fulfilled) {
         throw new BadRequestException(kind === 'sale' ? 'This sale is not completed yet' : 'This purchase is not received yet');
       }
-      const now = new Date();
+      const now = recordTime();
       const id = randomUUID();
       const reference = await takeReference(manager, StockReturn, kind === 'sale' ? 'SR' : 'PRT');
       const sign = this.stockSign(kind);
-      await applyStock(manager, loaded.document.warehouseId, priced, sign);
+      await applyStock(manager, loaded.document.warehouseId, priced, sign, { kind: `${kind}-return`, id, reference });
       const document = await manager.save(StockReturn, {
         id,
         kind,
@@ -185,6 +198,7 @@ export class ReturnsService {
         where: { documentId: id },
         order: { sortOrder: 'ASC' },
       });
+      const source = { kind: `${kind}-return` as const, id, reference: current.reference };
       const undo = (this.stockSign(kind) * -1) as 1 | -1;
       await applyStock(
         manager,
@@ -194,9 +208,11 @@ export class ReturnsService {
           qty: Number(line.qty),
         })),
         undo,
+        { ...source, undo: true },
       );
-      await applyStock(manager, current.warehouseId, priced, this.stockSign(kind));
-      const paymentStatus: PaymentStatus = Number(current.paidAmount) <= 0 ? 'pending' : Number(current.paidAmount) + 0.001 >= grandTotal ? 'paid' : 'partial';
+      await applyStock(manager, current.warehouseId, priced, this.stockSign(kind), source);
+      const paymentStatus: PaymentStatus =
+        Number(current.paidAmount) <= 0 ? 'pending' : Number(current.paidAmount) + 0.001 >= grandTotal ? 'paid' : 'partial';
       current.paymentStatus = paymentStatus;
       current.notes = optionalText(body.notes);
       await manager.save(current);
@@ -225,6 +241,7 @@ export class ReturnsService {
           qty: Number(line.qty),
         })),
         undo,
+        { kind: `${kind}-return`, id, reference: document.reference, undo: true },
       );
       await manager.delete(StockReturnLine, { documentId: id });
       await manager.delete(StockReturn, { id });
@@ -308,7 +325,7 @@ export class ReturnsService {
         amount,
         warehouseId: document.warehouseId,
         createdById: document.createdById,
-        createdAt: new Date(),
+        createdAt: recordTime(),
       });
       const [next] = await this.presentMany(manager, [document]);
       return next;
@@ -437,7 +454,10 @@ export class ReturnsService {
   }
 
   private async loadSource(kind: ReturnKind, sourceId: string, manager = this.dataSource.manager) {
-    const document = kind === 'sale' ? await manager.findOne(Sale, { where: { id: sourceId } }) : await manager.findOne(Purchase, { where: { id: sourceId } });
+    const document =
+      kind === 'sale'
+        ? await manager.findOne(Sale, { where: { id: sourceId } })
+        : await manager.findOne(Purchase, { where: { id: sourceId } });
     if (!document) throw new NotFoundException(kind === 'sale' ? 'Sale not found' : 'Purchase not found');
     const rawLines =
       kind === 'sale'

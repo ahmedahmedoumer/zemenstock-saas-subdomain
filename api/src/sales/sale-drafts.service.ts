@@ -6,7 +6,7 @@ import { assertWarehouse } from '../access/policy.js';
 import { currentActor } from '../common/actor.js';
 import type { PaymentMethod, PaymentStatus } from '../common/enums.js';
 import { payableAmount, resolveLineTax, taxTypeOf, tradeUnit } from '../common/line-tax.js';
-import { iso, round2 } from '../common/money.js';
+import { dayOf, iso, round2 } from '../common/money.js';
 import { inOneTransaction } from '../common/one-transaction.js';
 import { holdLock, nextReference, takeReference } from '../common/reference.js';
 import { optionalText } from '../common/text.js';
@@ -340,7 +340,7 @@ export class SaleDraftsService {
       bankId: row.bankId,
       fulfillmentStatus: row.fulfillmentStatus,
       notes: row.notes,
-      date: row.date ?? iso(row.createdAt).slice(0, 10),
+      date: row.date ?? dayOf(row.createdAt),
       createdAt: iso(row.createdAt),
       createdById: row.createdById,
       status: row.status satisfies SaleDraftStatus,

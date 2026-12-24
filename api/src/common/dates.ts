@@ -1,8 +1,28 @@
 import { BadRequestException } from '@nestjs/common';
-import { round2 } from './money.js';
+import { Between, type FindOperator } from 'typeorm';
+import { recordTime } from './clock.js';
+import { dayOf, round2 } from './money.js';
+
+/**
+ * A database condition for records made from the first day to the last, counted in the shop's own days.
+ * Either end can be left open. Undefined when neither is given.
+ */
+export function madeBetween(from: string | undefined, to: string | undefined): FindOperator<Date> | undefined {
+  const { from: first, to: last } = dayRange(from, to);
+  if (!first && !last) return undefined;
+  return Between(new Date(`${first ?? '0001-01-01'}T00:00:00.000+03:00`), new Date(`${last ?? '9999-12-31'}T23:59:59.999+03:00`));
+}
+
+/** Checks the start and end dates a report was asked for. An empty one means that end is open. */
+export function dayRange(from: string | undefined, to: string | undefined) {
+  const first = typeof from === 'string' && from.trim() ? parseDay(from.trim(), 'Start date') : undefined;
+  const last = typeof to === 'string' && to.trim() ? parseDay(to.trim(), 'End date') : undefined;
+  if (first && last && first > last) throw new BadRequestException('Start date must be on or before the end date');
+  return { from: first, to: last };
+}
 
 export function instantOnDay(value: string | null | undefined) {
-  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return new Date();
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return recordTime();
   const time = new Date(`${value}T12:00:00.000Z`);
   if (Number.isNaN(time.getTime()) || time.toISOString().slice(0, 10) !== value) {
     throw new BadRequestException('Date is not a valid date');
@@ -36,7 +56,7 @@ export function eachDay(start: string, end: string) {
 }
 
 export function inRange(isoValue: string, from: string, to: string) {
-  const day = isoValue.slice(0, 10);
+  const day = dayOf(isoValue);
   return day >= from && day <= to;
 }
 

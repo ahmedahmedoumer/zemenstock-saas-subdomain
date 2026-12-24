@@ -1085,6 +1085,11 @@ const messages: Record<string, string> = {
   "{field} must be shorter than or equal to {limit} characters": "{field} ቢበዛ {limit} ፊደላት መሆን አለበት",
   "{field} must be one of the following values: {values}": "{field} ከእነዚህ አንዱ መሆን አለበት፦ {values}",
   "property {field} should not exist": "{field} አይታወቅም",
+  // Accounts
+  "Choose whether the account is on or off": "መለያው ይሰራ ወይስ ይጥፋ የሚለውን ይምረጡ",
+  "Only a user has an account to switch off": "ማጥፋት የሚቻለው የተጠቃሚ መለያ ብቻ ነው",
+  "You cannot switch off your own account": "የራስዎን መለያ ማጥፋት አይችሉም",
+  "Choose a language": "ቋንቋ ይምረጡ",
 };
 
 export const am: Record<string, string> = { ...messages, ...screens };

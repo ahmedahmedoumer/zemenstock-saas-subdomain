@@ -3,12 +3,13 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { existsSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { basename, extname, join } from 'node:path';
-import { In, Repository } from 'typeorm';
+import { type EntityManager, In, Repository } from 'typeorm';
 import { assertWarehouse } from '../access/policy.js';
 import { contains, groupBy } from '../common/lookup.js';
 import { iso, round2 } from '../common/money.js';
+import { inOneTransaction } from '../common/one-transaction.js';
 import { headerKey, readTabular } from '../common/sheet.js';
-import { stockTotal } from '../common/stock.js';
+import { nameStockSource, stockTotal } from '../common/stock.js';
 import { pageResult, resolvePagination, wantsPage } from '../common/pagination.js';
 import { optionalText, requiredText } from '../common/text.js';
 import { EntitlementsService } from '../entitlements/entitlements.service.js';
@@ -16,6 +17,7 @@ import { AdjustmentLine } from '../adjustments/entities/adjustment-line.entity.j
 import { PurchaseLine } from '../purchases/entities/purchase-line.entity.js';
 import { QuotationLine } from '../quotations/entities/quotation-line.entity.js';
 import { SaleLine } from '../sales/entities/sale-line.entity.js';
+import { currentTenantId } from '../tenancy/context.js';
 import { Warehouse } from '../warehouses/entities/warehouse.entity.js';
 import { ProductFormDto } from './dto/product-form.dto.js';
 import { ProductsQueryDto } from './dto/products-query.dto.js';
@@ -28,6 +30,10 @@ export type UploadedImage = {
   size: number;
   buffer: Buffer;
 };
+
+/** A product nobody sorted goes here. Every stock starts with both. */
+export const GENERAL_CATEGORY = 'General Category';
+export const GENERAL_BRAND = 'General Brand';
 
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 
@@ -82,7 +88,11 @@ export class ProductsService {
       });
     if (brand) search.andWhere('LOWER(product.brand) = LOWER(:brand)', { brand });
     if (query.warehouseId) {
-      const held = this.stocks.createQueryBuilder('held').select('1').where('held.productId = product.id').andWhere('held.warehouseId = :warehouseId');
+      const held = this.stocks
+        .createQueryBuilder('held')
+        .select('1')
+        .where('held.productId = product.id')
+        .andWhere('held.warehouseId = :warehouseId');
       search.andWhere(`EXISTS (${held.getQuery()})`).setParameters({
         ...held.getParameters(),
         warehouseId: query.warehouseId,
@@ -95,7 +105,10 @@ export class ProductsService {
     if (!products.length) return [];
     // A page asks for its own products. A long list reads the stock table once.
     const ids = products.length > 400 ? undefined : products.map((product) => product.id);
-    const [stocks, warehouses] = await Promise.all([this.stocks.find(ids ? { where: { productId: In(ids) } } : {}), this.warehouses.find()]);
+    const [stocks, warehouses] = await Promise.all([
+      this.stocks.find(ids ? { where: { productId: In(ids) } } : {}),
+      this.warehouses.find(),
+    ]);
     const held = groupBy(stocks, (line) => line.productId);
     return products.map((product) => this.toView(product, held.get(product.id) ?? [], warehouses));
   }
@@ -112,7 +125,7 @@ export class ProductsService {
   }
 
   async create(body: ProductFormDto, files?: UploadedImage[]) {
-    const warehouses = await this.warehouses.find();
+    const warehouses = await this.warehouses.find({ order: { createdAt: 'ASC' } });
     const input = this.parse(body, warehouses, true);
     for (const line of input.lines) if (line.qty > 0) assertWarehouse(line.warehouseId);
     await this.assertFreeCode(input.catalog.code);
@@ -120,25 +133,53 @@ export class ProductsService {
     const now = new Date();
     const id = randomUUID();
     const imageUrls = this.applyImages([], body, files);
-    const product = await this.products.save({
-      id,
-      ...input.catalog,
-      warehouseId: input.lines[0].warehouseId,
-      imageUrls,
-      imageUrl: imageUrls[0] ?? null,
-      createdAt: now,
-      updatedAt: now,
-    });
-    const stock = await this.stocks.save(
-      input.lines.map((line) => ({
-        id: randomUUID(),
-        productId: id,
-        warehouseId: line.warehouseId,
-        qty: line.qty,
-        stockAlert: line.stockAlert,
-      })),
-    );
-    return this.toView(product, stock, warehouses);
+    try {
+      // A product without the opening stock that was typed in would be wrong, so both are saved or neither.
+      return await inOneTransaction(this.products.manager.dataSource, async (runner) => {
+        await this.keepGenerals(runner.manager, [input.catalog]);
+        const product = await this.products.save({
+          id,
+          ...input.catalog,
+          warehouseId: input.lines[0].warehouseId,
+          imageUrls,
+          imageUrl: imageUrls[0] ?? null,
+          createdAt: now,
+          updatedAt: now,
+        });
+        await nameStockSource(runner.manager, { kind: 'opening', id, reference: product.code });
+        const stock = await this.stocks.save(
+          input.lines.map((line) => ({
+            id: randomUUID(),
+            productId: id,
+            warehouseId: line.warehouseId,
+            qty: line.qty,
+            stockAlert: line.stockAlert,
+          })),
+        );
+        return this.toView(product, stock, warehouses);
+      });
+    } catch (error) {
+      for (const url of imageUrls) this.deleteImage(url);
+      throw error;
+    }
+  }
+
+  /** The general category and brand are listed with the others, even if someone removed them before. */
+  private async keepGenerals(manager: EntityManager, products: { category: string | null; brand: string | null }[]) {
+    const tenantId = currentTenantId();
+    for (const [table, name, used] of [
+      ['store_categories', GENERAL_CATEGORY, products.some((product) => product.category === GENERAL_CATEGORY)],
+      ['store_brands', GENERAL_BRAND, products.some((product) => product.brand === GENERAL_BRAND)],
+    ] as const) {
+      if (!used || !tenantId) continue;
+      await manager.query(
+        `insert into ${table} (id, name, slug, "sortOrder", published, "tenantId", "createdAt")
+         select $1::varchar, $2::varchar, $3::varchar, 0, true, $4::varchar, now()
+         where not exists (select 1 from ${table} where "tenantId" = $4 and (lower(name) = lower($2) or slug = $3))
+         on conflict do nothing`,
+        [randomUUID(), name, name.toLowerCase().replace(' ', '-'), tenantId],
+      );
+    }
   }
 
   async update(id: string, body: ProductFormDto, files?: UploadedImage[]) {
@@ -147,6 +188,7 @@ export class ProductsService {
     const warehouses = await this.warehouses.find();
     const input = this.parse(body, warehouses, false);
     await this.assertFreeCode(input.catalog.code, id);
+    await this.keepGenerals(this.products.manager, [input.catalog]);
     const imageUrls = this.applyImages(this.imageList(current), body, files);
 
     if (body.alerts === undefined && body.stockAlert === undefined) input.catalog.stockAlert = current.stockAlert;
@@ -158,7 +200,8 @@ export class ProductsService {
       imageUrl: imageUrls[0] ?? null,
       updatedAt: new Date(),
     });
-    const stocks = body.alerts !== undefined ? await this.applyAlerts(id, input.alerts) : await this.stocks.find({ where: { productId: id } });
+    const stocks =
+      body.alerts !== undefined ? await this.applyAlerts(id, input.alerts) : await this.stocks.find({ where: { productId: id } });
     return this.toView(product, stocks, warehouses);
   }
 
@@ -174,8 +217,11 @@ export class ProductsService {
     if (usedPurchase || usedSale || usedAdjustment || usedQuotation) {
       throw new BadRequestException('This product is used on a purchase, sale, adjustment, or quotation');
     }
-    await this.stocks.delete({ productId: id });
-    await this.products.delete({ id });
+    await inOneTransaction(this.products.manager.dataSource, async (runner) => {
+      await nameStockSource(runner.manager, { kind: 'product-removed', id, reference: product.code });
+      await this.stocks.delete({ productId: id });
+      await this.products.delete({ id });
+    });
     for (const url of this.imageList(product)) this.deleteImage(url);
     return { deleted: true };
   }
@@ -214,7 +260,6 @@ export class ProductsService {
     const columns = {
       name: pickHeader(header, ['name']),
       code: pickHeader(header, ['code', 'codeproduct']),
-      category: pickHeader(header, ['category']),
       cost: pickHeader(header, ['cost', 'productcost']),
       price: pickHeader(header, ['price', 'productprice']),
       unit: pickHeader(header, ['unit', 'productunit']),
@@ -239,7 +284,6 @@ export class ProductsService {
       const warehouse = warehouseName ? warehouses.find((item) => item.name.toLowerCase() === warehouseName.toLowerCase()) : warehouses[0];
       try {
         if (!warehouse) throw new BadRequestException(`Unknown warehouse "${warehouseName}"`);
-        if (!cell('category')) throw new BadRequestException('Category is required');
         const openingQty = cell('initialqty', 'quantity', 'qty');
         const input = this.parse(
           {
@@ -296,8 +340,12 @@ export class ProductsService {
     });
     if (created.length) {
       await this.entitlements.assertRoom('products', products.length, created.length);
-      await this.products.save(created);
-      await this.stocks.save(createdStocks);
+      await inOneTransaction(this.products.manager.dataSource, async (runner) => {
+        await this.keepGenerals(runner.manager, created);
+        await this.products.save(created);
+        await nameStockSource(runner.manager, { kind: 'opening' });
+        await this.stocks.save(createdStocks);
+      });
     }
     return { created: created.length, errors };
   }
@@ -376,8 +424,8 @@ export class ProductsService {
       cost: round2(requiredNumber(body.cost, 'Cost')),
       price: round2(requiredNumber(body.price, 'Price')),
       genericName: optionalText(body.genericName),
-      category: optionalText(body.category),
-      brand: optionalText(body.brand),
+      category: optionalText(body.category) ?? GENERAL_CATEGORY,
+      brand: optionalText(body.brand) ?? GENERAL_BRAND,
       model: optionalText(body.model),
       barcodeSymbology: this.barcode(body.barcodeSymbology),
       featured: flag(body.featured),
@@ -391,7 +439,11 @@ export class ProductsService {
     const alerts = this.alerts(body, warehouses);
     const legacyAlert = optionalNumber(body.stockAlert, 'Stock alert');
     const alertRows =
-      alerts.length > 0 ? alerts : legacyAlert != null && openings[0] ? [{ warehouseId: openings[0].warehouseId, stockAlert: legacyAlert }] : [];
+      alerts.length > 0
+        ? alerts
+        : legacyAlert != null && openings[0]
+          ? [{ warehouseId: openings[0].warehouseId, stockAlert: legacyAlert }]
+          : [];
     catalog.stockAlert = alertRows[0]?.stockAlert ?? legacyAlert;
     const lines = new Map<string, { warehouseId: string; qty: number; stockAlert: number | null }>();
     for (const row of openings) lines.set(row.warehouseId, { ...row, stockAlert: null });
@@ -405,7 +457,6 @@ export class ProductsService {
           stockAlert: row.stockAlert,
         });
     }
-    if (withOpening && lines.size === 0) throw new BadRequestException('Add a warehouse and its opening quantity');
     return { catalog, lines: [...lines.values()], alerts: alertRows };
   }
 
@@ -432,14 +483,18 @@ export class ProductsService {
 
   private openings(body: ProductFormDto, warehouses: Warehouse[]) {
     const parsed = readPairs(body.openings, 'Opening quantity');
-    if (parsed) return uniquePairs(parsed.map((row) => this.pair(row, warehouses, 'Opening quantity')));
-    if (!body.warehouseId?.trim()) return [];
+    if (parsed?.length) return uniquePairs(parsed.map((row) => this.pair(row, warehouses, 'Opening quantity')));
+    if (!body.warehouseId?.trim()) {
+      // Nothing to put anywhere yet. The product is listed in the first warehouse with none in stock.
+      if (Number(body.initialQty || 0) !== 0 || !warehouses.length) throw new BadRequestException('Choose a warehouse');
+      return [{ warehouseId: warehouses[0].id, qty: 0 }];
+    }
     const warehouseId = requiredText(body.warehouseId, 'Warehouse');
     if (!warehouses.some((warehouse) => warehouse.id === warehouseId)) throw new BadRequestException('Choose a warehouse');
     return [
       {
         warehouseId,
-        qty: round2(requiredNumber(body.initialQty, 'Initial quantity')),
+        qty: round2(optionalNumber(body.initialQty, 'Initial quantity') ?? 0),
       },
     ];
   }

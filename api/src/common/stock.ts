@@ -3,10 +3,28 @@ import { randomUUID } from 'node:crypto';
 import { In, type EntityManager } from 'typeorm';
 import { Product } from '../products/entities/product.entity.js';
 import { Stock } from '../products/entities/stock.entity.js';
+import { currentActor } from './actor.js';
 import { round2 } from './money.js';
 
 export function stockTotal(stocks: { qty: number }[]) {
   return round2(stocks.reduce((sum, line) => sum + Number(line.qty), 0));
+}
+
+/** The document behind a stock change, as its movements will name it. */
+export type StockSource = {
+  kind: 'opening' | 'sale' | 'purchase' | 'sale-return' | 'purchase-return' | 'transfer' | 'adjustment' | 'production' | 'product-removed';
+  id?: string;
+  reference?: string;
+  /** The change takes back what this document did before. */
+  undo?: boolean;
+};
+
+/**
+ * Names the document behind the stock changes that follow in this transaction. The database records
+ * each change by itself, and reads the name from here.
+ */
+export async function nameStockSource(manager: EntityManager, source: StockSource) {
+  await manager.query(`select set_config('app.stock_source', $1, true)`, [JSON.stringify({ ...source, actor: currentActor() })]);
 }
 
 export async function applyStock(
@@ -14,6 +32,7 @@ export async function applyStock(
   warehouseId: string,
   lines: { productId: string; qty: number }[],
   direction: 1 | -1,
+  source: StockSource,
   options?: { allowNegative?: boolean },
 ) {
   const totals = new Map<string, number>();
@@ -21,6 +40,7 @@ export async function applyStock(
     totals.set(line.productId, round2((totals.get(line.productId) ?? 0) + line.qty));
   }
   if (totals.size === 0) return;
+  await nameStockSource(manager, source);
 
   const ids = [...totals.keys()];
   // Locked in one order, so two sales of the same products wait for each other instead of deadlocking.

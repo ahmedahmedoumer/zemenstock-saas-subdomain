@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { DataSource, In, Repository } from 'typeorm';
 import { assertWarehouse, visibleRows } from '../access/policy.js';
 import { currentActor } from '../common/actor.js';
-import { instantOnDay } from '../common/dates.js';
+import { instantOnDay, dayRange } from '../common/dates.js';
 import { asDay, iso, round2 } from '../common/money.js';
 import { nextReference, takeReference } from '../common/reference.js';
 import { applyStock } from '../common/stock.js';
@@ -130,8 +130,7 @@ export class ProductionService {
       this.dataSource.getRepository(Product).find(),
     ]);
     const warehouseId = query.warehouseId?.trim();
-    const from = query.from?.trim();
-    const to = query.to?.trim();
+    const { from, to } = dayRange(query.from, query.to);
     return rows
       .filter((row) => {
         if (warehouseId && row.warehouseId !== warehouseId) return false;
@@ -205,7 +204,7 @@ export class ProductionService {
       const now = instantOnDay(body.date);
       const id = randomUUID();
       const reference = await takeReference(manager, ProductionRun, 'PD');
-      await this.moveStock(manager, warehouse.id, recipe.productId, plan, 1);
+      await this.moveStock(manager, warehouse.id, recipe.productId, plan, 1, { id, reference });
       const run = await manager.save(ProductionRun, {
         ...this.runRecord(id, reference, recipe, warehouse.id, plan, now, body.notes),
         createdById: currentActor(),
@@ -223,9 +222,9 @@ export class ProductionService {
       const existing = await manager.find(ProductionLine, {
         where: { documentId: id },
       });
-      await this.moveStock(manager, run.warehouseId, run.productId, this.storedPlan(run, existing), -1);
+      await this.moveStock(manager, run.warehouseId, run.productId, this.storedPlan(run, existing), -1, run);
       const { warehouse, recipe, plan } = await this.prepareRun(manager, body);
-      await this.moveStock(manager, warehouse.id, recipe.productId, plan, 1);
+      await this.moveStock(manager, warehouse.id, recipe.productId, plan, 1, run);
       const now = body.date ? instantOnDay(body.date) : run.createdAt;
       Object.assign(run, this.runRecord(id, run.reference, recipe, warehouse.id, plan, now, body.notes));
       await manager.save(run);
@@ -243,7 +242,7 @@ export class ProductionService {
       const lines = await manager.find(ProductionLine, {
         where: { documentId: id },
       });
-      await this.moveStock(manager, run.warehouseId, run.productId, this.storedPlan(run, lines), -1);
+      await this.moveStock(manager, run.warehouseId, run.productId, this.storedPlan(run, lines), -1, run);
       await manager.delete(ProductionLine, { documentId: id });
       await manager.delete(ProductionRun, { id });
       return { deleted: true };
@@ -358,19 +357,20 @@ export class ProductionService {
     };
   }
 
-  private async moveStock(manager: DataSource['manager'], warehouseId: string, productId: string, plan: ProductionPlan, direction: 1 | -1) {
+  private async moveStock(manager: DataSource['manager'], warehouseId: string, productId: string, plan: ProductionPlan, direction: 1 | -1, run: { id: string; reference: string }) {
+    const source = { kind: 'production' as const, id: run.id, reference: run.reference, undo: direction < 0 };
     const ingredients = plan.lines.map((line) => ({
       productId: line.productId,
       qty: line.deductQty,
     }));
     const output = plan.goodQty > 0 ? [{ productId, qty: plan.goodQty }] : [];
     if (direction === 1) {
-      await applyStock(manager, warehouseId, ingredients, -1);
-      if (output.length) await applyStock(manager, warehouseId, output, 1);
+      await applyStock(manager, warehouseId, ingredients, -1, source);
+      if (output.length) await applyStock(manager, warehouseId, output, 1, source);
       return;
     }
-    if (output.length) await applyStock(manager, warehouseId, output, -1);
-    await applyStock(manager, warehouseId, ingredients, 1);
+    if (output.length) await applyStock(manager, warehouseId, output, -1, source);
+    await applyStock(manager, warehouseId, ingredients, 1, source);
   }
 
   private runRecord(

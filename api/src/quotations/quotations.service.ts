@@ -11,6 +11,7 @@ import { Person } from '../people/entities/person.entity.js';
 import { Product } from '../products/entities/product.entity.js';
 import { Warehouse } from '../warehouses/entities/warehouse.entity.js';
 import { chargesEnabled } from '../settings/commercial.js';
+import { dayRange } from '../common/dates.js';
 import { ListQueryDto } from '../common/dto/list-query.dto.js';
 import { CreateQuotationDto } from './dto/create-quotation.dto.js';
 import { QuotationLine } from './entities/quotation-line.entity.js';
@@ -44,8 +45,7 @@ export class QuotationsService {
     const partyId = query.partyId?.trim();
     const warehouseId = query.warehouseId?.trim();
     const status = query.status?.trim();
-    const from = query.from?.trim();
-    const to = query.to?.trim();
+    const { from, to } = dayRange(query.from, query.to);
     return rows
       .filter((row) => {
         if (partyId && row.partyId !== partyId) return false;

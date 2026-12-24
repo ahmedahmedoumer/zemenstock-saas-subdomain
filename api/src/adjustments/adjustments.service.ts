@@ -3,12 +3,13 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'node:crypto';
 import { DataSource, In, Repository } from 'typeorm';
 import { assertWarehouse } from '../access/policy.js';
-import { instantOnDay } from '../common/dates.js';
+import { instantOnDay, dayRange } from '../common/dates.js';
 import { asDay, iso, round2 } from '../common/money.js';
 import { missingAsNull } from '../common/missing.js';
 import { asMap, groupBy } from '../common/lookup.js';
 import { nextReference, takeReference } from '../common/reference.js';
 import { currentActor } from '../common/actor.js';
+import { nameStockSource } from '../common/stock.js';
 import { optionalText } from '../common/text.js';
 import { Product } from '../products/entities/product.entity.js';
 import { Stock } from '../products/entities/stock.entity.js';
@@ -45,8 +46,7 @@ export class AdjustmentsService {
     const linesOf = groupBy(lines, (line) => line.documentId);
     const names = asMap(products);
     const warehouseId = query.warehouseId?.trim();
-    const from = query.from?.trim();
-    const to = query.to?.trim();
+    const { from, to } = dayRange(query.from, query.to);
     return rows
       .filter((row) => {
         if (warehouseId && row.warehouseId !== warehouseId) return false;
@@ -92,7 +92,7 @@ export class AdjustmentsService {
       const now = instantOnDay(body.date);
       const id = randomUUID();
       const reference = await takeReference(manager, Adjustment, 'AD');
-      await this.apply(manager, warehouse.id, changed, 1, now);
+      await this.apply(manager, warehouse.id, changed, 1, now, { id, reference });
       const adjustment = await manager.save(Adjustment, {
         id,
         reference,
@@ -142,6 +142,7 @@ export class AdjustmentsService {
           })),
           -1,
           now,
+          adjustment,
         );
       }
       const warehouse = await manager.findOne(Warehouse, {
@@ -152,7 +153,7 @@ export class AdjustmentsService {
       const prepared = await this.prepare(manager, warehouse.id, body.lines);
       const changed = prepared.filter((line) => Math.abs(line.difference) > 0.001);
       if (!changed.length) throw new BadRequestException('Change at least one quantity so stock matches the count');
-      await this.apply(manager, warehouse.id, changed, 1, now);
+      await this.apply(manager, warehouse.id, changed, 1, now, adjustment);
       adjustment.warehouseId = warehouse.id;
       adjustment.notes = optionalText(body.notes);
       if (body.date) adjustment.createdAt = instantOnDay(body.date);
@@ -197,6 +198,7 @@ export class AdjustmentsService {
         })),
         -1,
         new Date(),
+        adjustment,
       );
       await manager.delete(AdjustmentLine, { documentId: id });
       await manager.delete(Adjustment, { id });
@@ -242,7 +244,8 @@ export class AdjustmentsService {
     return lines;
   }
 
-  private async apply(manager: DataSource['manager'], warehouseId: string, lines: PreparedLine[], direction: 1 | -1, now: Date) {
+  private async apply(manager: DataSource['manager'], warehouseId: string, lines: PreparedLine[], direction: 1 | -1, now: Date, adjustment: { id: string; reference: string }) {
+    await nameStockSource(manager, { kind: 'adjustment', id: adjustment.id, reference: adjustment.reference, undo: direction < 0 });
     const ids = lines.map((line) => line.productId);
     const products = await manager.find(Product, {
       where: { id: In(ids) },

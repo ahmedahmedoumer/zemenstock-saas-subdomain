@@ -6,6 +6,7 @@ import type { PermissionModule } from '../access/catalog.js';
 import { assertCan, assertRecord, canSeePayment, canSeeRow, denied, visibleRows, type RecordTable } from '../access/policy.js';
 import { AdjustmentsService } from '../adjustments/adjustments.service.js';
 import { BanksService } from '../banks/banks.service.js';
+import { runAt } from '../common/clock.js';
 import { missingAsNull } from '../common/missing.js';
 import { inOneTransaction } from '../common/one-transaction.js';
 import { holdLock } from '../common/reference.js';
@@ -236,7 +237,7 @@ export class SyncService {
         const rule = SYNC_RULES[this.ruleName(operation)];
         assertPackage(entitlements, rule?.package ? [rule.package] : undefined);
         await this.authorize(tenantId, operation);
-        const applied = await this.dispatch(tenantId, operation);
+        const applied = await runAt(operation.madeAt, () => this.dispatch(tenantId, operation));
         const result: SyncResult = { operationId, status: 'synced', ...applied };
         await this.operations.save({
           id: operationId,

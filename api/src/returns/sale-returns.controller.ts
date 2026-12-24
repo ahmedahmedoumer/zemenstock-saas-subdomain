@@ -1,5 +1,6 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { PaymentDto } from '../sales/dto/payment.dto.js';
+import { ListQueryDto } from '../common/dto/list-query.dto.js';
 import { SaveReturnDto } from './dto/save-return.dto.js';
 import { ReturnsService } from './returns.service.js';
 import { RequiresModule } from '../entitlements/entitlement.decorators.js';
@@ -13,8 +14,8 @@ export class SaleReturnsController {
   constructor(private readonly returns: ReturnsService) {}
 
   @Get()
-  async findAll() {
-    return visibleRows('sales-return', await this.returns.list('sale'));
+  async findAll(@Query() query: ListQueryDto) {
+    return visibleRows('sales-return', await this.returns.search('sale', query));
   }
 
   @Get('source/:id')

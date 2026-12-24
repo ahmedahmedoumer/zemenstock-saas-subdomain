@@ -1,8 +1,8 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Between, In, Repository } from 'typeorm';
-import { allocateExpense, eachDay, inRange, parseDay } from '../common/dates.js';
-import { asDay, iso, round2 } from '../common/money.js';
+import { In, Repository } from 'typeorm';
+import { allocateExpense, eachDay, inRange, madeBetween, parseDay } from '../common/dates.js';
+import { asDay, dayOf, round2 } from '../common/money.js';
 import { Expense } from '../expenses/entities/expense.entity.js';
 import { Product } from '../products/entities/product.entity.js';
 import type { TradeView } from '../common/trade.engine.js';
@@ -38,7 +38,7 @@ export class DashboardService {
     const days = eachDay(from, to);
     if (days.length > 366) throw new BadRequestException('Choose a range of 366 days or less');
 
-    const created = Between(new Date(`${from}T00:00:00.000Z`), new Date(`${to}T23:59:59.999Z`));
+    const created = madeBetween(from, to);
     const manager = this.transactions.manager;
     const [sales, purchases, expenses, transactions, products, warehouses, returns] = await Promise.all([
       this.sales.findAll({ from, to }) as Promise<TradeView[]>,
@@ -66,10 +66,10 @@ export class DashboardService {
     };
     const owned = (createdById: string | null | undefined) => !actorId || createdById === actorId;
     const salesDocs = sales.filter(
-      (document) => owned(document.createdById) && inWarehouse(document.warehouseId) && inRange(document.createdAt, from, to),
+      (document) => owned(document.createdById) && inWarehouse(document.warehouseId) && inRange(document.date, from, to),
     );
     const purchaseDocs = purchases.filter(
-      (document) => owned(document.createdById) && inWarehouse(document.warehouseId) && inRange(document.createdAt, from, to),
+      (document) => owned(document.createdById) && inWarehouse(document.warehouseId) && inRange(document.date, from, to),
     );
     const salesTotal = round2(salesDocs.reduce((sum, document) => sum + document.grandTotal, 0));
     const purchasesTotal = round2(purchaseDocs.reduce((sum, document) => sum + document.grandTotal, 0));
@@ -114,11 +114,11 @@ export class DashboardService {
     const salesByDay = new Map<string, number>();
     const purchasesByDay = new Map<string, number>();
     for (const document of salesDocs) {
-      const day = document.createdAt.slice(0, 10);
+      const day = document.date;
       salesByDay.set(day, round2((salesByDay.get(day) ?? 0) + document.grandTotal));
     }
     for (const document of purchaseDocs) {
-      const day = document.createdAt.slice(0, 10);
+      const day = document.date;
       purchasesByDay.set(day, round2((purchasesByDay.get(day) ?? 0) + document.grandTotal));
     }
     const [saleWarehouse, purchaseWarehouse] = await Promise.all([
@@ -129,7 +129,7 @@ export class DashboardService {
     const sentByDay = new Map<string, number>();
     const receivedByDay = new Map<string, number>();
     for (const transaction of transactions) {
-      const day = iso(transaction.createdAt).slice(0, 10);
+      const day = dayOf(transaction.createdAt);
       if (day < from || day > to) continue;
       const sourceWarehouse =
         transaction.source === 'sale'
@@ -186,7 +186,7 @@ export class DashboardService {
         paid: document.paidAmount,
         due: document.due,
         paymentStatus: document.paymentStatus,
-        date: document.createdAt.slice(0, 10),
+        date: document.date,
       }));
     return {
       from,

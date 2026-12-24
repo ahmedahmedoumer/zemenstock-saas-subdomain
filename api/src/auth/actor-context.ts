@@ -1,7 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import type { DataSource } from 'typeorm';
 import { runWithAccess, type StaffAccess } from '../access/context.js';
-import { resolveStaffAccess } from '../access/resolve.js';
+import { ACCOUNT_DISABLED, resolveStaffAccess } from '../access/resolve.js';
 import { runWithActor } from '../common/actor.js';
 import { credentialFromRequest, verifySignedSession } from './session-token.js';
 import { runWithTenant } from '../tenancy/context.js';
@@ -92,6 +92,10 @@ async function bindRequest(dataSource: DataSource, req: Request, res: Response, 
   const proxiedUserId = internal ? headerValue(req.headers['x-auth-user-id']) : '';
   if (proxiedUserId) {
     const access = await resolveStaffAccess(dataSource, tenant.id, proxiedUserId);
+    if (access === ACCOUNT_DISABLED) {
+      refuseDisabled(res);
+      return;
+    }
     if (!access) {
       res.status(403).json({ message: 'This account is not a member of this stock.' });
       return;
@@ -123,7 +127,11 @@ async function bindRequest(dataSource: DataSource, req: Request, res: Response, 
     return;
   }
   const access = await resolveStaffAccess(dataSource, tenant.id, userId);
-  if (access) {
+  if (access === ACCOUNT_DISABLED && !open) {
+    refuseDisabled(res);
+    return;
+  }
+  if (access && access !== ACCOUNT_DISABLED) {
     runAsStaff(tenant.id, access, next);
     return;
   }
@@ -132,6 +140,11 @@ async function bindRequest(dataSource: DataSource, req: Request, res: Response, 
     return;
   }
   res.status(403).json({ message: 'This account is not a member of this stock.' });
+}
+
+/** 401, so the apps end their session as they do when it expires. */
+function refuseDisabled(res: Response) {
+  res.status(401).json({ code: 'account_disabled', message: 'This account is switched off. Ask the owner of the stock to turn it on.' });
 }
 
 /** Records are signed with the People record behind the login, never with an id the caller sent. */

@@ -96,7 +96,7 @@ export async function prepareTenants(dataSource: DataSource) {
     `select id, phone, email from tenants`,
   );
   for (const tenant of tenants) {
-    await ensureTenantDefaults(dataSource, tenant);
+    await dataSource.query('select create_tenant_defaults($1, $2, $3)', [tenant.id, tenant.phone, tenant.email]);
   }
 
   logger.log(`Default stock "${slug}" is ready`);
@@ -115,66 +115,4 @@ async function restoreOwners(dataSource: DataSource) {
     where m.role = 'owner' and p."tenantId" = m."tenantId" and p.role = 'user'
       and lower(trim(p.email)) = lower(trim(u.email)) and (not p.owner or not p."allWarehouses")
   `);
-}
-
-async function ensureTenantDefaults(
-  dataSource: DataSource,
-  tenant: { id: string; phone: string | null; email: string | null },
-) {
-  await dataSource.query(`alter table banks add column if not exists kind varchar not null default 'bank'`);
-  await dataSource.query(`
-    create table if not exists units (
-      id varchar primary key,
-      "tenantId" varchar,
-      name varchar not null,
-      "shortName" varchar not null,
-      "createdAt" timestamptz not null default now()
-    )
-  `);
-  const warehouses: Array<{ id: string }> = await dataSource.query(
-    `select id from warehouses where "tenantId" = $1 limit 1`,
-    [tenant.id],
-  );
-  if (!warehouses.length) {
-    await dataSource.query(
-      `insert into warehouses (id, name, phone, email, "tenantId", "createdAt") values ($1, 'Main warehouse', $2, $3, $4, now())`,
-      [randomUUID(), tenant.phone ?? '', tenant.email ?? '', tenant.id],
-    );
-  }
-  const cash: Array<{ id: string }> = await dataSource.query(
-    `select id from banks where "tenantId" = $1 and kind = 'cash' limit 1`,
-    [tenant.id],
-  );
-  if (!cash.length) {
-    await dataSource.query(
-      `insert into banks (id, name, "accountNumber", "openingBalance", kind, "tenantId", "createdAt")
-       values ($1, 'Cash', null, 0, 'cash', $2, now())`,
-      [randomUUID(), tenant.id],
-    );
-  }
-  await insertPerson(dataSource, tenant.id, 'customer', 'Walk-in customer');
-  await insertPerson(dataSource, tenant.id, 'supplier', 'General supplier');
-  const units: Array<{ id: string }> = await dataSource.query(
-    `select id from units where "tenantId" = $1 and "shortName" = 'pc' limit 1`,
-    [tenant.id],
-  );
-  if (!units.length) {
-    await dataSource.query(
-      `insert into units (id, name, "shortName", "tenantId", "createdAt") values ($1, 'Piece', 'pc', $2, now())`,
-      [randomUUID(), tenant.id],
-    );
-  }
-}
-
-async function insertPerson(dataSource: DataSource, tenantId: string, role: string, name: string) {
-  const found: Array<{ id: string }> = await dataSource.query(
-    `select id from people where "tenantId" = $1 and role = $2 and lower(name) = lower($3) limit 1`,
-    [tenantId, role, name],
-  );
-  if (found.length) return;
-  await dataSource.query(
-    `insert into people (id, role, name, phone, email, "warehouseId", "allWarehouses", owner, "tenantId", "createdAt")
-     values ($1, $2, $3, null, null, null, false, false, $4, now())`,
-    [randomUUID(), role, name, tenantId],
-  );
 }

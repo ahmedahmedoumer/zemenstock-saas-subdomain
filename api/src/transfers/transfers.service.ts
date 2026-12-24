@@ -5,7 +5,7 @@ import { DataSource, In, Repository } from 'typeorm';
 import { limitedAccess } from '../access/context.js';
 import { assertWarehouse } from '../access/policy.js';
 import type { TransferStatus } from '../common/enums.js';
-import { instantOnDay } from '../common/dates.js';
+import { instantOnDay, dayRange } from '../common/dates.js';
 import { asDay, iso, round2 } from '../common/money.js';
 import { missingAsNull } from '../common/missing.js';
 import { asMap, groupBy } from '../common/lookup.js';
@@ -75,8 +75,7 @@ export class TransfersService {
     const names = asMap(products);
     const warehouseId = query.warehouseId?.trim();
     const status = query.status?.trim();
-    const from = query.from?.trim();
-    const to = query.to?.trim();
+    const { from, to } = dayRange(query.from, query.to);
     return transfers
       .filter((transfer) => {
         if (warehouseId && transfer.fromWarehouseId !== warehouseId && transfer.toWarehouseId !== warehouseId) return false;
@@ -175,8 +174,9 @@ export class TransfersService {
           productId: line.productId,
           qty: Number(line.qty),
         }));
-        await applyStock(manager, transfer.fromWarehouseId, movement, -1);
-        await applyStock(manager, transfer.toWarehouseId, movement, 1);
+        const source = { kind: 'transfer' as const, id: transfer.id, reference: transfer.reference };
+        await applyStock(manager, transfer.fromWarehouseId, movement, -1, source);
+        await applyStock(manager, transfer.toWarehouseId, movement, 1, source);
       }
       transfer.status = status;
       transfer.approvedBy = user.id;
