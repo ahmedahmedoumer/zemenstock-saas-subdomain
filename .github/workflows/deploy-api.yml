@@ -1,0 +1,22 @@
+name: Deploy API
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "api/**"
+      - "deploy/**"
+      - ".github/workflows/deploy-api.yml"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-zemenstock
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    uses: ./.github/workflows/deploy.yml
+    with:
+      app: api
+    secrets: inherit

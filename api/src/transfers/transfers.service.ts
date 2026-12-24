@@ -1,0 +1,255 @@
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { randomUUID } from 'node:crypto';
+import { DataSource, Repository } from 'typeorm';
+import type { TransferStatus } from '../common/enums.js';
+import { instantOnDay } from '../common/dates.js';
+import { asDay, iso, round2 } from '../common/money.js';
+import { nextReference } from '../common/reference.js';
+import { currentActor } from '../common/actor.js';
+import { optionalText } from '../common/text.js';
+import { applyStock } from '../common/stock.js';
+import { Person } from '../people/entities/person.entity.js';
+import { Product } from '../products/entities/product.entity.js';
+import { Stock } from '../products/entities/stock.entity.js';
+import { Warehouse } from '../warehouses/entities/warehouse.entity.js';
+import { chargesEnabled } from '../settings/commercial.js';
+import { ListQueryDto } from '../common/dto/list-query.dto.js';
+import { CreateTransferDto } from './dto/create-transfer.dto.js';
+import { TransferLine } from './entities/transfer-line.entity.js';
+import { Transfer } from './entities/transfer.entity.js';
+
+@Injectable()
+export class TransfersService {
+  constructor(
+    private readonly dataSource: DataSource,
+    @InjectRepository(Transfer)
+    private readonly transfers: Repository<Transfer>,
+    @InjectRepository(TransferLine)
+    private readonly lines: Repository<TransferLine>,
+    @InjectRepository(Warehouse)
+    private readonly warehouses: Repository<Warehouse>,
+    @InjectRepository(Person)
+    private readonly people: Repository<Person>,
+    @InjectRepository(Product)
+    private readonly products: Repository<Product>,
+    @InjectRepository(Stock)
+    private readonly stocks: Repository<Stock>,
+  ) {}
+
+  async findAll(query: ListQueryDto = {}) {
+    const [transfers, lines, warehouses, people, products] = await Promise.all([
+      this.transfers.find({ order: { createdAt: 'DESC' } }),
+      this.lines.find({ order: { id: 'ASC' } }),
+      this.warehouses.find(),
+      this.people.find(),
+      this.products.find(),
+    ]);
+    const warehouseId = query.warehouseId?.trim();
+    const status = query.status?.trim();
+    const from = query.from?.trim();
+    const to = query.to?.trim();
+    return transfers
+      .filter((transfer) => {
+        if (warehouseId && transfer.fromWarehouseId !== warehouseId && transfer.toWarehouseId !== warehouseId) return false;
+        if (status && transfer.status !== status) return false;
+        const day = asDay(transfer.createdAt);
+        if (from && day && day < from) return false;
+        if (to && day && day > to) return false;
+        return true;
+      })
+      .map((transfer) => this.present(transfer, lines, warehouses, people, products));
+  }
+
+  async nextReference() {
+    const transfers = await this.transfers.find();
+    return { reference: nextReference(transfers, 'TR') };
+  }
+
+  async create(body: CreateTransferDto) {
+    const [warehouses, products, stocks, existing, people] = await Promise.all([
+      this.warehouses.find(),
+      this.products.find(),
+      this.stocks.find(),
+      this.transfers.find(),
+      this.people.find(),
+    ]);
+    const from = warehouses.find((warehouse) => warehouse.id === body.fromWarehouseId);
+    const to = warehouses.find((warehouse) => warehouse.id === body.toWarehouseId);
+    if (!from || !to) throw new BadRequestException('Choose the source and destination warehouses');
+    if (from.id === to.id) throw new BadRequestException('Choose two different warehouses');
+    const receiver = people.find((person) => person.id === body.receiverId) ?? null;
+    if (!receiver || !this.assigned(receiver, to.id)) {
+      throw new BadRequestException('Choose a receiver assigned to the destination warehouse');
+    }
+    const charges = await chargesEnabled(this.transfers.manager);
+    const parsed = this.parseLines(body.lines, products, stocks, from.id, charges);
+    const transfer = await this.transfers.save({
+      id: randomUUID(),
+      reference: nextReference(existing, 'TR'),
+      fromWarehouseId: from.id,
+      toWarehouseId: to.id,
+      receiverId: receiver.id,
+      status: 'pending',
+      approvedBy: null,
+      createdAt: instantOnDay(body.date),
+      decidedAt: null,
+      notes: optionalText(body.notes),
+      createdById: currentActor(),
+      discount: charges ? moneyAmount(body.discount) : 0,
+      orderTax: charges ? moneyAmount(body.orderTax) : 0,
+      shipping: moneyAmount(body.shipping),
+    });
+    const lines = await this.lines.save(
+      parsed.map((line) => ({
+        id: randomUUID(),
+        documentId: transfer.id,
+        productId: line.productId,
+        qty: line.qty,
+        unitCost: line.unitCost,
+        discount: line.discount,
+        tax: line.tax,
+      })),
+    );
+    return this.present(transfer, lines, warehouses, people, products);
+  }
+
+  async decide(id: string, userId: string | undefined, status: 'approved' | 'rejected') {
+    return this.dataSource.transaction(async (manager) => {
+      const transfer = await manager.findOne(Transfer, { where: { id } });
+      if (!transfer) throw new NotFoundException('Transfer not found');
+      if (transfer.status !== 'pending') throw new BadRequestException('This transfer is already decided');
+      const user = await manager.findOne(Person, { where: { id: userId, role: 'user' } });
+      if (!user || !this.assigned(user, transfer.toWarehouseId)) {
+        throw new BadRequestException('Only a user assigned to the destination warehouse can decide this transfer');
+      }
+      const lines = await manager.find(TransferLine, { where: { documentId: id } });
+      if (status === 'approved') {
+        const movement = lines.map((line) => ({ productId: line.productId, qty: Number(line.qty) }));
+        await applyStock(manager, transfer.fromWarehouseId, movement, -1);
+        await applyStock(manager, transfer.toWarehouseId, movement, 1);
+      }
+      transfer.status = status;
+      transfer.approvedBy = user.id;
+      transfer.decidedAt = new Date();
+      await manager.save(transfer);
+      const [warehouses, people, products] = await Promise.all([
+        manager.find(Warehouse),
+        manager.find(Person),
+        manager.find(Product),
+      ]);
+      return this.present(transfer, lines, warehouses, people, products);
+    });
+  }
+
+  private assigned(user: Person | null, warehouseId: string) {
+    return Boolean(
+      user &&
+        user.role === 'user' &&
+        (user.allWarehouses || (user.warehouseIds ?? []).includes(warehouseId) || user.warehouseId === warehouseId),
+    );
+  }
+
+  private parseLines(
+    input: CreateTransferDto['lines'],
+    products: Product[],
+    stocks: Stock[],
+    warehouseId: string,
+    charges = true,
+  ) {
+    if (!Array.isArray(input) || input.length === 0) throw new BadRequestException('Add at least one product');
+    const merged = new Map<string, number>();
+    for (const line of input) {
+      const product = products.find((item) => item.id === line.productId);
+      if (!product) throw new BadRequestException('Choose a product');
+      const qty = Number(line.qty);
+      if (!Number.isFinite(qty) || qty <= 0) {
+        throw new BadRequestException(`Quantity for ${product.name} must be greater than zero`);
+      }
+      merged.set(product.id, round2((merged.get(product.id) ?? 0) + qty));
+    }
+    const lines: { productId: string; qty: number; unitCost: number; discount: number; tax: number }[] = [];
+    for (const [productId, qty] of merged) {
+      const product = products.find((item) => item.id === productId);
+      if (!product) throw new BadRequestException('Choose a product');
+      const available = stocks.find((stock) => stock.productId === productId && stock.warehouseId === warehouseId)?.qty ?? 0;
+      if (available + 0.0001 < qty) {
+        throw new BadRequestException(`${product.name} does not have enough stock in the source warehouse`);
+      }
+      const source = input.find((line) => line.productId === productId);
+      const priced = pricedLine(product, qty, source?.unitCost, charges ? source?.discount : 0, charges ? source?.tax : 0);
+      lines.push({ productId, qty, ...priced });
+    }
+    return lines;
+  }
+
+  private present(
+    transfer: Transfer,
+    lines: TransferLine[],
+    warehouses: Warehouse[],
+    people: Person[],
+    products: Product[],
+  ) {
+    const approver = people.find((person) => person.id === transfer.approvedBy);
+    const receiver = people.find((person) => person.id === transfer.receiverId);
+    return {
+      id: transfer.id,
+      reference: transfer.reference,
+      fromWarehouseId: transfer.fromWarehouseId,
+      toWarehouseId: transfer.toWarehouseId,
+      fromWarehouseName: warehouses.find((warehouse) => warehouse.id === transfer.fromWarehouseId)?.name ?? 'Unknown',
+      toWarehouseName: warehouses.find((warehouse) => warehouse.id === transfer.toWarehouseId)?.name ?? 'Unknown',
+      receiverId: transfer.receiverId ?? null,
+      receiverName: receiver?.name ?? null,
+      status: transfer.status as TransferStatus,
+      approvedBy: transfer.approvedBy,
+      approverName: approver?.name ?? null,
+      date: asDay(transfer.createdAt),
+      createdAt: iso(transfer.createdAt),
+      decidedAt: transfer.decidedAt ? iso(transfer.decidedAt) : null,
+      notes: transfer.notes ?? null,
+      discount: Number(transfer.discount ?? 0),
+      orderTax: Number(transfer.orderTax ?? 0),
+      shipping: Number(transfer.shipping ?? 0),
+      createdById: transfer.createdById ?? null,
+      lines: lines
+        .filter((line) => line.documentId === transfer.id)
+        .map((line) => {
+          const product = products.find((item) => item.id === line.productId);
+          return {
+            productId: line.productId,
+            qty: Number(line.qty),
+            productName: product?.name ?? 'Deleted product',
+            productCode: product?.code ?? '—',
+            unitCost: Number(line.unitCost ?? product?.cost ?? 0),
+            discount: Number(line.discount ?? 0),
+            tax: Number(line.tax ?? 0),
+          };
+        }),
+    };
+  }
+}
+
+function moneyAmount(value: number | undefined) {
+  const amount = Number(value ?? 0);
+  if (!Number.isFinite(amount) || amount < 0) throw new BadRequestException('Amounts must be zero or greater');
+  return round2(amount);
+}
+
+function pricedLine(product: Product, qty: number, unitCost: number | undefined, discount: number | undefined, tax: number | undefined) {
+  const cost = Number.isFinite(Number(unitCost)) ? round2(Number(unitCost)) : round2(Number(product.cost));
+  const gross = round2(cost * qty);
+  const rate = Number(product.discount ?? 0) / 100;
+  const taxRate = Number(product.orderTax ?? 0) / 100;
+  const fallbackDiscount = round2(gross * rate);
+  const net = round2(gross - fallbackDiscount);
+  const fallbackTax =
+    product.taxType === 'inclusive'
+      ? round2(taxRate === 0 ? 0 : net - net / (1 + taxRate))
+      : round2(net * taxRate);
+  return {
+    unitCost: cost,
+    discount: Number.isFinite(Number(discount)) ? round2(Number(discount)) : fallbackDiscount,
+    tax: Number.isFinite(Number(tax)) ? round2(Number(tax)) : fallbackTax,
+  };
+}

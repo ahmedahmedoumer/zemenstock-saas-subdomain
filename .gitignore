@@ -1,0 +1,45 @@
+# Dependencies (root, api, ecommerce, stock)
+node_modules/
+.pnp
+.pnp.js
+
+# Environment variables (all directories)
+.env
+.env.*
+!.env.example
+!.env.production.example
+
+# Build outputs (NestJS & Next.js)
+dist/
+build/
+.next/
+out/
+desktop/release/
+desktop/node_modules/
+*.exe
+*.nsis.7z
+
+# Logs & runtime
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.pm2/
+
+# Testing & coverage
+coverage/
+.nyc_output/
+
+# Cache & OS/IDE files
+.cache/
+.turbo/
+.eslintcache
+*.tsbuildinfo
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+.idea/

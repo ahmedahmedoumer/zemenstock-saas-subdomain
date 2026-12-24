@@ -1,0 +1,26 @@
+import { Controller, Get, ServiceUnavailableException } from '@nestjs/common';
+import { DataSource } from 'typeorm';
+import { AppService } from './app.service.js';
+
+@Controller()
+export class AppController {
+  constructor(
+    private readonly appService: AppService,
+    private readonly dataSource: DataSource,
+  ) {}
+
+  @Get()
+  getHello(): string {
+    return this.appService.getHello();
+  }
+
+  @Get('health')
+  async health() {
+    try {
+      await this.dataSource.query('select 1');
+      return { status: 'ok' };
+    } catch {
+      throw new ServiceUnavailableException({ status: 'error' });
+    }
+  }
+}

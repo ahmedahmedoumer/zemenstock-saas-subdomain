@@ -1,0 +1,353 @@
+import { BadRequestException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { randomUUID } from 'node:crypto';
+import { Repository } from 'typeorm';
+import { Bank } from '../banks/entities/bank.entity.js';
+import type { PersonRole } from '../common/enums.js';
+import { round2 } from '../common/money.js';
+import { headerKey, readTabular } from '../common/sheet.js';
+import { optionalText, requiredText } from '../common/text.js';
+import type { TradeView } from '../common/trade.engine.js';
+import { PurchasesService } from '../purchases/purchases.service.js';
+import type { ReturnView } from '../returns/returns.service.js';
+import { ReturnsService } from '../returns/returns.service.js';
+import { SalesService } from '../sales/sales.service.js';
+import { Warehouse } from '../warehouses/entities/warehouse.entity.js';
+import { CreatePersonDto } from './dto/create-person.dto.js';
+import { PayDueDto } from './dto/pay-due.dto.js';
+import { UpdatePersonDto } from './dto/update-person.dto.js';
+import { Person } from './entities/person.entity.js';
+
+const ownerGroupId = 'admin';
+
+@Injectable()
+export class PeopleService implements OnModuleInit {
+  constructor(
+    @InjectRepository(Person)
+    private readonly people: Repository<Person>,
+    @InjectRepository(Warehouse)
+    private readonly warehouses: Repository<Warehouse>,
+    @InjectRepository(Bank)
+    private readonly banks: Repository<Bank>,
+    private readonly purchases: PurchasesService,
+    private readonly sales: SalesService,
+    private readonly returns: ReturnsService,
+  ) {}
+
+  async onModuleInit() {
+    await this.ensureOwner();
+  }
+
+  async findAll(role?: string) {
+    const [people, warehouses, purchaseViews, saleViews, purchaseReturns, saleReturns] = await Promise.all([
+      this.people.find({ order: { createdAt: 'ASC' } }),
+      this.warehouses.find(),
+      this.purchases.findAll(),
+      this.sales.findAll(),
+      this.returns.list('purchase'),
+      this.returns.list('sale'),
+    ]);
+    return people
+      .filter((person) => !role || person.role === role)
+      .map((person) => this.present(person, warehouses, purchaseViews, saleViews, purchaseReturns, saleReturns));
+  }
+
+  async create(body: CreatePersonDto) {
+    const warehouses = await this.warehouses.find();
+    const parsed = this.parse(body, warehouses);
+    const person = await this.people.save({ id: randomUUID(), ...parsed });
+    return this.presentOne(person);
+  }
+
+  async update(id: string, body: UpdatePersonDto) {
+    const current = await this.people.findOne({ where: { id } });
+    if (!current) throw new NotFoundException('Person not found');
+    if (current.owner) throw new BadRequestException('The owner account cannot be changed');
+    const warehouses = await this.warehouses.find();
+    const parsed = this.parse({ ...body, role: current.role }, warehouses);
+    current.name = parsed.name;
+    current.phone = parsed.phone;
+    current.email = parsed.email;
+    current.telegramUsername = parsed.telegramUsername;
+    current.warehouseId = parsed.warehouseId;
+    current.warehouseIds = parsed.warehouseIds;
+    current.allWarehouses = parsed.allWarehouses;
+    if (body.permissionGroupId !== undefined) current.permissionGroupId = parsed.permissionGroupId;
+    await this.people.save(current);
+    return this.presentOne(current);
+  }
+
+  async remove(id: string) {
+    const person = await this.people.findOne({ where: { id } });
+    if (!person) throw new NotFoundException('Person not found');
+    if (person.owner) throw new BadRequestException('The owner account cannot be changed');
+    const [usedPurchase, usedSale, usedReturn] = await Promise.all([
+      this.purchases.partyUsed(id),
+      this.sales.partyUsed(id),
+      this.returns.partyUsed(id),
+    ]);
+    if (usedPurchase || usedSale || usedReturn) throw new BadRequestException('This person is used on a purchase, sale, or return');
+    await this.people.delete({ id });
+    return { deleted: true };
+  }
+
+  async importFile(buffer: Buffer, filename: string, role: string) {
+    if (role !== 'supplier' && role !== 'customer') throw new BadRequestException('Choose a supplier or customer import');
+    const rows = readTabular(buffer, filename);
+    if (rows.length < 2) throw new BadRequestException('The file needs a header and at least one person');
+    const header = rows[0].map((cell) => headerKey(cell));
+    if (!header.includes('name')) throw new BadRequestException('The file must include a name column');
+    const existing = await this.people.find({ where: { role } });
+    const seen = new Set(existing.map((person) => person.name.trim().toLowerCase()));
+    const errors: string[] = [];
+    let created = 0;
+    for (let index = 1; index < rows.length; index += 1) {
+      const row = rows[index];
+      const cell = (column: string) => {
+        const position = header.indexOf(column);
+        return position < 0 ? '' : (row[position] ?? '').trim();
+      };
+      try {
+        const name = requiredText(cell('name'), 'Name');
+        const key = name.toLowerCase();
+        if (seen.has(key)) throw new BadRequestException(`"${name}" already exists`);
+        await this.people.save({
+          id: randomUUID(),
+          role,
+          name,
+          phone: optionalText(cell('phone')),
+          email: optionalText(cell('email')),
+          warehouseId: null,
+          warehouseIds: [],
+          allWarehouses: false,
+          permissionGroupId: null,
+        });
+        seen.add(key);
+        created += 1;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Invalid row';
+        errors.push(`Row ${index + 1}: ${message}`);
+      }
+    }
+    return { created, errors };
+  }
+
+  async payDue(id: string, body: PayDueDto) {
+    const person = await this.people.findOne({ where: { id } });
+    if (!person) throw new NotFoundException('Person not found');
+    if (person.role !== 'supplier' && person.role !== 'customer') {
+      throw new BadRequestException('Only a supplier or customer has a payment due');
+    }
+    const banks = await this.banks.find();
+    this.parsePaymentMethod(body, banks);
+    const open =
+      person.role === 'supplier' ? await this.purchases.openDues(id) : await this.sales.openDues(id);
+    if (!open.length) throw new BadRequestException('There is no payment due');
+    const totalDue = round2(open.reduce((sum, document) => sum + document.due, 0));
+    const requested = body.amount === undefined || body.amount === null ? totalDue : round2(Number(body.amount));
+    if (!Number.isFinite(requested) || requested <= 0 || requested - totalDue > 0.001) {
+      throw new BadRequestException('Payment must be more than zero and no more than the amount due');
+    }
+    const kind = person.role === 'supplier' ? this.purchases : this.sales;
+    let left = requested;
+    let paid = 0;
+    let documents = 0;
+    for (const document of open) {
+      if (left <= 0.001) break;
+      const slice = round2(Math.min(left, document.due));
+      await kind.addPayment(document.id, {
+        amount: slice,
+        paymentMethod: body.paymentMethod,
+        bankId: body.bankId,
+        payslipUrl: body.payslipUrl,
+      });
+      left = round2(left - slice);
+      paid = round2(paid + slice);
+      documents += 1;
+    }
+    const updated = await this.presentOne(person);
+    return { paid, remaining: updated.due, documents, person: updated };
+  }
+
+  async payReturnDue(id: string, body: PayDueDto) {
+    const person = await this.people.findOne({ where: { id } });
+    if (!person) throw new NotFoundException('Person not found');
+    if (person.role !== 'supplier' && person.role !== 'customer') {
+      throw new BadRequestException('Only a supplier or customer has a return due');
+    }
+    const banks = await this.banks.find();
+    this.parsePaymentMethod(body, banks);
+    const kind = person.role === 'supplier' ? 'purchase' : 'sale';
+    const open = await this.returns.openDues(kind, id);
+    if (!open.length) throw new BadRequestException('There is no return due');
+    const totalDue = round2(open.reduce((sum, document) => sum + document.due, 0));
+    const requested = body.amount === undefined || body.amount === null ? totalDue : round2(Number(body.amount));
+    if (!Number.isFinite(requested) || requested <= 0 || requested - totalDue > 0.001) {
+      throw new BadRequestException('Payment must be more than zero and no more than the return due');
+    }
+    let left = requested;
+    let paid = 0;
+    let documents = 0;
+    for (const document of open) {
+      if (left <= 0.001) break;
+      const slice = round2(Math.min(left, document.due));
+      await this.returns.addPayment(kind, document.id, {
+        amount: slice,
+        paymentMethod: body.paymentMethod,
+        bankId: body.bankId,
+        payslipUrl: body.payslipUrl,
+      });
+      left = round2(left - slice);
+      paid = round2(paid + slice);
+      documents += 1;
+    }
+    const updated = await this.presentOne(person);
+    return { paid, remaining: updated.returnDue, documents, person: updated };
+  }
+
+  private parse(body: CreatePersonDto | UpdatePersonDto, warehouses: Warehouse[]) {
+    const role = body.role;
+    if (role !== 'supplier' && role !== 'customer' && role !== 'user') {
+      throw new BadRequestException('Choose a person type');
+    }
+    const allWarehouses = role === 'user' && Boolean(body.allWarehouses);
+    const requested = Array.isArray(body.warehouseIds) ? body.warehouseIds.filter((id): id is string => Boolean(id)) : [];
+    if (role === 'user' && !allWarehouses && body.warehouseId && !requested.length) requested.push(body.warehouseId);
+    const warehouseIds = [...new Set(requested)];
+    if (role === 'user' && !allWarehouses && warehouseIds.length) {
+      if (warehouseIds.some((id) => !warehouses.some((warehouse) => warehouse.id === id))) {
+        throw new BadRequestException('Choose a warehouse for this user');
+      }
+    }
+    const email = optionalText(body.email);
+    return {
+      role: role as PersonRole,
+      name: requiredText(body.name, 'Name'),
+      phone: optionalText(body.phone),
+      email,
+      telegramUsername: role === 'user' ? normalizeTelegramUsername(body.telegramUsername) : null,
+      allWarehouses,
+      warehouseIds: allWarehouses ? [] : warehouseIds,
+      warehouseId: allWarehouses ? null : warehouseIds[0] ?? null,
+      permissionGroupId: role === 'user' ? optionalText(body.permissionGroupId) : null,
+    };
+  }
+
+  private parsePaymentMethod(body: PayDueDto, banks: Bank[]) {
+    const method = body.paymentMethod;
+    if (method !== 'cash' && method !== 'bank') throw new BadRequestException('Choose a payment method');
+    if (method === 'bank' && !banks.some((bank) => bank.id === body.bankId)) {
+      throw new BadRequestException('Choose a bank');
+    }
+  }
+
+  private async presentOne(person: Person) {
+    const [warehouses, purchaseViews, saleViews, purchaseReturns, saleReturns] = await Promise.all([
+      this.warehouses.find(),
+      this.purchases.findAll(),
+      this.sales.findAll(),
+      this.returns.list('purchase'),
+      this.returns.list('sale'),
+    ]);
+    return this.present(person, warehouses, purchaseViews, saleViews, purchaseReturns, saleReturns);
+  }
+
+  private present(
+    person: Person,
+    warehouses: Warehouse[],
+    purchases: TradeView[],
+    sales: TradeView[],
+    purchaseReturns: ReturnView[],
+    saleReturns: ReturnView[],
+  ) {
+    const documents = person.role === 'supplier' ? purchases : person.role === 'customer' ? sales : [];
+    const returnDocuments = person.role === 'supplier' ? purchaseReturns : person.role === 'customer' ? saleReturns : [];
+    const due = round2(
+      documents.filter((document) => document.partyId === person.id).reduce((sum, document) => sum + document.due, 0),
+    );
+    const returnDue = round2(
+      returnDocuments.filter((document) => document.partyId === person.id).reduce((sum, document) => sum + document.due, 0),
+    );
+    return {
+      id: person.id,
+      role: person.role,
+      name: person.name,
+      phone: person.phone,
+      email: person.email,
+      telegramUsername: person.telegramUsername ?? null,
+      allWarehouses: Boolean(person.allWarehouses),
+      warehouseIds: assignedIds(person, warehouses),
+      warehouseId: assignedIds(person, warehouses)[0] ?? null,
+      warehouseName: person.allWarehouses
+        ? 'All warehouses'
+        : assignedIds(person, warehouses)
+            .map((id) => warehouses.find((warehouse) => warehouse.id === id)?.name)
+            .filter((name): name is string => Boolean(name))
+            .join(', ') || null,
+      due,
+      returnDue,
+      permissionGroupId: person.permissionGroupId ?? null,
+      owner: Boolean(person.owner),
+    };
+  }
+
+  private ownerEmail() {
+    return (process.env.ADMIN_EMAIL ?? 'admin@zemenstock.local').trim().toLowerCase();
+  }
+
+  private async ensureOwner() {
+    const email = this.ownerEmail();
+    const people = await this.people.find();
+    let owner = people.find((person) => (person.email ?? '').trim().toLowerCase() === email);
+    const created = !owner;
+    if (!owner) {
+      owner = this.people.create({
+        id: people.some((person) => person.id === 'usr-admin') ? randomUUID() : 'usr-admin',
+        role: 'user',
+        name: 'Owner',
+        phone: null,
+        email,
+        warehouseId: null,
+        warehouseIds: [],
+        allWarehouses: true,
+        permissionGroupId: ownerGroupId,
+        owner: true,
+      });
+    }
+    const entitled =
+      owner.owner &&
+      owner.role === 'user' &&
+      owner.allWarehouses &&
+      owner.permissionGroupId === ownerGroupId &&
+      (owner.email ?? '').trim().toLowerCase() === email;
+    if (created || !entitled) {
+      owner.owner = true;
+      owner.role = 'user';
+      owner.allWarehouses = true;
+      owner.warehouseIds = [];
+      owner.warehouseId = null;
+      owner.permissionGroupId = ownerGroupId;
+      owner.email = email;
+      await this.people.save(owner);
+    }
+    for (const person of people) {
+      if (person.id !== owner.id && person.owner) {
+        person.owner = false;
+        await this.people.save(person);
+      }
+    }
+  }
+}
+
+function assignedIds(person: Person, warehouses: Warehouse[]) {
+  if (person.allWarehouses) return warehouses.map((warehouse) => warehouse.id);
+  if (person.warehouseIds?.length) return person.warehouseIds;
+  return person.warehouseId ? [person.warehouseId] : [];
+}
+
+function normalizeTelegramUsername(value: string | null | undefined) {
+  const raw = optionalText(value);
+  if (!raw) return null;
+  const username = raw.replace(/^@+/, '').trim();
+  return username || null;
+}

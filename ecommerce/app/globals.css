@@ -1,0 +1,38 @@
+@import "tailwindcss";
+
+/* Force light mode — this is a storefront, not a system-theme app */
+:root {
+  color-scheme: light;
+}
+
+/* Smooth, premium feel */
+* {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+/* Smooth link/button transitions */
+a, button {
+  transition-property: color, background-color, border-color, opacity, transform;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-duration: 150ms;
+}
+
+html, body {
+  background-color: #f4f6f0;   /* matches BRAND.bg */
+  color: #111827;
+  min-height: 100%;
+}
+
+/* Scrollbar hide utility used on nav row */
+.scrollbar-none {
+  scrollbar-width: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}

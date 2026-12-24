@@ -1,0 +1,8 @@
+import { timingSafeEqual } from "node:crypto";
+
+export function internalApiToken() {
+  const configured = process.env.INTERNAL_API_TOKEN?.trim() ?? "";
+  if (configured) return configured;
+  if (process.env.NODE_ENV === "production") return "";
+  return "zemen-dev-internal";
+}

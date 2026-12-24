@@ -1,0 +1,117 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { Redirect, Stack } from "expo-router";
+import { useEffect, useState } from "react";
+import { View } from "react-native";
+import { AppNotificationsProvider } from "@/components/app-notifications";
+import { Assistant } from "@/components/assistant";
+import { PackageExpired } from "@/components/module-gate";
+import { SyncEffects } from "@/components/sync-banner";
+import { Loading } from "@/components/ui";
+import { useActor } from "@/lib/actor";
+import { getPeople, onPackageExpired } from "@/lib/api";
+import { startConnectivity } from "@/lib/offline/connectivity";
+import { prepareLocalStore } from "@/lib/offline/gateway";
+import { usePackage } from "@/lib/package";
+import { queryKeys, useEntitlements } from "@/lib/queries";
+import { useTheme } from "@/lib/theme";
+import { useAppSession } from "@/lib/use-app-session";
+
+export default function AppLayout() {
+  const { data: session, isPending, savedStock } = useAppSession();
+  const client = useQueryClient();
+  const setActorId = useActor((state) => state.setActorId);
+  const colors = useTheme((state) => state.colors);
+  const [actorReady, setActorReady] = useState(false);
+  const [storeReady, setStoreReady] = useState(false);
+  const userId = session?.user.id;
+  const email = session?.user.email;
+  const signedIn = Boolean(userId && savedStock);
+  const entitlements = useEntitlements(signedIn && storeReady);
+  const pack = usePackage();
+  const expired = Boolean(entitlements.data?.expired);
+
+  useEffect(
+    () => onPackageExpired(() => void client.invalidateQueries({ queryKey: queryKeys.entitlements })),
+    [client],
+  );
+
+  useEffect(() => {
+    if (!signedIn) {
+      setStoreReady(false);
+      return;
+    }
+    let cancelled = false;
+    prepareLocalStore()
+      .then(() => startConnectivity())
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) setStoreReady(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [signedIn]);
+
+  useEffect(() => {
+    if (!userId || !email || !savedStock || !storeReady) {
+      setActorId(null);
+      setActorReady(false);
+      return;
+    }
+    let cancelled = false;
+    setActorReady(false);
+    getPeople("user")
+      .then((people) => {
+        if (cancelled) return;
+        const person = people.find((item) => (item.email ?? "").trim().toLowerCase() === email.trim().toLowerCase());
+        setActorId(person?.id ?? userId);
+      })
+      .catch(() => {
+        if (!cancelled) setActorId(userId);
+      })
+      .finally(() => {
+        if (!cancelled) setActorReady(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [email, savedStock, setActorId, storeReady, userId]);
+
+  const waiting = isPending || savedStock === undefined || Boolean(session && savedStock && (!storeReady || !actorReady || entitlements.isPending));
+  if (!waiting && (!savedStock || !session)) return <Redirect href="/login" />;
+  if (!waiting && expired) return <PackageExpired />;
+
+  return (
+    <AppNotificationsProvider>
+    <View style={{ flex: 1 }}>
+      {signedIn && storeReady && !waiting ? <SyncEffects /> : null}
+      <Stack
+        screenOptions={{
+          headerTintColor: colors.ink,
+          headerStyle: { backgroundColor: colors.card },
+          contentStyle: { backgroundColor: colors.canvas },
+          animation: "slide_from_right",
+        }}
+      >
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="products/[id]" options={{ title: "Product" }} />
+        <Stack.Screen name="sales/[id]" options={{ title: "Sale" }} />
+        <Stack.Screen name="sales/edit" options={{ title: "Edit sale" }} />
+        <Stack.Screen name="purchases/[id]" options={{ title: "Purchase" }} />
+        <Stack.Screen name="purchases/edit" options={{ title: "Edit purchase" }} />
+        <Stack.Screen name="expenses" options={{ title: "Expenses" }} />
+        <Stack.Screen name="expenses-categories" options={{ title: "Expense categories" }} />
+        <Stack.Screen name="reports" options={{ title: "Reports" }} />
+        <Stack.Screen name="settings" options={{ title: "Settings" }} />
+        <Stack.Screen name="sync" options={{ title: "Sync" }} />
+      </Stack>
+      {waiting ? (
+        <View style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}>
+          <Loading />
+        </View>
+      ) : null}
+      {pack.has("ai") ? <Assistant /> : null}
+    </View>
+    </AppNotificationsProvider>
+  );
+}

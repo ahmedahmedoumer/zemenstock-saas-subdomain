@@ -1,0 +1,305 @@
+{
+  "warehouses": [
+    {
+      "id": "wh-store",
+      "name": "Store Warehouse"
+    },
+    {
+      "id": "wh-main",
+      "name": "Main Warehouse"
+    }
+  ],
+  "products": [
+    {
+      "id": "seed-product-one",
+      "name": "product one",
+      "code": "product one",
+      "cost": 12,
+      "price": 18,
+      "unit": "Piece",
+      "initialQty": 70,
+      "warehouseId": "wh-store",
+      "category": null,
+      "brand": null,
+      "stockAlert": 10,
+      "imageUrl": null,
+      "createdAt": "2026-11-26T09:38:19.219Z",
+      "updatedAt": "2026-11-26T11:18:39.108Z",
+      "genericName": null,
+      "stocks": [
+        {
+          "warehouseId": "wh-store",
+          "qty": 10
+        },
+        {
+          "warehouseId": "wh-main",
+          "qty": 60
+        }
+      ]
+    },
+    {
+      "id": "71916dfd-a2fd-42cb-aa93-72d655af1b52",
+      "name": "Amoxicillin 500",
+      "code": "AMX-500",
+      "unit": "Box",
+      "warehouseId": "wh-store",
+      "cost": 4.5,
+      "price": 9.25,
+      "initialQty": 102,
+      "category": "Antibiotic",
+      "brand": "Adewire",
+      "stockAlert": 20,
+      "imageUrl": "/uploads/abb86e40-6f78-4f88-8039-c968d87c29c4.png",
+      "createdAt": "2026-11-26T09:38:19.260Z",
+      "updatedAt": "2026-11-26T10:43:57.474Z",
+      "genericName": null,
+      "stocks": [
+        {
+          "warehouseId": "wh-store",
+          "qty": 2
+        },
+        {
+          "warehouseId": "wh-main",
+          "qty": 100
+        }
+      ]
+    }
+  ],
+  "people": [
+    {
+      "id": "sup-generic",
+      "role": "supplier",
+      "name": "Generic Supplier",
+      "phone": null,
+      "email": null,
+      "warehouseId": null
+    },
+    {
+      "id": "cus-generic",
+      "role": "customer",
+      "name": "Generic Customer",
+      "phone": null,
+      "email": null,
+      "warehouseId": null
+    },
+    {
+      "id": "usr-admin",
+      "role": "user",
+      "name": "Admin",
+      "phone": null,
+      "email": "admin@zemenstock.local",
+      "warehouseId": "wh-store"
+    },
+    {
+      "id": "79cc8d04-986d-4f9c-a1b6-1aae80429fe7",
+      "role": "customer",
+      "name": "ahmed",
+      "phone": "0909941415",
+      "email": "ahmedoumaar@gmail.com",
+      "warehouseId": null
+    }
+  ],
+  "banks": [
+    {
+      "id": "bank-main",
+      "name": "Commercial Bank",
+      "accountNumber": "1000123456789"
+    }
+  ],
+  "purchases": [
+    {
+      "id": "2e70eaca-fa23-44ba-af5e-4bf44defdbcf",
+      "reference": "PR_0001",
+      "partyId": "sup-generic",
+      "warehouseId": "wh-main",
+      "lines": [
+        {
+          "productId": "71916dfd-a2fd-42cb-aa93-72d655af1b52",
+          "qty": 100,
+          "unitPrice": 4.5
+        },
+        {
+          "productId": "seed-product-one",
+          "qty": 100,
+          "unitPrice": 12
+        }
+      ],
+      "discount": 0,
+      "paymentStatus": "paid",
+      "paymentMethod": "cash",
+      "bankId": null,
+      "paidAmount": 1650,
+      "createdAt": "2026-11-26T10:30:48.162Z"
+    }
+  ],
+  "sales": [
+    {
+      "id": "5ffcba5f-3f06-40a6-be5a-6ef66c88beb8",
+      "reference": "SL_0001",
+      "partyId": "cus-generic",
+      "warehouseId": "wh-store",
+      "lines": [
+        {
+          "productId": "71916dfd-a2fd-42cb-aa93-72d655af1b52",
+          "qty": 10,
+          "unitPrice": 9.25
+        },
+        {
+          "productId": "seed-product-one",
+          "qty": 1,
+          "unitPrice": 18
+        }
+      ],
+      "discount": 0,
+      "paymentStatus": "paid",
+      "paymentMethod": "bank",
+      "bankId": "bank-main",
+      "paidAmount": 110.5,
+      "createdAt": "2026-11-26T10:32:01.945Z"
+    },
+    {
+      "id": "d74b22e2-0a94-40ab-9b24-ae40fced2c17",
+      "reference": "SL_0002",
+      "partyId": "cus-generic",
+      "warehouseId": "wh-store",
+      "lines": [
+        {
+          "productId": "seed-product-one",
+          "qty": 5,
+          "unitPrice": 18
+        }
+      ],
+      "discount": 0,
+      "paymentStatus": "paid",
+      "paymentMethod": "bank",
+      "bankId": "bank-main",
+      "paidAmount": 90,
+      "createdAt": "2026-11-26T10:52:55.195Z"
+    },
+    {
+      "id": "f77a0d03-b27a-4449-bc27-ff7fa04d4582",
+      "reference": "SL_0003",
+      "partyId": "cus-generic",
+      "warehouseId": "wh-main",
+      "lines": [
+        {
+          "productId": "seed-product-one",
+          "qty": 30,
+          "unitPrice": 18
+        }
+      ],
+      "discount": 0,
+      "paymentStatus": "paid",
+      "paymentMethod": "cash",
+      "bankId": null,
+      "paidAmount": 540,
+      "createdAt": "2026-11-26T11:10:34.053Z"
+    }
+  ],
+  "transactions": [
+    {
+      "id": "45e29546-1448-417d-8163-7b3926150898",
+      "source": "purchase",
+      "sourceId": "2e70eaca-fa23-44ba-af5e-4bf44defdbcf",
+      "reference": "PR_0001",
+      "partyName": "Generic Supplier",
+      "method": "cash",
+      "bankId": null,
+      "direction": "out",
+      "amount": 1400,
+      "createdAt": "2026-11-26T10:30:48.162Z"
+    },
+    {
+      "id": "cfdf6704-c20d-49ca-970c-8e6f70abbfbe",
+      "source": "sale",
+      "sourceId": "5ffcba5f-3f06-40a6-be5a-6ef66c88beb8",
+      "reference": "SL_0001",
+      "partyName": "Generic Customer",
+      "method": "bank",
+      "bankId": "bank-main",
+      "direction": "in",
+      "amount": 110.5,
+      "createdAt": "2026-11-26T10:32:01.945Z"
+    },
+    {
+      "id": "1bd97bf9-b568-45d4-bbb1-3374290afeec",
+      "source": "sale",
+      "sourceId": "d74b22e2-0a94-40ab-9b24-ae40fced2c17",
+      "reference": "SL_0002",
+      "partyName": "Generic Customer",
+      "method": "bank",
+      "bankId": "bank-main",
+      "direction": "in",
+      "amount": 90,
+      "createdAt": "2026-11-26T10:52:55.195Z"
+    },
+    {
+      "id": "4f1ffcd2-5ea9-48a8-b5c9-164737150497",
+      "source": "sale",
+      "sourceId": "f77a0d03-b27a-4449-bc27-ff7fa04d4582",
+      "reference": "SL_0003",
+      "partyName": "Generic Customer",
+      "method": "cash",
+      "bankId": null,
+      "direction": "in",
+      "amount": 300,
+      "createdAt": "2026-11-26T11:11:14.123Z"
+    },
+    {
+      "id": "c280bf38-b8ef-4091-9d21-8e53d3cab2b8",
+      "source": "sale",
+      "sourceId": "f77a0d03-b27a-4449-bc27-ff7fa04d4582",
+      "reference": "SL_0003",
+      "partyName": "Generic Customer",
+      "method": "cash",
+      "bankId": null,
+      "direction": "in",
+      "amount": 240,
+      "createdAt": "2026-11-26T11:11:26.612Z"
+    },
+    {
+      "id": "d0ffeb63-512e-4ee3-82ad-71d51e4f1256",
+      "source": "purchase",
+      "sourceId": "2e70eaca-fa23-44ba-af5e-4bf44defdbcf",
+      "reference": "PR_0001",
+      "partyName": "Generic Supplier",
+      "method": "cash",
+      "bankId": null,
+      "direction": "out",
+      "amount": 100,
+      "createdAt": "2026-11-26T11:24:47.783Z"
+    },
+    {
+      "id": "8e08d278-9b1f-4a5d-a75e-dc366527ea07",
+      "source": "purchase",
+      "sourceId": "2e70eaca-fa23-44ba-af5e-4bf44defdbcf",
+      "reference": "PR_0001",
+      "partyName": "Generic Supplier",
+      "method": "cash",
+      "bankId": null,
+      "direction": "out",
+      "amount": 150,
+      "createdAt": "2026-11-26T11:24:54.447Z"
+    }
+  ],
+  "transfers": [
+    {
+      "id": "8b00301d-1cf4-41f9-b309-69af59d6abe6",
+      "reference": "TR_0001",
+      "fromWarehouseId": "wh-main",
+      "toWarehouseId": "wh-store",
+      "lines": [
+        {
+          "productId": "seed-product-one",
+          "qty": 10
+        }
+      ],
+      "status": "approved",
+      "approvedBy": "usr-admin",
+      "createdAt": "2026-11-26T11:18:28.861Z",
+      "decidedAt": "2026-11-26T11:18:39.108Z"
+    }
+  ],
+  "expenseCategories": [],
+  "expenses": []
+}

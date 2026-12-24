@@ -1,0 +1,11 @@
+name: Deploy Ecommerce
+
+# The shop is not part of the current zemenstocks.com launch.
+on:
+  workflow_dispatch:
+
+jobs:
+  skipped:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Ecommerce deploy is turned off."

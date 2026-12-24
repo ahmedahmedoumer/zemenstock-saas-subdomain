@@ -1,0 +1,265 @@
+"use client";
+
+import { useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
+import {
+  DEFAULT_PAGE_SIZE,
+  getAdjustments,
+  getBanks,
+  getDashboard,
+  getExpenseCategories,
+  getExpenses,
+  getPeople,
+  getProducts,
+  getProductsPage,
+  getPurchasePaymentList,
+  getPurchases,
+  getPurchasesPage,
+  getProductionReport,
+  getProductions,
+  getQuotations,
+  getRecipes,
+  getReturns,
+  getSalePaymentList,
+  getSales,
+  getSalesPage,
+  getTransactions,
+  getTransfers,
+  getWarehouses,
+  type DashboardQuery,
+  type PersonRole,
+  type ListFilterParams,
+  type ProductsListParams,
+  type ReturnKind,
+  type TradesListParams,
+} from "@/lib/api";
+
+/** Reference data changes rarely — keep warm longer. */
+const REFERENCE_STALE = 5 * 60_000;
+/** Operational lists (trades, expenses). */
+const LIST_STALE = 45_000;
+/** Dashboard / live summaries. */
+const LIVE_STALE = 20_000;
+
+export const queryKeys = {
+  warehouses: ["warehouses"] as const,
+  products: ["products"] as const,
+  productsPage: (params: ProductsListParams) => ["products", "page", params] as const,
+  people: (role?: string) => ["people", role ?? "all"] as const,
+  banks: ["banks"] as const,
+  sales: ["sales"] as const,
+  salesPage: (params: TradesListParams) => ["sales", "page", params] as const,
+  purchases: ["purchases"] as const,
+  purchasesPage: (params: TradesListParams) => ["purchases", "page", params] as const,
+  returns: (kind: string) => ["returns", kind] as const,
+  expenses: ["expenses"] as const,
+  expensesFiltered: (params: ListFilterParams) => ["expenses", params] as const,
+  expenseCategories: ["expense-categories"] as const,
+  quotations: ["quotations"] as const,
+  quotationsFiltered: (params: ListFilterParams) => ["quotations", params] as const,
+  adjustments: ["adjustments"] as const,
+  adjustmentsFiltered: (params: ListFilterParams) => ["adjustments", params] as const,
+  productions: ["productions"] as const,
+  productionsFiltered: (params: ListFilterParams) => ["productions", params] as const,
+  recipes: ["recipes"] as const,
+  productionReport: (params: { from: string; to: string; warehouseId?: string }) => ["productions", "report", params] as const,
+  transfers: ["transfers"] as const,
+  transfersFiltered: (params: ListFilterParams) => ["transfers", params] as const,
+  transactions: ["transactions"] as const,
+  salePayments: ["sale-payments"] as const,
+  purchasePayments: ["purchase-payments"] as const,
+  dashboard: (query: DashboardQuery) => ["dashboard", query] as const,
+  attendance: (day: string) => ["hrm", "attendance", day] as const,
+  attendanceDays: ["hrm", "attendance", "days"] as const,
+  attendanceRecords: ["hrm", "attendance", "records"] as const,
+  leave: ["hrm", "leave"] as const,
+  leaveTypes: ["hrm", "leave-types"] as const,
+  holidays: ["hrm", "holidays"] as const,
+  salaries: ["hrm", "salaries"] as const,
+  payroll: ["hrm", "payroll"] as const,
+  payrollReport: (from: string, to: string) => ["hrm", "payroll", "report", from, to] as const,
+  payrollRun: (id: string) => ["hrm", "payroll", id] as const,
+  payslips: ["hrm", "payslips"] as const,
+};
+
+export function errorText(error: unknown, fallback: string) {
+  return error instanceof Error ? error.message : error ? fallback : null;
+}
+
+export function useInvalidate(...keys: QueryKey[]) {
+  const client = useQueryClient();
+  return () => Promise.all(keys.map((queryKey) => client.invalidateQueries({ queryKey })));
+}
+
+export function useWarehouses() {
+  return useQuery({ queryKey: queryKeys.warehouses, queryFn: getWarehouses, staleTime: REFERENCE_STALE });
+}
+
+export function useProducts() {
+  return useQuery({ queryKey: queryKeys.products, queryFn: getProducts, staleTime: LIST_STALE });
+}
+
+export function useProductsPage(params: ProductsListParams) {
+  const query = {
+    page: params.page ?? 1,
+    limit: params.limit ?? DEFAULT_PAGE_SIZE,
+    warehouseId: params.warehouseId,
+    code: params.code,
+    product: params.product,
+    productId: params.productId,
+    category: params.category,
+    brand: params.brand,
+  };
+  return useQuery({
+    queryKey: queryKeys.productsPage(query),
+    queryFn: () => getProductsPage(query),
+    staleTime: LIST_STALE,
+    placeholderData: (previous) => previous,
+  });
+}
+
+export function usePeople(role?: PersonRole) {
+  return useQuery({ queryKey: queryKeys.people(role), queryFn: () => getPeople(role), staleTime: REFERENCE_STALE });
+}
+
+export function useBanks() {
+  return useQuery({ queryKey: queryKeys.banks, queryFn: getBanks, staleTime: REFERENCE_STALE });
+}
+
+export function useSales(enabled = true) {
+  return useQuery({ queryKey: queryKeys.sales, queryFn: getSales, enabled, staleTime: LIST_STALE });
+}
+
+export function useSalesPage(params: TradesListParams, enabled = true) {
+  const query = {
+    page: params.page ?? 1,
+    limit: params.limit ?? DEFAULT_PAGE_SIZE,
+    reference: params.reference,
+    party: params.party,
+    partyId: params.partyId,
+    warehouse: params.warehouse,
+    warehouseId: params.warehouseId,
+    status: params.status,
+    fulfillmentStatus: params.fulfillmentStatus,
+  };
+  return useQuery({
+    queryKey: queryKeys.salesPage(query),
+    queryFn: () => getSalesPage(query),
+    enabled,
+    staleTime: LIST_STALE,
+    placeholderData: (previous) => previous,
+  });
+}
+
+export function usePurchases(enabled = true) {
+  return useQuery({ queryKey: queryKeys.purchases, queryFn: getPurchases, enabled, staleTime: LIST_STALE });
+}
+
+export function usePurchasesPage(params: TradesListParams, enabled = true) {
+  const query = {
+    page: params.page ?? 1,
+    limit: params.limit ?? DEFAULT_PAGE_SIZE,
+    reference: params.reference,
+    party: params.party,
+    partyId: params.partyId,
+    warehouse: params.warehouse,
+    warehouseId: params.warehouseId,
+    status: params.status,
+    fulfillmentStatus: params.fulfillmentStatus,
+  };
+  return useQuery({
+    queryKey: queryKeys.purchasesPage(query),
+    queryFn: () => getPurchasesPage(query),
+    enabled,
+    staleTime: LIST_STALE,
+    placeholderData: (previous) => previous,
+  });
+}
+
+export function useReturns(kind: ReturnKind) {
+  return useQuery({ queryKey: queryKeys.returns(kind), queryFn: () => getReturns(kind), staleTime: LIST_STALE });
+}
+
+export function useExpenses(params: ListFilterParams = {}) {
+  return useQuery({
+    queryKey: queryKeys.expensesFiltered(params),
+    queryFn: () => getExpenses(params),
+    staleTime: LIST_STALE,
+    placeholderData: (previous) => previous,
+  });
+}
+
+export function useExpenseCategories() {
+  return useQuery({ queryKey: queryKeys.expenseCategories, queryFn: getExpenseCategories, staleTime: REFERENCE_STALE });
+}
+
+export function useQuotations(params: ListFilterParams = {}) {
+  return useQuery({
+    queryKey: queryKeys.quotationsFiltered(params),
+    queryFn: () => getQuotations(params),
+    staleTime: LIST_STALE,
+    placeholderData: (previous) => previous,
+  });
+}
+
+export function useAdjustments(params: ListFilterParams = {}) {
+  return useQuery({
+    queryKey: queryKeys.adjustmentsFiltered(params),
+    queryFn: () => getAdjustments(params),
+    staleTime: LIST_STALE,
+    placeholderData: (previous) => previous,
+  });
+}
+
+export function useProductions(enabled = true, params: ListFilterParams = {}) {
+  return useQuery({
+    queryKey: queryKeys.productionsFiltered(params),
+    queryFn: () => getProductions(params),
+    enabled,
+    staleTime: LIST_STALE,
+    placeholderData: (previous) => previous,
+  });
+}
+
+export function useRecipes(enabled = true) {
+  return useQuery({ queryKey: queryKeys.recipes, queryFn: getRecipes, enabled, staleTime: LIST_STALE });
+}
+
+export function useProductionReport(params: { from: string; to: string; warehouseId?: string }, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.productionReport(params),
+    queryFn: () => getProductionReport(params),
+    enabled,
+    staleTime: LIST_STALE,
+  });
+}
+
+export function useTransfers(enabled = true, params: ListFilterParams = {}) {
+  return useQuery({
+    queryKey: queryKeys.transfersFiltered(params),
+    queryFn: () => getTransfers(params),
+    enabled,
+    staleTime: LIST_STALE,
+    placeholderData: (previous) => previous,
+  });
+}
+
+export function useTransactions() {
+  return useQuery({ queryKey: queryKeys.transactions, queryFn: () => getTransactions(), staleTime: LIST_STALE });
+}
+
+export function useSalePayments(enabled = true) {
+  return useQuery({ queryKey: queryKeys.salePayments, queryFn: getSalePaymentList, enabled, staleTime: LIST_STALE });
+}
+
+export function usePurchasePayments(enabled = true) {
+  return useQuery({ queryKey: queryKeys.purchasePayments, queryFn: getPurchasePaymentList, enabled, staleTime: LIST_STALE });
+}
+
+export function useDashboard(query: DashboardQuery, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.dashboard(query),
+    queryFn: () => getDashboard(query),
+    enabled,
+    staleTime: LIVE_STALE,
+  });
+}
