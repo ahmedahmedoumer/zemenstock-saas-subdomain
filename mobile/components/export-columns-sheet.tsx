@@ -1,6 +1,7 @@
 import { ReactNode } from "react";
 import { Modal, Pressable, ScrollView, Text, View } from "react-native";
 import { Button } from "@/components/ui";
+import { tr, trMessage } from "@/lib/i18n-text";
 
 export type ExportColumn = { id: string; label: string };
 
@@ -38,15 +39,15 @@ export function ExportColumnsSheet({
           <View className="mb-3 flex-row items-center justify-between">
             <Text className="text-lg font-semibold text-ink">{title}</Text>
             <Pressable onPress={onClose}>
-              <Text className="text-base font-semibold text-brand">Close</Text>
+              <Text className="text-base font-semibold text-brand">{tr("Close")}</Text>
             </Pressable>
           </View>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerClassName="gap-3">
             {children}
             <View className="flex-row items-center justify-between">
-              <Text className="text-sm text-muted">Choose columns</Text>
+              <Text className="text-sm text-muted">{tr("Choose columns")}</Text>
               <Pressable onPress={onSelectAll}>
-                <Text className="text-sm font-semibold text-brand">{allSelected ? "Clear" : "Select all"}</Text>
+                <Text className="text-sm font-semibold text-brand">{allSelected ? tr("Clear") : tr("Select all")}</Text>
               </Pressable>
             </View>
             {columns.map((column) => (
@@ -57,13 +58,13 @@ export function ExportColumnsSheet({
                 <Text className="text-sm text-ink">{column.label}</Text>
               </Pressable>
             ))}
-            {error ? <Text className="text-sm text-bad">{error}</Text> : null}
+            {error ? <Text className="text-sm text-bad">{trMessage(error)}</Text> : null}
             <View className="flex-row gap-3">
               <View className="flex-1">
-                <Button label="PDF" onPress={onPdf} />
+                <Button label={tr("PDF")} onPress={onPdf} />
               </View>
               <View className="flex-1">
-                <Button label="Excel" tone="plain" onPress={onExcel} />
+                <Button label={tr("Excel")} tone="plain" onPress={onExcel} />
               </View>
             </View>
           </ScrollView>

@@ -1,9 +1,9 @@
 import { SymbolView } from "expo-symbols";
 import { useMemo, useState } from "react";
 import { Modal, Pressable, Text, View } from "react-native";
-import { day, prettyDay } from "@/lib/format";
+import { day, monthTitle, prettyDay, weekdayNames } from "@/lib/format";
+import { tr } from "@/lib/i18n-text";
 
-const weekdays = ["S", "M", "T", "W", "T", "F", "S"];
 
 function parseIso(value: string) {
   const [year, month, date] = value.split("-").map(Number);
@@ -43,13 +43,13 @@ export function DateField({
     return days;
   }, [cursor]);
 
-  const title = cursor.toLocaleDateString("en-US", { month: "long", year: "numeric" });
+  const title = monthTitle(day(cursor));
 
   return (
     <View className="flex-1 gap-1.5">
       <Text className="text-sm font-medium text-muted">{label}</Text>
       <Pressable onPress={openCalendar} className="flex-row items-center justify-between rounded-xl border border-line bg-card px-3 py-3">
-        <Text className="text-base font-semibold text-ink">{prettyDay(value) || "Choose"}</Text>
+        <Text className="text-base font-semibold text-ink">{prettyDay(value) || tr("Choose")}</Text>
         <SymbolView name={{ ios: "calendar", android: "calendar_today", web: "calendar_today" }} tintColor="#9aa3b5" size={18} />
       </Pressable>
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
@@ -65,7 +65,7 @@ export function DateField({
               </Pressable>
             </View>
             <View className="mb-1 flex-row">
-              {weekdays.map((name, index) => (
+              {weekdayNames().map((name, index) => (
                 <Text key={`${name}-${index}`} className="flex-1 text-center text-xs font-semibold text-muted">
                   {name}
                 </Text>

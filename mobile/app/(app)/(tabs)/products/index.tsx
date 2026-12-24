@@ -10,6 +10,7 @@ import { SelectField } from "@/components/select-field";
 import { Field, Loading, Message, shadow } from "@/components/ui";
 import { imageSrc, Product } from "@/lib/api";
 import { money } from "@/lib/format";
+import { tr } from "@/lib/i18n-text";
 import { queryKeys, useProducts } from "@/lib/queries";
 import { productImport } from "@/lib/samples";
 import { exportPdf } from "@/lib/table-file";
@@ -68,7 +69,7 @@ export default function ProductsScreen() {
   }
 
   if (products.isPending) return <Loading />;
-  if (products.isError) return <Message title="Could not load products" detail={products.error.message} />;
+  if (products.isError) return <Message title={tr("Could not load products")} detail={products.error.message} />;
 
   return (
     <View className="flex-1 bg-canvas">
@@ -76,7 +77,7 @@ export default function ProductsScreen() {
         <TextInput
           value={query}
           onChangeText={setQuery}
-          placeholder="Search name or code"
+          placeholder={tr("Search name or code")}
           placeholderTextColor="#9aa3b5"
           className="rounded-xl border border-line bg-card px-3 py-3 text-base text-ink"
         />
@@ -93,7 +94,7 @@ export default function ProductsScreen() {
           if (pages.hasMore) pages.loadMore();
         }}
         onEndReachedThreshold={0.4}
-        ListEmptyComponent={<Message title="No products yet" fill={false} />}
+        ListEmptyComponent={<Message title={tr("No products yet")} fill={false} />}
         renderItem={({ item }) => <ProductRow product={item} onPress={() => router.push(`/products/${item.id}`)} />}
       />
       <ActionBar bottom={18}>
@@ -101,7 +102,7 @@ export default function ProductsScreen() {
       </ActionBar>
       <FilterSheet
         visible={open}
-        title="Filter products"
+        title={tr("Filter products")}
         onClose={() => setOpen(false)}
         onApply={() => {
           setApplied(draft);
@@ -112,27 +113,27 @@ export default function ProductsScreen() {
           setApplied(empty);
         }}
       >
-        <Field label="Code" value={draft.code} onChangeText={(code) => setDraft({ ...draft, code })} />
+        <Field label={tr("Code")} value={draft.code} onChangeText={(code) => setDraft({ ...draft, code })} />
         <SelectField
-          label="Product"
+          label={tr("Product")}
           value={draft.productId || null}
-          placeholder="All products"
+          placeholder={tr("All products")}
           options={productOptions}
           onChange={(productId) => setDraft({ ...draft, productId })}
           allowClear
         />
         <SelectField
-          label="Category"
+          label={tr("Category")}
           value={draft.category || null}
-          placeholder="All categories"
+          placeholder={tr("All categories")}
           options={categoryOptions}
           onChange={(category) => setDraft({ ...draft, category })}
           allowClear
         />
         <SelectField
-          label="Brand"
+          label={tr("Brand")}
           value={draft.brand || null}
-          placeholder="All brands"
+          placeholder={tr("All brands")}
           options={brandOptions}
           onChange={(brand) => setDraft({ ...draft, brand })}
           allowClear
@@ -140,7 +141,7 @@ export default function ProductsScreen() {
       </FilterSheet>
       <ImportSheet
         visible={importing}
-        title="Import products"
+        title={tr("Import products")}
         columns={productImport.columns}
         sampleName={productImport.name}
         sampleCsv={productImport.csv}

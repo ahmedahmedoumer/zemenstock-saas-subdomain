@@ -3,6 +3,7 @@ import { SymbolView } from "expo-symbols";
 import { ComponentRef, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
+import { tr } from "@/lib/i18n-text";
 
 const autoMs = 3500;
 
@@ -52,7 +53,7 @@ export function ImageCarousel({ images, height = 260 }: { images: string[]; heig
     return (
       <View style={{ height: 180 }} className="items-center justify-center rounded-3xl bg-card">
         <SymbolView name={{ ios: "photo", android: "image", web: "image" }} tintColor="#c5cbd8" size={44} />
-        <Text className="mt-2 text-sm text-muted">No picture yet</Text>
+        <Text className="mt-2 text-sm text-muted">{tr("No picture yet")}</Text>
       </View>
     );
   }
@@ -81,7 +82,7 @@ export function ImageCarousel({ images, height = 260 }: { images: string[]; heig
               style={{ width, height }}
               contentFit="cover"
               transition={250}
-              accessibilityLabel={`Picture ${position + 1} of ${count}`}
+              accessibilityLabel={tr("Picture {position} of {count}", { position: position + 1, count })}
             />
           ))}
         </ScrollView>
@@ -96,7 +97,7 @@ export function ImageCarousel({ images, height = 260 }: { images: string[]; heig
           <View pointerEvents="box-none" className="absolute bottom-3 left-0 right-0 items-center">
             <View className="flex-row items-center gap-1.5 rounded-full bg-black/35 px-2.5 py-1.5">
               {images.map((uri, position) => (
-                <Pressable key={`${uri}-${position}`} hitSlop={8} accessibilityLabel={`Show picture ${position + 1}`} onPress={() => show(position)}>
+                <Pressable key={`${uri}-${position}`} hitSlop={8} accessibilityLabel={tr("Show picture {position}", { position: position + 1 })} onPress={() => show(position)}>
                   <Dot active={position === current} />
                 </Pressable>
               ))}

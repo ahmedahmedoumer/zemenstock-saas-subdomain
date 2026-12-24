@@ -9,12 +9,13 @@ import { SelectField } from "@/components/select-field";
 import { Button, Field, Loading, Message, Notice, shadow } from "@/components/ui";
 import { AttendanceRecord, AttendanceStatus, getAttendanceRecords, getSalaries, saveAttendance } from "@/lib/api";
 import { day, prettyDay } from "@/lib/format";
+import { tr } from "@/lib/i18n-text";
 
 const statuses: { id: AttendanceStatus; label: string }[] = [
-  { id: "present", label: "Present" },
-  { id: "absent", label: "Absent" },
-  { id: "leave", label: "Leave" },
-  { id: "half", label: "Half" },
+  { id: "present", get label() { return tr("Present"); } },
+  { id: "absent", get label() { return tr("Absent"); } },
+  { id: "leave", get label() { return tr("Leave"); } },
+  { id: "half", get label() { return tr("Half"); } },
 ];
 
 function nowTime() {
@@ -86,25 +87,24 @@ function AttendanceScreen() {
   }
 
   if (records.isPending) return <Loading />;
-  if (records.isError) return <Message title="Could not load attendance" detail={records.error.message} />;
+  if (records.isError) return <Message title={tr("Could not load attendance")} detail={records.error.message} />;
 
   const rows = records.data ?? [];
   return (
     <View className="flex-1 bg-canvas">
       <ScrollView contentContainerClassName="gap-3 p-4 pb-28">
         {error && !open ? <Notice text={error} /> : null}
-        {rows.length === 0 ? <Text className="text-sm text-muted">No attendance saved yet.</Text> : null}
+        {rows.length === 0 ? <Text className="text-sm text-muted">{tr("No attendance saved yet.")}</Text> : null}
         {rows.map((row) => (
           <View key={row.id} style={shadow} className="rounded-2xl bg-card p-4">
             <Text className="text-base font-semibold text-ink">{row.personName}</Text>
             <Text className="mt-1 text-sm text-muted">
               {prettyDay(row.day)} · {row.status}
             </Text>
-            <Text className="mt-1 text-sm text-ink">
-              Clock in {row.clockIn || "—"} · Clock out {row.clockOut || "—"}
+            <Text className="mt-1 text-sm text-ink">{tr("Clock in {clockIn} · Clock out {clockOut}", { clockIn: row.clockIn || "—", clockOut: row.clockOut || "—" })}
             </Text>
             <Pressable className="mt-3" onPress={() => openEdit(row)}>
-              <Text className="font-semibold text-brand">Edit</Text>
+              <Text className="font-semibold text-brand">{tr("Edit")}</Text>
             </Pressable>
           </View>
         ))}
@@ -112,15 +112,15 @@ function AttendanceScreen() {
       <ActionBar>
         <Fab onPress={openCreate} />
       </ActionBar>
-      <FormSheet visible={open} title={editing ? "Edit attendance" : "Create attendance"} onClose={() => setOpen(false)}>
-        {editing ? <Text className="text-base text-ink">{prettyDay(selected)}</Text> : <DateField label="Day" value={selected} onChange={setSelected} />}
+      <FormSheet visible={open} title={editing ? tr("Edit attendance") : tr("Create attendance")} onClose={() => setOpen(false)}>
+        {editing ? <Text className="text-base text-ink">{prettyDay(selected)}</Text> : <DateField label={tr("Day")} value={selected} onChange={setSelected} />}
         {editing ? (
           <Text className="text-base font-semibold text-ink">{editing.personName}</Text>
         ) : (
           <SelectField
-            label="User"
+            label={tr("User")}
             value={personId}
-            placeholder="Search a user"
+            placeholder={tr("Search a user")}
             requireQuery
             options={(staff.data ?? []).map((person) => ({ id: person.personId, title: person.personName }))}
             onChange={setPersonId}
@@ -136,10 +136,10 @@ function AttendanceScreen() {
             );
           })}
         </View>
-        <Field label="Clock in" value={clockIn} onChangeText={setClockIn} placeholder="08:00" />
-        <Field label="Clock out" value={clockOut} onChangeText={setClockOut} placeholder="17:00" />
+        <Field label={tr("Clock in")} value={clockIn} onChangeText={setClockIn} placeholder="08:00" />
+        <Field label={tr("Clock out")} value={clockOut} onChangeText={setClockOut} placeholder="17:00" />
         {error ? <Notice text={error} /> : null}
-        <Button label={save.isPending ? "Saving…" : "Save attendance"} disabled={save.isPending} onPress={submit} />
+        <Button label={save.isPending ? tr("Saving…") : tr("Save attendance")} disabled={save.isPending} onPress={submit} />
       </FormSheet>
     </View>
   );

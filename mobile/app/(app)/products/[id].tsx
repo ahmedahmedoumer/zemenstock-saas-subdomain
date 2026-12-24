@@ -8,7 +8,8 @@ import { Appear } from "@/components/motion";
 import { ProductBarcode } from "@/components/product-barcode";
 import { Loading, Message, shadow } from "@/components/ui";
 import { Product, imageSrc } from "@/lib/api";
-import { money } from "@/lib/format";
+import { money, prettyDay } from "@/lib/format";
+import { tr } from "@/lib/i18n-text";
 import { listBatches } from "@/lib/offline/catalog-store";
 import { synchronize } from "@/lib/offline/engine";
 import { useProduct } from "@/lib/queries";
@@ -24,7 +25,7 @@ function ProductDetailScreen() {
   });
 
   if (product.isPending) return <Loading />;
-  if (product.isError || !product.data) return <Message title="Could not load this product" detail={product.error?.message} />;
+  if (product.isError || !product.data) return <Message title={tr("Could not load this product")} detail={product.error?.message} />;
 
   const item = product.data;
   const images = pictures(item);
@@ -39,7 +40,7 @@ function ProductDetailScreen() {
         <RefreshControl
           refreshing={product.isRefetching}
           onRefresh={() => {
-            void synchronize("manual").then(() => product.refetch());
+            void synchronize().then(() => product.refetch());
           }}
           tintColor="#7c5cfc"
         />
@@ -57,12 +58,12 @@ function ProductDetailScreen() {
             <Text className="flex-1 text-2xl font-bold text-ink">{item.name}</Text>
             {item.featured ? (
               <View className="mt-1 rounded-full bg-[#fdf4e6] px-2.5 py-1">
-                <Text className="text-xs font-semibold text-[#b45309]">Featured</Text>
+                <Text className="text-xs font-semibold text-[#b45309]">{tr("Featured")}</Text>
               </View>
             ) : null}
           </View>
           {item.genericName ? <Text className="text-[15px] text-muted">{item.genericName}</Text> : null}
-          <Text className="text-sm font-semibold text-muted">Code {item.code}</Text>
+          <Text className="text-sm font-semibold text-muted">{tr("Code {code}", { code: item.code })}</Text>
           {tags.length ? (
             <View className="mt-1 flex-row flex-wrap gap-2">
               {tags.map((tag) => (
@@ -77,30 +78,30 @@ function ProductDetailScreen() {
 
       <Appear index={2}>
         <View className="flex-row flex-wrap justify-between gap-y-3">
-          <Figure label="Price" value={money(item.price)} />
-          <Figure label="Cost" value={money(item.cost)} />
-          <Figure label="On hand" value={`${count(item.totalQty)} ${item.unit}`} tone={low ? "bad" : "ink"} note={low ? "At or below the stock alert" : undefined} />
-          <Figure label="Stock alert" value={item.stockAlert == null ? "Not set" : `${count(item.stockAlert)} ${item.unit}`} />
+          <Figure label={tr("Price")} value={money(item.price)} />
+          <Figure label={tr("Cost")} value={money(item.cost)} />
+          <Figure label={tr("On hand")} value={`${count(item.totalQty)} ${item.unit}`} tone={low ? "bad" : "ink"} note={low ? tr("At or below the stock alert") : undefined} />
+          <Figure label={tr("Stock alert")} value={item.stockAlert == null ? tr("Not set") : `${count(item.stockAlert)} ${item.unit}`} />
         </View>
       </Appear>
 
       <Appear index={3}>
-        <Section title="Details">
-          <Row label="Category" value={item.category || "—"} />
-          <Row label="Brand" value={item.brand || "—"} />
-          <Row label="Model" value={item.model || "—"} />
-          <Row label="Product unit" value={item.unit} />
-          <Row label="Purchase unit" value={item.purchaseUnit || item.unit} />
-          <Row label="Sales unit" value={item.salesUnit || item.unit} />
-          <Row label="Discount" value={`${item.discount ?? 0}%`} />
-          <Row label="Order tax" value={`${item.orderTax ?? 0}% · ${item.taxType === "inclusive" ? "Inclusive" : "Exclusive"}`} />
-          <Row label="Commission" value={commission(item)} last />
+        <Section title={tr("Details")}>
+          <Row label={tr("Category")} value={item.category || "—"} />
+          <Row label={tr("Brand")} value={item.brand || "—"} />
+          <Row label={tr("Model")} value={item.model || "—"} />
+          <Row label={tr("Product unit")} value={item.unit} />
+          <Row label={tr("Purchase unit")} value={item.purchaseUnit || item.unit} />
+          <Row label={tr("Sales unit")} value={item.salesUnit || item.unit} />
+          <Row label={tr("Discount")} value={`${item.discount ?? 0}%`} />
+          <Row label={tr("Order tax")} value={`${item.orderTax ?? 0}% · ${item.taxType === "inclusive" ? tr("Inclusive") : tr("Exclusive")}`} />
+          <Row label={tr("Commission")} value={commission(item)} last />
         </Section>
       </Appear>
 
       {item.note?.trim() ? (
         <Appear index={4}>
-          <Section title="Description">
+          <Section title={tr("Description")}>
             <Text className="text-[15px] leading-[22px] text-ink">{item.note.trim()}</Text>
           </Section>
         </Appear>
@@ -111,8 +112,8 @@ function ProductDetailScreen() {
       </Appear>
 
       <Appear index={6}>
-        <Section title="Stock by warehouse">
-          {item.stocks.length === 0 ? <Text className="text-sm text-muted">There are no warehouses yet.</Text> : null}
+        <Section title={tr("Stock by warehouse")}>
+          {item.stocks.length === 0 ? <Text className="text-sm text-muted">{tr("There are no warehouses yet.")}</Text> : null}
           {item.stocks.map((stock, position) => {
             const provisional = stock.confirmedQty != null && Math.abs((stock.qty ?? 0) - stock.confirmedQty) > 0.001;
             const value = provisional
@@ -125,12 +126,12 @@ function ProductDetailScreen() {
 
       {(batches.data ?? []).length ? (
         <Appear index={7}>
-          <Section title="Batches and expiry">
+          <Section title={tr("Batches and expiry")}>
             {(batches.data ?? []).map((batch, position) => (
               <Row
                 key={batch.id}
-                label={batch.batchNo || "Batch"}
-                value={`${count(batch.qty)} ${item.unit}${batch.expiryDate ? ` · expires ${batch.expiryDate}` : ""}`}
+                label={batch.batchNo || tr("Batch")}
+                value={`${count(batch.qty)} ${item.unit}${batch.expiryDate ? ` · ${tr("expires {day}", { day: prettyDay(batch.expiryDate) })}` : ""}`}
                 last={position === (batches.data ?? []).length - 1}
               />
             ))}
@@ -158,7 +159,7 @@ function pictures(product: Product) {
 }
 
 function commission(product: Product) {
-  if (!product.hasCommission || product.commissionValue == null) return "None";
+  if (!product.hasCommission || product.commissionValue == null) return tr("None");
   return product.commissionType === "percent" ? `${product.commissionValue}%` : money(product.commissionValue);
 }
 

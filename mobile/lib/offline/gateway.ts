@@ -16,7 +16,7 @@ import type {
   Warehouse,
   WarehouseInput,
 } from "@/lib/api";
-import { lastSeenTenantId, request } from "@/lib/http";
+import { request } from "@/lib/http";
 import {
   cacheEntitlements,
   createLocalProduct,
@@ -36,9 +36,11 @@ import {
   type ProductWrite,
 } from "@/lib/offline/catalog-store";
 import { assertAllowed, readAccess, refreshAccess } from "@/lib/offline/access";
-import { bindTenant, currentSession, requireDatabase } from "@/lib/offline/context";
+import { currentSession, requireDatabase } from "@/lib/offline/context";
 import { isOnline } from "@/lib/offline/connectivity";
+import { localDashboard } from "@/lib/offline/dashboard";
 import { synchronize } from "@/lib/offline/engine";
+import { listExpenseCategories, listExpenses, saveExpense, saveExpenseCategory, type ExpenseInput } from "@/lib/offline/expense-store";
 import {
   createLocalAdjustment,
   createLocalReturn,
@@ -48,6 +50,7 @@ import {
   listTransfers,
   returnSource,
 } from "@/lib/offline/records-store";
+import { readOnline, sendOnline } from "@/lib/offline/online";
 import { restoreOfflineSession } from "@/lib/offline/session";
 import {
   addTradePayment,
@@ -57,7 +60,6 @@ import {
   listLedger,
   listTradePayments,
   listTrades,
-  localDashboard,
   removeBank,
   saveBank,
   saveTrade,
@@ -66,35 +68,22 @@ import { readTenantSlug } from "@/lib/tenant";
 
 let bootstrappedFor: string | null = null;
 
+/** Opens the stock's records as the person who signed in last, which works without a connection. */
 export async function prepareLocalStore() {
   const slug = currentSession()?.slug || (await readTenantSlug());
   if (!slug) throw new Error("Enter the stock address.");
-  await restoreOfflineSession(slug);
-  await bindTenant({
-    slug,
-    tenantId: currentSession()?.tenantId || lastSeenTenantId(),
-    userId: currentSession()?.userId,
-    email: currentSession()?.email,
-  });
+  if (!currentSession()?.userId) await restoreOfflineSession(slug);
   await requireDatabase();
 }
 
+/** The first sync fills an empty phone, so the first screen waits for it. Later ones never wait. */
 async function ready() {
   await prepareLocalStore();
-  const slug = currentSession()?.slug ?? "";
-  if (bootstrappedFor !== slug && isOnline()) {
-    const { db, session } = await requireDatabase();
-    const meta = await db.get<{ last_synced_at: string | null }>(
-      "SELECT last_synced_at FROM sync_metadata WHERE tenant_id = ? OR tenant_id = ?",
-      [session.tenantId, session.slug],
-    );
-    if (!meta?.last_synced_at) await synchronize("bootstrap");
-    const refreshed = await db.get<{ last_synced_at: string | null }>(
-      "SELECT last_synced_at FROM sync_metadata WHERE tenant_id = ? OR tenant_id = ?",
-      [session.tenantId, session.slug],
-    );
-    if (refreshed?.last_synced_at) bootstrappedFor = slug;
-  }
+  const { db } = await requireDatabase();
+  if (bootstrappedFor === db.slug) return;
+  const synced = () => db.get<{ at: string | null }>("SELECT last_synced_at as at FROM sync_metadata WHERE tenant_id = ?", [db.slug]);
+  if (!(await synced())?.at && isOnline()) await synchronize();
+  if ((await synced())?.at) bootstrappedFor = db.slug;
 }
 
 export async function localProducts() {
@@ -207,24 +196,61 @@ export async function localAccess() {
 
 export async function localEntitlements(): Promise<Entitlements> {
   await prepareLocalStore();
-  if (isOnline()) {
-    try {
-      const remote = await request<Entitlements>("/entitlements");
-      await cacheEntitlements(remote);
-      if (lastSeenTenantId()) {
-        await bindTenant({
-          slug: currentSession()?.slug || (await readTenantSlug()) || "",
-          tenantId: lastSeenTenantId(),
-          userId: currentSession()?.userId,
-          email: currentSession()?.email,
-        });
-      }
-      return remote;
-    } catch {
-      return readEntitlements();
-    }
+  if (!isOnline()) return readEntitlements();
+  try {
+    const remote = await request<Entitlements>("/entitlements");
+    await cacheEntitlements(remote);
+    return remote;
+  } catch {
+    return readEntitlements();
   }
-  return readEntitlements();
+}
+
+export async function localExpenses(params?: ListFilterParams) {
+  await ready();
+  const rows = await listExpenses();
+  return rows.filter((row) => {
+    const start = row.date ?? row.startDate ?? "";
+    const end = row.date ?? row.endDate ?? start;
+    if (params?.warehouseId && row.warehouseId !== params.warehouseId) return false;
+    if (params?.categoryId && row.categoryId !== params.categoryId) return false;
+    return (!params?.from || end >= params.from) && (!params?.to || start <= params.to);
+  });
+}
+
+export async function localExpenseCategories() {
+  await ready();
+  return listExpenseCategories();
+}
+
+export async function writeExpense(body: ExpenseInput) {
+  await prepareLocalStore();
+  await assertAllowed("expenses", "create");
+  return saveExpense(body);
+}
+
+export async function writeExpenseCategory(name: string) {
+  await prepareLocalStore();
+  await assertAllowed("expenses", "create");
+  return saveExpenseCategory(name);
+}
+
+/** The server alone deletes a category, because it knows whether expenses still use it. */
+export async function dropExpenseCategory(id: string) {
+  await prepareLocalStore();
+  const answer = await sendOnline<{ deleted: boolean }>("DELETE", `/expense-categories/${id}`);
+  await synchronize();
+  return answer;
+}
+
+export async function readThrough<T>(path: string) {
+  await prepareLocalStore();
+  return readOnline<T>(path);
+}
+
+export async function sendThrough<T>(method: "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown) {
+  await prepareLocalStore();
+  return sendOnline<T>(method, path, body);
 }
 
 export async function localSalePayments(id: string) {

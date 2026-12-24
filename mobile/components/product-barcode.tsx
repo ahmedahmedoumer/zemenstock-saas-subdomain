@@ -5,6 +5,7 @@ import Svg, { Rect, Text as SvgText } from "react-native-svg";
 import { PressableScale } from "@/components/motion";
 import { shadow } from "@/components/ui";
 import { encode128 } from "@/lib/code128";
+import { tr } from "@/lib/i18n-text";
 import { savePng } from "@/lib/table-file";
 
 const barHeight = 92;
@@ -37,7 +38,7 @@ export function ProductBarcode({ code, name }: { code: string; name: string }) {
       const saved = await savePng(fileName, base64);
       if (saved) setNotice({ ok: true, text: saved });
     } catch (error) {
-      setNotice({ ok: false, text: error instanceof Error ? error.message : "Could not save the barcode." });
+      setNotice({ ok: false, text: error instanceof Error ? error.message : tr("Could not save the barcode.") });
     } finally {
       setSaving(false);
     }
@@ -83,15 +84,15 @@ export function ProductBarcode({ code, name }: { code: string; name: string }) {
   return (
     <View style={shadow} className="rounded-3xl bg-card p-4">
       <View className="flex-row items-center justify-between">
-        <Text className="text-lg font-bold text-ink">Barcode</Text>
+        <Text className="text-lg font-bold text-ink">{tr("Barcode")}</Text>
         <View className="rounded-full bg-brand/10 px-2.5 py-1">
-          <Text className="text-xs font-semibold text-brand">Code 128</Text>
+          <Text className="text-xs font-semibold text-brand">{tr("Code 128")}</Text>
         </View>
       </View>
       {encoded ? (
         <>
           <PressableScale
-            accessibilityLabel="Download barcode as an image"
+            accessibilityLabel={tr("Download barcode as an image")}
             onPress={() => void download()}
             disabled={saving}
             scaleTo={0.98}
@@ -113,7 +114,7 @@ export function ProductBarcode({ code, name }: { code: string; name: string }) {
             </View>
           </PressableScale>
           <PressableScale
-            accessibilityLabel="Download barcode image"
+            accessibilityLabel={tr("Download barcode image")}
             onPress={() => void download()}
             disabled={saving}
             style={{ marginTop: 12 }}
@@ -124,19 +125,19 @@ export function ProductBarcode({ code, name }: { code: string; name: string }) {
             ) : (
               <SymbolView name={{ ios: "square.and.arrow.down", android: "download", web: "download" }} tintColor="#ffffff" size={18} />
             )}
-            <Text className="text-base font-semibold text-white">{saving ? "Saving…" : "Download as image"}</Text>
+            <Text className="text-base font-semibold text-white">{saving ? tr("Saving…") : tr("Download as image")}</Text>
           </PressableScale>
           {notice ? (
             <Text className={`mt-2 text-center text-[13px] ${notice.ok ? "text-good" : "text-bad"}`}>{notice.text}</Text>
           ) : (
-            <Text className="mt-2 text-center text-[13px] text-muted">Tap the barcode or the button to save it as a picture.</Text>
+            <Text className="mt-2 text-center text-[13px] text-muted">{tr("Tap the barcode or the button to save it as a picture.")}</Text>
           )}
         </>
       ) : (
         <Text className="mt-3 text-sm text-muted">
           {code.trim()
-            ? "This product code has characters or a length that Code 128 cannot draw. Use up to 48 plain letters, numbers, and symbols."
-            : "Give this product a code to get its barcode."}
+            ? tr("This product code has characters or a length that Code 128 cannot draw. Use up to 48 plain letters, numbers, and symbols.")
+            : tr("Give this product a code to get its barcode.")}
         </Text>
       )}
     </View>

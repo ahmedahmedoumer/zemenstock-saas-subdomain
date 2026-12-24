@@ -1,4 +1,3 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import { Pressable, ScrollView, Text, View } from "react-native";
@@ -6,15 +5,13 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HeaderActions } from "@/components/header-actions";
 import { Appear, PressableScale } from "@/components/motion";
 import { shadow } from "@/components/ui";
-import { useActor } from "@/lib/actor";
 import type { PackageModule } from "@/lib/api";
-import { authClient } from "@/lib/auth-client";
+import { tr } from "@/lib/i18n-text";
 import { useAppSession } from "@/lib/use-app-session";
 import { useI18n } from "@/lib/i18n";
 import { usePackage } from "@/lib/package";
 import { useTheme } from "@/lib/theme";
-import { clearOfflineSession } from "@/lib/offline/session";
-import { clearTenantSlug } from "@/lib/tenant";
+import { useLeaveStock } from "@/lib/use-leave-stock";
 import { storefrontEnabled } from "@/lib/storefront";
 import { useSavedStock } from "@/lib/use-saved-stock";
 
@@ -24,42 +21,42 @@ type Section = { title: string; tiles: Tile[] };
 
 const sections: Section[] = [
   {
-    title: "Stock",
+    get title() { return tr("Stock"); },
     tiles: [
-      { href: "/more/records/sale-returns", title: "Sales returns", ios: "arrow.uturn.backward", android: "undo", color: "#e39b2b", module: "sales-return" },
-      { href: "/more/records/purchase-returns", title: "Purchase returns", ios: "arrow.uturn.forward", android: "redo", color: "#7c5cfc", module: "purchase-return" },
-      { href: "/more/records/adjustments", title: "Adjustments", ios: "slider.horizontal.3", android: "tune", color: "#3b82f6", module: "adjustment" },
-      { href: "/more/records/transfers", title: "Transfers", ios: "arrow.left.arrow.right", android: "swap_horiz", color: "#22a35a", module: "transfer" },
-      { href: "/more/records/quotations", title: "Quotations", ios: "doc.plaintext.fill", android: "request_quote", color: "#e39b2b", module: "quotations" },
+      { href: "/more/records/sale-returns", get title() { return tr("Sales returns"); }, ios: "arrow.uturn.backward", android: "undo", color: "#e39b2b", module: "sales-return" },
+      { href: "/more/records/purchase-returns", get title() { return tr("Purchase returns"); }, ios: "arrow.uturn.forward", android: "redo", color: "#7c5cfc", module: "purchase-return" },
+      { href: "/more/records/adjustments", get title() { return tr("Adjustments"); }, ios: "slider.horizontal.3", android: "tune", color: "#3b82f6", module: "adjustment" },
+      { href: "/more/records/transfers", get title() { return tr("Transfers"); }, ios: "arrow.left.arrow.right", android: "swap_horiz", color: "#22a35a", module: "transfer" },
+      { href: "/more/records/quotations", get title() { return tr("Quotations"); }, ios: "doc.plaintext.fill", android: "request_quote", color: "#e39b2b", module: "quotations" },
     ],
   },
   {
-    title: "Money",
+    get title() { return tr("Money"); },
     tiles: [
-      { href: "/expenses", title: "Expenses", ios: "creditcard.fill", android: "receipt_long", color: "#ef5350", module: "expenses" },
-      { href: "/more/records/accounting", title: "Accounting", ios: "building.columns.fill", android: "account_balance", color: "#3b82f6", module: "accounting" },
-      { href: "/reports", title: "Reports", ios: "chart.pie.fill", android: "analytics", color: "#3b82f6", module: "reports" },
+      { href: "/expenses", get title() { return tr("Expenses"); }, ios: "creditcard.fill", android: "receipt_long", color: "#ef5350", module: "expenses" },
+      { href: "/more/records/accounting", get title() { return tr("Accounting"); }, ios: "building.columns.fill", android: "account_balance", color: "#3b82f6", module: "accounting" },
+      { href: "/reports", get title() { return tr("Reports"); }, ios: "chart.pie.fill", android: "analytics", color: "#3b82f6", module: "reports" },
     ],
   },
   {
-    title: "People & team",
+    get title() { return tr("People & team"); },
     tiles: [
-      { href: "/more/people", title: "People", ios: "person.2.fill", android: "group", color: "#22a35a", module: "people" },
-      { href: "/more/hrm", title: "HRM", ios: "person.text.rectangle.fill", android: "badge", color: "#7c5cfc", module: "hrm" },
+      { href: "/more/people", get title() { return tr("People"); }, ios: "person.2.fill", android: "group", color: "#22a35a", module: "people" },
+      { href: "/more/hrm", get title() { return tr("HRM"); }, ios: "person.text.rectangle.fill", android: "badge", color: "#7c5cfc", module: "hrm" },
     ],
   },
   {
-    title: "Channels",
+    get title() { return tr("Channels"); },
     tiles: [
-      { href: "/more/records/store", title: "Store", ios: "storefront.fill", android: "storefront", color: "#7c5cfc", module: "store" },
-      { href: "/more/records/sms", title: "SMS", ios: "message.fill", android: "sms", color: "#e39b2b", module: "sms" },
+      { href: "/more/records/store", get title() { return tr("Store"); }, ios: "storefront.fill", android: "storefront", color: "#7c5cfc", module: "store" },
+      { href: "/more/records/sms", get title() { return tr("SMS"); }, ios: "message.fill", android: "sms", color: "#e39b2b", module: "sms" },
     ],
   },
   {
-    title: "App",
+    get title() { return tr("App"); },
     tiles: [
-      { href: "/sync", title: "Sync", ios: "arrow.triangle.2.circlepath", android: "sync", color: "#3b82f6" },
-      { href: "/settings", title: "Settings", ios: "gearshape.fill", android: "settings", color: "#6b7280" },
+      { href: "/sync", get title() { return tr("Sync"); }, ios: "arrow.triangle.2.circlepath", android: "sync", color: "#3b82f6" },
+      { href: "/settings", get title() { return tr("Settings"); }, ios: "gearshape.fill", android: "settings", color: "#6b7280" },
     ],
   },
 ];
@@ -67,8 +64,6 @@ const sections: Section[] = [
 export default function MoreScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const client = useQueryClient();
-  const setActorId = useActor((state) => state.setActorId);
   const session = useAppSession();
   const stock = useSavedStock();
   const pack = usePackage();
@@ -82,26 +77,7 @@ export default function MoreScreen() {
     }))
     .filter((section) => section.tiles.length > 0);
 
-  async function signOut() {
-    await authClient.signOut();
-    await clearOfflineSession();
-    client.clear();
-    setActorId(null);
-    router.replace("/login");
-  }
-
-  async function openAnotherStock() {
-    await clearTenantSlug();
-    await clearOfflineSession();
-    try {
-      await authClient.signOut();
-    } catch {
-      // The saved stock is already cleared, so the next screen can attach a different one.
-    }
-    client.clear();
-    setActorId(null);
-    router.replace("/login");
-  }
+  const { leave, sheet } = useLeaveStock();
 
   let tileIndex = 0;
 
@@ -119,8 +95,7 @@ export default function MoreScreen() {
             <SymbolView name={{ ios: "person.fill", android: "person", web: "person" }} tintColor={colors.brand} size={24} />
           </View>
           <View className="flex-1">
-            <Text style={{ color: colors.ink }} className="text-lg font-bold" numberOfLines={1}>
-              Selam, {name}
+            <Text style={{ color: colors.ink }} className="text-lg font-bold" numberOfLines={1}>{tr("Selam, {name}", { name })}
             </Text>
             <Text style={{ color: colors.muted }} className="text-[13px]" numberOfLines={1}>
               {stock ? `${stock} · ${session.data?.user.email ?? ""}` : session.data?.user.email}
@@ -140,7 +115,7 @@ export default function MoreScreen() {
                 return (
                   <Appear key={tile.href} index={index} style={{ width: "31.5%", marginBottom: 12 }}>
                     <PressableScale
-                      accessibilityLabel={tile.title === "Settings" ? t("settings") : tile.title}
+                      accessibilityLabel={tile.title}
                       onPress={() => router.push(tile.href as never)}
                       contentStyle={[shadow, { backgroundColor: colors.card }]}
                       className="min-h-[108px] items-center justify-center rounded-2xl px-2 py-4"
@@ -151,7 +126,7 @@ export default function MoreScreen() {
                         size={32}
                       />
                       <Text style={{ color: colors.ink }} className="mt-3 text-center text-[13px] leading-[17px]" numberOfLines={2}>
-                        {tile.title === "Settings" ? t("settings") : tile.title}
+                        {tile.title}
                       </Text>
                     </PressableScale>
                   </Appear>
@@ -162,16 +137,15 @@ export default function MoreScreen() {
         ))}
 
         <View className="gap-2.5">
-          <Text style={{ color: colors.muted }} className="px-1 text-[12px] font-bold uppercase tracking-[0.08em]">
-            Account
-          </Text>
+          <Text style={{ color: colors.muted }} className="px-1 text-[12px] font-bold uppercase tracking-[0.08em]">{tr("Account")}</Text>
           <View style={[shadow, { backgroundColor: colors.card }]} className="overflow-hidden rounded-2xl">
-            <AccountRow label="Open a different stock" ios="arrow.triangle.2.circlepath" android="sync_alt" color={colors.ink} onPress={() => void openAnotherStock()} />
+            <AccountRow label={tr("Open a different stock")} ios="arrow.triangle.2.circlepath" android="sync_alt" color={colors.ink} onPress={() => void leave({ otherStock: true })} />
             <View style={{ backgroundColor: colors.line }} className="mx-4 h-px" />
-            <AccountRow label="Sign out" ios="rectangle.portrait.and.arrow.right" android="logout" color="#ef5350" onPress={() => void signOut()} />
+            <AccountRow label={tr("Sign out")} ios="rectangle.portrait.and.arrow.right" android="logout" color="#ef5350" onPress={() => void leave()} />
           </View>
         </View>
       </ScrollView>
+      {sheet}
     </View>
   );
 }

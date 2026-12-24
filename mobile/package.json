@@ -8,7 +8,6 @@
     "@shopify/flash-list": "^2.3.3",
     "@tanstack/react-query": "^5.108.7",
     "better-auth": "^1.7.30",
-    "drizzle-orm": "^0.45.4",
     "expo": "~58.1.2",
     "expo-audio": "~58.0.12",
     "expo-background-task": "~58.0.15",
@@ -56,7 +55,9 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "lint": "expo lint",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "vitest run --config vitest.e2e.config.ts"
   },
   "private": true
 }

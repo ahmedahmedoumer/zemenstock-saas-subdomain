@@ -17,6 +17,7 @@ import {
   type AccountExportColumn,
 } from "@/lib/account-export";
 import { money, prettyDay } from "@/lib/format";
+import { tr } from "@/lib/i18n-text";
 import { exportCsv, exportPdf } from "@/lib/table-file";
 
 function AccountDetailScreen() {
@@ -33,14 +34,14 @@ function AccountDetailScreen() {
 
   useEffect(() => {
     navigation.setOptions({
-      title: bank?.name ?? "Account",
+      title: bank?.name ?? tr("Account"),
       headerLeft: () => <MoreBackButton />,
     });
   }, [bank?.name, navigation]);
 
   if (banks.isPending || ledger.isPending) return <Loading />;
-  if (banks.isError) return <Message title="Could not load this account" detail={banks.error.message} />;
-  if (!bank) return <Message title="Account not found" detail="This account is not on the list." />;
+  if (banks.isError) return <Message title={tr("Could not load this account")} detail={banks.error.message} />;
+  if (!bank) return <Message title={tr("Account not found")} detail={tr("This account is not on the list.")} />;
 
   function toggleColumn(column: string) {
     setSelected((current) =>
@@ -62,7 +63,7 @@ function AccountDetailScreen() {
       return null;
     }
     return {
-      title: `${bank?.name ?? "Account"} transactions`,
+      title: tr("{name} transactions", { name: bank?.name ?? tr("Account") }),
       headers: accountExportHeaders(chosen),
       rows: accountExportRows(rows, banks.data ?? [], chosen),
     };
@@ -73,7 +74,7 @@ function AccountDetailScreen() {
       <View style={shadow} className="rounded-2xl bg-card px-4 py-3">
         <Text className="text-lg font-semibold text-ink">{bank.name}</Text>
         <Text className="text-sm text-muted">
-          {bank.kind === "cash" ? "Cash" : "Bank"} · {bank.accountNumber || "No number"}
+          {bank.kind === "cash" ? tr("Cash") : tr("Bank")} · {bank.accountNumber || tr("No number")}
         </Text>
         <Text className={`mt-2 text-base font-semibold ${bank.balance < 0 ? "text-bad" : "text-ink"}`}>{money(bank.balance)}</Text>
       </View>
@@ -87,19 +88,19 @@ function AccountDetailScreen() {
           setExportOpen(true);
         }}
       />
-      {rows.length === 0 ? <Text className="text-sm text-muted">No payments have been posted to this account yet.</Text> : null}
+      {rows.length === 0 ? <Text className="text-sm text-muted">{tr("No payments have been posted to this account yet.")}</Text> : null}
       {rows.map((row) => (
         <View key={row.id} style={shadow} className="rounded-2xl bg-card px-4 py-3">
           <Text className="text-base font-semibold text-ink">{row.reference}</Text>
           <Text className="text-sm text-muted">
-            {label(row.source)} · {row.partyName} · {row.method === "bank" ? "Transfer" : "Cash"} · {row.direction === "in" ? "In" : "Out"} · {money(row.amount)}
+            {label(row.source)} · {row.partyName} · {row.method === "bank" ? tr("Transfer") : tr("Cash")} · {row.direction === "in" ? tr("In") : tr("Out")} · {money(row.amount)}
           </Text>
           <Text className="text-sm text-muted">{prettyDay(row.createdAt)}</Text>
         </View>
       ))}
       <ExportColumnsSheet
         visible={exportOpen}
-        title="Export transactions"
+        title={tr("Export transactions")}
         columns={[...accountExportColumns]}
         selected={selected}
         error={exportError}
@@ -126,11 +127,11 @@ function AccountDetailScreen() {
 }
 
 function label(source: string) {
-  if (source === "sale") return "Sale";
-  if (source === "purchase") return "Purchase";
-  if (source === "expense") return "Expense";
-  if (source === "sale-return") return "Sale return";
-  if (source === "purchase-return") return "Purchase return";
+  if (source === "sale") return tr("Sale");
+  if (source === "purchase") return tr("Purchase");
+  if (source === "expense") return tr("Expense");
+  if (source === "sale-return") return tr("Sale return");
+  if (source === "purchase-return") return tr("Purchase return");
   return source;
 }
 

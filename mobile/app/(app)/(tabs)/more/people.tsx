@@ -18,6 +18,7 @@ import {
   updatePerson,
 } from "@/lib/api";
 import { money } from "@/lib/format";
+import { tr } from "@/lib/i18n-text";
 import type { PermissionGroup } from "@/lib/permissions";
 import { queryKeys, usePeople, useWarehouses } from "@/lib/queries";
 import { peopleImport } from "@/lib/samples";
@@ -25,9 +26,9 @@ import { readPermissionGroups } from "@/lib/roles";
 import { exportPdf } from "@/lib/table-file";
 
 const roles: { id: PersonRole; label: string }[] = [
-  { id: "customer", label: "Customers" },
-  { id: "supplier", label: "Suppliers" },
-  { id: "user", label: "Users" },
+  { id: "customer", get label() { return tr("Customers"); } },
+  { id: "supplier", get label() { return tr("Suppliers"); } },
+  { id: "user", get label() { return tr("Users"); } },
 ];
 
 type Draft = {
@@ -178,15 +179,15 @@ function PeopleScreen() {
   const formTitle =
     role === "user"
       ? editing
-        ? "Edit user"
-        : "New user"
+        ? tr("Edit user")
+        : tr("New user")
       : role === "customer"
         ? editing
-          ? "Edit customer"
-          : "New customer"
+          ? tr("Edit customer")
+          : tr("New customer")
         : editing
-          ? "Edit supplier"
-          : "New supplier";
+          ? tr("Edit supplier")
+          : tr("New supplier");
 
   return (
     <View className="flex-1 bg-canvas">
@@ -200,7 +201,7 @@ function PeopleScreen() {
       <TextInput
         value={query}
         onChangeText={setQuery}
-        placeholder="Search"
+        placeholder={tr("Search")}
         placeholderTextColor="#9aa3b5"
         className="mx-4 mt-3 rounded-xl border border-line bg-card px-3 py-3 text-base text-ink"
       />
@@ -219,7 +220,7 @@ function PeopleScreen() {
         </View>
       ) : null}
       {people.isPending ? <Loading /> : null}
-      {people.isError ? <Message title="Could not load people" detail={people.error.message} /> : null}
+      {people.isError ? <Message title={tr("Could not load people")} detail={people.error.message} /> : null}
       {people.isSuccess ? (
         <FlashList
           style={{ flex: 1 }}
@@ -232,7 +233,7 @@ function PeopleScreen() {
             if (pages.hasMore) pages.loadMore();
           }}
           onEndReachedThreshold={0.4}
-          ListEmptyComponent={<Message title={role === "user" ? "No users yet" : "No one in this list"} fill={false} />}
+          ListEmptyComponent={<Message title={role === "user" ? tr("No users yet") : tr("No one in this list")} fill={false} />}
           renderItem={({ item }) => (
             <PersonRow
               person={item}
@@ -247,32 +248,32 @@ function PeopleScreen() {
         <Fab onPress={openCreate} />
       </ActionBar>
       <FormSheet visible={open} title={formTitle} onClose={() => setOpen(false)}>
-        <Field label="Name" value={draft.name} onChangeText={(name) => setDraft((current) => ({ ...current, name }))} placeholder="Name" />
-        <Field label="Phone" value={draft.phone} onChangeText={(phone) => setDraft((current) => ({ ...current, phone }))} placeholder="Optional" />
+        <Field label={tr("Name")} value={draft.name} onChangeText={(name) => setDraft((current) => ({ ...current, name }))} placeholder={tr("Name")} />
+        <Field label={tr("Phone")} value={draft.phone} onChangeText={(phone) => setDraft((current) => ({ ...current, phone }))} placeholder={tr("Optional")} />
         <Field
-          label="Email"
+          label={tr("Email")}
           value={draft.email}
           onChangeText={(email) => setDraft((current) => ({ ...current, email }))}
           keyboard="email-address"
-          placeholder="Optional"
+          placeholder={tr("Optional")}
         />
         {role === "user" ? (
           <>
             <Field
-              label="Password (optional)"
+              label={tr("Password (optional)")}
               value={draft.password}
               onChangeText={(password) => setDraft((current) => ({ ...current, password }))}
               secure
-              placeholder={editing ? "Leave blank to keep current" : "Optional · min 8 if set"}
+              placeholder={editing ? tr("Leave blank to keep current") : tr("Optional · min 8 if set")}
             />
             <Field
-              label="Telegram username"
+              label={tr("Telegram username")}
               value={draft.telegramUsername}
               onChangeText={(telegramUsername) => setDraft((current) => ({ ...current, telegramUsername }))}
-              placeholder="@username"
+              placeholder={tr("@username")}
             />
-            <Text className="text-xs text-muted">Used to match this user in the Telegram mini app.</Text>
-            <Text className="text-sm font-medium text-muted">Role (permission group) · optional</Text>
+            <Text className="text-xs text-muted">{tr("Used to match this user in the Telegram mini app.")}</Text>
+            <Text className="text-sm font-medium text-muted">{tr("Role (permission group) · optional")}</Text>
             <View className="flex-row flex-wrap gap-2">
               {groups.map((group) => {
                 const selected = draft.permissionGroupId === group.id;
@@ -287,8 +288,8 @@ function PeopleScreen() {
                 );
               })}
             </View>
-            <Text className="text-xs text-muted">Each role is a set of permissions (view, create, edit, delete).</Text>
-            <Text className="text-sm font-medium text-muted">Warehouses · optional</Text>
+            <Text className="text-xs text-muted">{tr("Each role is a set of permissions (view, create, edit, delete).")}</Text>
+            <Text className="text-sm font-medium text-muted">{tr("Warehouses · optional")}</Text>
             <Pressable
               onPress={() =>
                 setDraft((current) => ({
@@ -299,8 +300,8 @@ function PeopleScreen() {
               }
               className={`rounded-xl border px-3 py-3 ${draft.allWarehouses ? "border-brand bg-tint" : "border-line bg-card"}`}
             >
-              <Text className="text-base font-semibold text-ink">All warehouses</Text>
-              <Text className="text-xs text-muted">Assign every warehouse, including ones added later.</Text>
+              <Text className="text-base font-semibold text-ink">{tr("All warehouses")}</Text>
+              <Text className="text-xs text-muted">{tr("Assign every warehouse, including ones added later.")}</Text>
             </Pressable>
             {!draft.allWarehouses
               ? (warehouses.data ?? []).map((warehouse) => {
@@ -312,19 +313,19 @@ function PeopleScreen() {
                       className={`rounded-xl border px-3 py-3 ${selected ? "border-brand bg-tint" : "border-line bg-card"}`}
                     >
                       <Text className="text-base font-semibold text-ink">{warehouse.name}</Text>
-                      <Text className="text-xs text-muted">{selected ? "Assigned" : "Tap to assign"}</Text>
+                      <Text className="text-xs text-muted">{selected ? tr("Assigned") : tr("Tap to assign")}</Text>
                     </Pressable>
                   );
                 })
               : null}
-            <Text className="text-xs text-muted">Optional on mobile. Use the web app to require warehouse assignment.</Text>
+            <Text className="text-xs text-muted">{tr("Optional on mobile. Use the web app to require warehouse assignment.")}</Text>
           </>
         ) : null}
         {error ? <Notice text={error} /> : null}
-        <Button label={saveMutation.isPending ? "Saving..." : "Save"} disabled={saveMutation.isPending || removeMutation.isPending} onPress={save} />
+        <Button label={saveMutation.isPending ? tr("Saving...") : tr("Save")} disabled={saveMutation.isPending || removeMutation.isPending} onPress={save} />
         {editing && !people.data?.find((person) => person.id === draft.id)?.owner ? (
           <Button
-            label={removeMutation.isPending ? "Deleting..." : "Delete"}
+            label={removeMutation.isPending ? tr("Deleting...") : tr("Delete")}
             tone="plain"
             disabled={saveMutation.isPending || removeMutation.isPending}
             onPress={() => {
@@ -337,7 +338,7 @@ function PeopleScreen() {
       {role !== "user" ? (
         <ImportSheet
           visible={importing}
-          title={role === "customer" ? "Import customers" : "Import suppliers"}
+          title={role === "customer" ? tr("Import customers") : tr("Import suppliers")}
           columns={sample.columns}
           sampleName={sample.name}
           sampleCsv={sample.csv}
@@ -382,12 +383,12 @@ function PersonRow({
                     </Text>
                     {person.owner ? (
                       <View className="rounded-full bg-[#eef2ff] px-2 py-0.5">
-                        <Text className="text-[10px] font-bold uppercase tracking-wide text-brand">Owner</Text>
+                        <Text className="text-[10px] font-bold uppercase tracking-wide text-brand">{tr("Owner")}</Text>
                       </View>
                     ) : null}
                   </View>
                   <Text className="mt-0.5 text-sm text-muted" numberOfLines={1}>
-                    {person.email || person.phone || "No contact"}
+                    {person.email || person.phone || tr("No contact")}
                   </Text>
                 </View>
               </View>
@@ -400,16 +401,16 @@ function PersonRow({
                     size={12}
                   />
                   <Text className={`text-[12px] font-semibold ${telegram ? "text-[#1b5e20]" : "text-muted"}`}>
-                    {telegram ?? "No Telegram"}
+                    {telegram ?? tr("No Telegram")}
                   </Text>
                 </View>
                 <View className="rounded-full bg-[#f3f4f6] px-2.5 py-1">
-                  <Text className="text-[12px] font-semibold text-ink">{groupName || "No role"}</Text>
+                  <Text className="text-[12px] font-semibold text-ink">{groupName || tr("No role")}</Text>
                 </View>
               </View>
 
               <Text className="mt-2 text-[12px] text-muted" numberOfLines={1}>
-                {person.warehouseName || (person.allWarehouses ? "All warehouses" : "No warehouse")}
+                {person.warehouseName || (person.allWarehouses ? tr("All warehouses") : tr("No warehouse"))}
               </Text>
             </View>
           </View>
@@ -424,8 +425,8 @@ function PersonRow({
         <View className="flex-row items-center justify-between gap-2">
           <Text className="flex-1 text-base font-bold text-ink">{person.name}</Text>
         </View>
-        <Text className="mt-0.5 text-sm text-muted">{person.phone || person.email || "No contact"}</Text>
-        <Text className="mt-2 text-sm font-semibold text-ink">Due {money(person.due)}</Text>
+        <Text className="mt-0.5 text-sm text-muted">{person.phone || person.email || tr("No contact")}</Text>
+        <Text className="mt-2 text-sm font-semibold text-ink">{tr("Due {due}", { due: money(person.due) })}</Text>
       </PressableScale>
     </View>
   );

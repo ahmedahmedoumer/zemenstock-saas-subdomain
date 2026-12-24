@@ -8,6 +8,7 @@ import { FormSheet } from "@/components/form-sheet";
 import { Button, Field, Loading, Message, Notice, shadow } from "@/components/ui";
 import { Holiday, createHoliday, deleteHoliday, getHolidays, updateHoliday } from "@/lib/api";
 import { day, prettyDay } from "@/lib/format";
+import { tr } from "@/lib/i18n-text";
 
 function HolidaysScreen() {
   const client = useQueryClient();
@@ -66,14 +67,14 @@ function HolidaysScreen() {
   }
 
   if (holidays.isPending) return <Loading />;
-  if (holidays.isError) return <Message title="Could not load holidays" detail={holidays.error.message} />;
+  if (holidays.isError) return <Message title={tr("Could not load holidays")} detail={holidays.error.message} />;
 
   return (
     <View className="flex-1 bg-canvas">
       <ScrollView contentContainerClassName="gap-3 p-4 pb-28">
-        <Text className="text-sm text-muted">A holiday is paid. If attendance is not entered on that date, the day is skipped and is not counted as absent.</Text>
+        <Text className="text-sm text-muted">{tr("A holiday is paid. If attendance is not entered on that date, the day is skipped and is not counted as absent.")}</Text>
         {error ? <Notice text={error} /> : null}
-        {(holidays.data ?? []).length === 0 ? <Text className="text-sm text-muted">No holidays yet.</Text> : null}
+        {(holidays.data ?? []).length === 0 ? <Text className="text-sm text-muted">{tr("No holidays yet.")}</Text> : null}
         {(holidays.data ?? []).map((item) => (
           <View key={item.id} style={shadow} className="flex-row items-center justify-between rounded-2xl bg-card px-4 py-3">
             <View>
@@ -82,10 +83,10 @@ function HolidaysScreen() {
             </View>
             <View className="flex-row gap-3">
               <Pressable onPress={() => openEdit(item)}>
-                <Text className="font-semibold text-brand">Edit</Text>
+                <Text className="font-semibold text-brand">{tr("Edit")}</Text>
               </Pressable>
               <Pressable disabled={remove.isPending} onPress={() => remove.mutate(item.id)}>
-                <Text className="font-semibold text-bad">Delete</Text>
+                <Text className="font-semibold text-bad">{tr("Delete")}</Text>
               </Pressable>
             </View>
           </View>
@@ -94,13 +95,13 @@ function HolidaysScreen() {
       <ActionBar>
         <Fab onPress={openCreate} />
       </ActionBar>
-      <FormSheet visible={open} title={editing ? "Edit holiday" : "Create holiday"} onClose={() => setOpen(false)}>
-        <Field label="Name" value={name} onChangeText={setName} placeholder="Holiday name" />
-        <DateField label={editing ? "Date" : "From"} value={from} onChange={setFrom} />
-        {editing ? null : <DateField label="To" value={to} onChange={setTo} />}
+      <FormSheet visible={open} title={editing ? tr("Edit holiday") : tr("Create holiday")} onClose={() => setOpen(false)}>
+        <Field label={tr("Name")} value={name} onChangeText={setName} placeholder={tr("Holiday name")} />
+        <DateField label={editing ? tr("Date") : tr("From")} value={from} onChange={setFrom} />
+        {editing ? null : <DateField label={tr("To")} value={to} onChange={setTo} />}
         {error ? <Notice text={error} /> : null}
         <Button
-          label={save.isPending ? "Saving…" : "Save holiday"}
+          label={save.isPending ? tr("Saving…") : tr("Save holiday")}
           disabled={save.isPending || name.trim().length < 2}
           onPress={() => save.mutate()}
         />

@@ -4,6 +4,7 @@ import { Pressable, ScrollView, Text, View } from "react-native";
 import { BottomSheet } from "@/components/motion";
 import { NamedRecord, Product, Trade } from "@/lib/api";
 import { money } from "@/lib/format";
+import { tr } from "@/lib/i18n-text";
 import { usePackage } from "@/lib/package";
 import { useAdjustments, useProducts, usePurchases, useSales, useTransfers } from "@/lib/queries";
 import { isLowStock, quantityOf } from "@/lib/stock";
@@ -103,7 +104,7 @@ function NotificationsSheet({
     rows.push({
       key: `stock-${product.id}`,
       title: product.name,
-      detail: `Stock alert · ${low?.warehouseName ?? product.warehouseName} · qty ${quantityOf(product, "")}`,
+      detail: tr("Stock alert · {warehouseName} · {qty} left", { warehouseName: low?.warehouseName ?? product.warehouseName, qty: quantityOf(product, "") }),
       at: 0,
       onPress: () => (canSell ? onReorder(product.id, low?.warehouseId ?? product.warehouseId) : onOpen(`/products/${product.id}`)),
     });
@@ -113,7 +114,7 @@ function NotificationsSheet({
       rows.push({
         key: `sale-${sale.id}`,
         title: sale.reference,
-        detail: `Sale · ${sale.partyName} · ${money(sale.grandTotal)}`,
+        detail: tr("Sale · {partyName} · {grandTotal}", { partyName: sale.partyName, grandTotal: money(sale.grandTotal) }),
         at: Date.parse(sale.date) || 0,
         onPress: () => onOpen(`/sales/${sale.id}`),
       });
@@ -124,7 +125,7 @@ function NotificationsSheet({
       rows.push({
         key: `purchase-${purchase.id}`,
         title: purchase.reference,
-        detail: `Purchase · ${purchase.partyName} · ${money(purchase.grandTotal)}`,
+        detail: tr("Purchase · {partyName} · {grandTotal}", { partyName: purchase.partyName, grandTotal: money(purchase.grandTotal) }),
         at: Date.parse(purchase.date) || 0,
         onPress: () => onOpen(`/purchases/${purchase.id}`),
       });
@@ -134,8 +135,8 @@ function NotificationsSheet({
     for (const adjustment of adjustments.slice(0, 8)) {
       rows.push({
         key: `adj-${adjustment.id}`,
-        title: adjustment.reference ?? "Adjustment",
-        detail: `Adjustment · ${adjustment.warehouseName ?? ""}`,
+        title: adjustment.reference ?? tr("Adjustment"),
+        detail: tr("Adjustment · {warehouseName}", { warehouseName: adjustment.warehouseName ?? "" }),
         at: Date.parse(adjustment.createdAt ?? "") || 0,
         onPress: () => onOpen(`/more/records/adjustments/${adjustment.id}`),
       });
@@ -145,8 +146,8 @@ function NotificationsSheet({
     for (const transfer of transfers.slice(0, 8)) {
       rows.push({
         key: `tr-${transfer.id}`,
-        title: transfer.reference ?? "Transfer",
-        detail: `Transfer · ${transfer.fromWarehouseName ?? ""} → ${transfer.toWarehouseName ?? ""} · ${transfer.status ?? ""}`,
+        title: transfer.reference ?? tr("Transfer"),
+        detail: tr("Transfer · {fromWarehouseName} → {toWarehouseName} · {status}", { fromWarehouseName: transfer.fromWarehouseName ?? "", toWarehouseName: transfer.toWarehouseName ?? "", status: tr(transfer.status ?? "") }),
         at: Date.parse(transfer.createdAt ?? "") || 0,
         onPress: () => onOpen(`/more/records/transfers/${transfer.id}`),
       });
@@ -157,10 +158,10 @@ function NotificationsSheet({
   return (
     <BottomSheet visible={visible} onClose={onClose} fill>
       <View className="flex-1 px-4">
-        <Text className="text-xl font-bold text-ink">Notifications</Text>
-        <Text className="mb-3 mt-1 text-sm text-muted">Sales, purchases, adjustments, transfers, and stock alerts</Text>
+        <Text className="text-xl font-bold text-ink">{tr("Notifications")}</Text>
+        <Text className="mb-3 mt-1 text-sm text-muted">{tr("Sales, purchases, adjustments, transfers, and stock alerts")}</Text>
         <ScrollView className="flex-1" contentContainerClassName="pb-4">
-          {rows.length === 0 ? <Text className="py-8 text-center text-sm text-muted">No notifications yet.</Text> : null}
+          {rows.length === 0 ? <Text className="py-8 text-center text-sm text-muted">{tr("No notifications yet.")}</Text> : null}
           {rows.slice(0, 24).map((row) => (
             <Pressable key={row.key} onPress={row.onPress} className="border-t border-line py-3 active:opacity-70">
               <Text className="text-[15px] font-semibold text-ink">{row.title}</Text>

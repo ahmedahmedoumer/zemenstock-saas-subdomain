@@ -10,6 +10,7 @@ import { SelectField } from "@/components/select-field";
 import { Button, Field, FormFooter, Loading, Message, Notice, shadow } from "@/components/ui";
 import { PaymentStatus, Product, Trade, TradeInput, createPurchase, createSale, getBanks, getCompanySettings, getPurchase, getSale, updatePurchase, updateSale, uploadPayslip } from "@/lib/api";
 import { day, money } from "@/lib/format";
+import { tr } from "@/lib/i18n-text";
 import { warehouseQty } from "@/lib/stock";
 import { queryKeys, useProducts, useWarehouses } from "@/lib/queries";
 import { useScanPref } from "@/lib/scan-pref";
@@ -172,11 +173,11 @@ export function TradeEditor({
       if (overAlert.current === lineKey) overAlert.current = "";
       return;
     }
-    const text = `${name} only has ${max.toFixed(2)} in this warehouse. Quantity set to ${max.toFixed(2)}.`;
+    const text = tr("{name} only has {qty} in this warehouse. Quantity set to {qty}.", { name, qty: max.toFixed(2) });
     setError(text);
     if (overAlert.current === lineKey) return;
     overAlert.current = lineKey;
-    Alert.alert("Not enough stock", text);
+    Alert.alert(tr("Not enough stock"), text);
   }
 
   function withProduct(line: Line, product: Product | undefined, productId: string, qty = 1): Line {
@@ -209,8 +210,8 @@ export function TradeEditor({
   function scanProduct(code: string): ScanFeedback {
     const needle = code.toLowerCase();
     const product = (products.data ?? []).find((item) => item.code.trim().toLowerCase() === needle);
-    if (!product) return { ok: false, text: `No product with code ${code}` };
-    if (kind === "sale" && !warehouseId) return { ok: false, text: "Choose a warehouse before scanning." };
+    if (!product) return { ok: false, text: tr("No product with code {code}", { code }) };
+    if (kind === "sale" && !warehouseId) return { ok: false, text: tr("Choose a warehouse before scanning.") };
     const existing = lines.find((line) => line.productId === product.id);
     let qty = existing ? (Number(existing.qty) || 0) + 1 : 1;
     let limited = "";
@@ -232,7 +233,7 @@ export function TradeEditor({
         ? current.map((line) => (line.key === blank.key ? withProduct(line, product, product.id, qty) : line))
         : [...current, withProduct(blankLine(), product, product.id, qty)],
     );
-    return limited ? { ok: false, text: limited } : { ok: true, text: `Added ${product.name}` };
+    return limited ? { ok: false, text: limited } : { ok: true, text: tr("Added {name}", { name: product.name }) };
   }
 
   async function submit() {
@@ -341,7 +342,7 @@ export function TradeEditor({
         title: product.name,
         subtitle:
           kind === "sale" && warehouseId
-            ? `${warehouseQty(product, warehouseId).toFixed(2)} ${tradeUnit(product, kind)} in stock`
+            ? tr("{qty} {unit} in stock", { qty: warehouseQty(product, warehouseId).toFixed(2), unit: tradeUnit(product, kind) })
             : `${product.code} · ${product.totalQty} ${tradeUnit(product, kind)}`,
       }));
   };
@@ -363,26 +364,26 @@ export function TradeEditor({
   }
 
   if (editingId && existing.isPending) return <Loading />;
-  if (editingId && (existing.isError || !existing.data)) return <Message title="Could not load this document" detail={existing.error?.message} />;
+  if (editingId && (existing.isError || !existing.data)) return <Message title={tr("Could not load this document")} detail={existing.error?.message} />;
 
   return (
     <View className="flex-1 bg-canvas">
       <ScrollView className="flex-1" contentContainerClassName="gap-4 p-4 pb-6" keyboardShouldPersistTaps="handled">
-        <Field label="Date" value={date} placeholder="YYYY-MM-DD" onChangeText={setDate} />
+        <Field label={tr("Date")} value={date} placeholder={tr("YYYY-MM-DD")} onChangeText={setDate} />
         <PartyField role={kind === "sale" ? "customer" : "supplier"} value={partyId} onChange={setPartyId} />
         <SelectField
-          label="Warehouse"
+          label={tr("Warehouse")}
           value={warehouseId}
-          placeholder="Choose a warehouse"
+          placeholder={tr("Choose a warehouse")}
           options={(warehouses.data ?? []).map((warehouse) => ({ id: warehouse.id, title: warehouse.name }))}
           onChange={chooseWarehouse}
         />
         <View className="gap-1.5">
-          <Text className="text-sm font-medium text-muted">Product</Text>
+          <Text className="text-sm font-medium text-muted">{tr("Product")}</Text>
           <TextInput
             value={productQuery}
             onChangeText={setProductQuery}
-            placeholder="Scan or search by code or name"
+            placeholder={tr("Scan or search by code or name")}
             placeholderTextColor="#9aa3b5"
             className="rounded-xl border border-line bg-card px-3 py-3 text-base text-ink"
           />
@@ -399,9 +400,9 @@ export function TradeEditor({
                       if (kind === "sale" && !allowNegativeSale) {
                         const max = saleRoom(product, existing?.key ?? "", warehouseId, lines);
                         if (max <= 0 || qty > max) {
-                          const text = `${product.name} only has ${max.toFixed(2)} in this warehouse. Quantity set to ${max.toFixed(2)}.`;
+                          const text = tr("{name} only has {qty} in this warehouse. Quantity set to {qty}.", { name: product.name, qty: max.toFixed(2) });
                           setError(text);
-                          Alert.alert("Not enough stock", text);
+                          Alert.alert(tr("Not enough stock"), text);
                           if (max <= 0) return;
                         }
                         qty = Math.min(qty, max);
@@ -421,8 +422,8 @@ export function TradeEditor({
                 ))
             : null}
         </View>
-        <Text className="text-sm font-semibold text-ink">Order items</Text>
-        {lines.length === 0 ? <Text className="text-sm text-muted">No products yet. Search or scan to add one.</Text> : null}
+        <Text className="text-sm font-semibold text-ink">{tr("Order items")}</Text>
+        {lines.length === 0 ? <Text className="text-sm text-muted">{tr("No products yet. Search or scan to add one.")}</Text> : null}
         {lines.map((line) => {
           const product = catalog.get(line.productId);
           const stock = product ? (kind === "sale" && warehouseId ? warehouseQty(product, warehouseId) : product.totalQty) : 0;
@@ -432,21 +433,21 @@ export function TradeEditor({
               <View className="flex-row items-start justify-between gap-3">
                 <View className="min-w-0 flex-1">
                   <Text className="text-base font-semibold text-ink" numberOfLines={2}>
-                    {product?.name || line.name || "Product"}
+                    {product?.name || line.name || tr("Product")}
                   </Text>
                   <Text className="text-sm text-muted" numberOfLines={1}>
-                    {product ? `${product.code} · ${tradeUnit(product, kind) || "unit"}` : "Choose a product"}
+                    {product ? `${product.code} · ${tradeUnit(product, kind) || tr("unit")}` : tr("Choose a product")}
                   </Text>
                 </View>
-                <Pressable accessibilityLabel="Remove" onPress={() => setLines((current) => current.filter((item) => item.key !== line.key))}>
-                  <Text className="text-sm font-semibold text-bad">Remove</Text>
+                <Pressable accessibilityLabel={tr("Remove")} onPress={() => setLines((current) => current.filter((item) => item.key !== line.key))}>
+                  <Text className="text-sm font-semibold text-bad">{tr("Remove")}</Text>
                 </Pressable>
               </View>
               {!product ? (
                 <SelectField
-                  label="Product"
+                  label={tr("Product")}
                   value={line.productId || null}
-                  placeholder={kind === "sale" && !warehouseId ? "Choose a warehouse first" : "Choose a product"}
+                  placeholder={kind === "sale" && !warehouseId ? tr("Choose a warehouse first") : tr("Choose a product")}
                   options={productOptions(line.key)}
                   disabled={kind === "sale" && !warehouseId}
                   onChange={(id) => chooseProduct(line.key, id)}
@@ -455,21 +456,21 @@ export function TradeEditor({
               <View className="flex-row gap-3">
                 <View className="min-w-0 flex-1">
                   <Field
-                    label={kind === "purchase" ? "Net unit cost" : "Net unit price"}
+                    label={kind === "purchase" ? tr("Net unit cost") : tr("Net unit price")}
                     value={line.price}
                     keyboard="decimal-pad"
                     onChangeText={(price) => update(line.key, { price, ...taxPatch(product, line.qty, price, charges, line.discount) })}
                   />
                 </View>
                 <View className="min-w-0 flex-1 justify-center">
-                  <Text className="text-sm font-medium text-muted">Current stock</Text>
+                  <Text className="text-sm font-medium text-muted">{tr("Current stock")}</Text>
                   <Text className="mt-2 text-base font-semibold text-ink">{stock.toFixed(2)}</Text>
                 </View>
               </View>
               <View className="flex-row gap-3">
                 <View className="min-w-0 flex-1">
                   <Field
-                    label="Qty"
+                    label={tr("Qty")}
                     value={line.qty}
                     keyboard="decimal-pad"
                     onChangeText={(qty) => {
@@ -483,7 +484,7 @@ export function TradeEditor({
                 {charges ? (
                   <View className="min-w-0 flex-1">
                     <Field
-                      label="Discount"
+                      label={tr("Discount")}
                       value={line.discount}
                       keyboard="decimal-pad"
                       onChangeText={(discount) => update(line.key, { discount, ...taxPatch(product, line.qty, line.price, charges, discount) })}
@@ -495,15 +496,15 @@ export function TradeEditor({
                 <View className="flex-row gap-3">
                   <View className="min-w-0 flex-1">
                     <Field
-                      label="Tax"
+                      label={tr("Tax")}
                       value={line.tax}
                       keyboard="decimal-pad"
                       onChangeText={(tax) => update(line.key, { tax })}
                     />
-                    <Text className="text-xs text-muted">{line.taxType === "inclusive" ? "Inclusive" : "Exclusive"}</Text>
+                    <Text className="text-xs text-muted">{line.taxType === "inclusive" ? tr("Inclusive") : tr("Exclusive")}</Text>
                   </View>
                   <View className="min-w-0 flex-1 justify-center">
-                    <Text className="text-sm font-medium text-muted">Subtotal</Text>
+                    <Text className="text-sm font-medium text-muted">{tr("Subtotal")}</Text>
                     <Text className="mt-2 text-base font-semibold text-ink">{money(subtotal)}</Text>
                   </View>
                 </View>
@@ -516,41 +517,41 @@ export function TradeEditor({
         <View className="flex-row gap-3">
           {hideScanQr ? null : (
             <Pressable
-              accessibilityLabel="Scan barcode"
+              accessibilityLabel={tr("Scan barcode")}
               onPress={() => setScanning(true)}
               className="flex-1 flex-row items-center justify-center gap-2 rounded-xl bg-brand px-4 py-3 active:opacity-80"
             >
               <SymbolView name={{ ios: "barcode.viewfinder", android: "barcode_reader", web: "barcode_reader" }} tintColor="#ffffff" size={20} />
-              <Text className="text-base font-semibold text-white">Scan barcode</Text>
+              <Text className="text-base font-semibold text-white">{tr("Scan barcode")}</Text>
             </Pressable>
           )}
           <View className="flex-1">
-            <Button label="Add product" tone="plain" onPress={() => setLines((current) => [...current, blankLine()])} />
+            <Button label={tr("Add product")} tone="plain" onPress={() => setLines((current) => [...current, blankLine()])} />
           </View>
         </View>
         {kind === "sale" ? (
           <>
             <SelectField
-              label="Order status"
+              label={tr("Order status")}
               value={orderStatus}
-              placeholder="Completed"
+              placeholder={tr("Completed")}
               options={[
-                { id: "completed", title: "Completed", subtitle: "Stock is deducted" },
-                { id: "delivered", title: "Delivered", subtitle: "Stock is deducted" },
-                { id: "pending", title: "Pending" },
-                { id: "ordered", title: "Ordered" },
+                { id: "completed", title: tr("Completed"), subtitle: tr("Stock is deducted") },
+                { id: "delivered", title: tr("Delivered"), subtitle: tr("Stock is deducted") },
+                { id: "pending", title: tr("Pending") },
+                { id: "ordered", title: tr("Ordered") },
               ]}
               onChange={(id) => setOrderStatus(id as OrderStatus)}
             />
-            {editingId ? <Text className="text-sm text-muted">Payments stay on the list.</Text> : null}
+            {editingId ? <Text className="text-sm text-muted">{tr("Payments stay on the list.")}</Text> : null}
             {editingId ? null : <SelectField
-              label="Payment status"
+              label={tr("Payment status")}
               value={paymentStatus}
-              placeholder="Paid"
+              placeholder={tr("Paid")}
               options={[
-                { id: "pending", title: "Pending" },
-                { id: "partial", title: "Partial" },
-                { id: "paid", title: "Paid" },
+                { id: "pending", title: tr("Pending") },
+                { id: "partial", title: tr("Partial") },
+                { id: "paid", title: tr("Paid") },
               ]}
               onChange={(id) => setPaymentStatus(id as PaymentStatus)}
             />}
@@ -558,25 +559,25 @@ export function TradeEditor({
               ? legs.map((leg, index) => (
                   <View key={leg.key} className="gap-3 rounded-2xl bg-card p-4">
                     <View className="flex-row items-center justify-between">
-                      <Text className="text-sm font-semibold text-ink">Payment {index + 1}</Text>
+                      <Text className="text-sm font-semibold text-ink">{tr("Payment {index}", { index: index + 1 })}</Text>
                       {legs.length > 1 ? (
                         <Pressable onPress={() => setLegs((current) => current.filter((item) => item.key !== leg.key))}>
-                          <Text className="text-sm font-semibold text-bad">Remove</Text>
+                          <Text className="text-sm font-semibold text-bad">{tr("Remove")}</Text>
                         </Pressable>
                       ) : null}
                     </View>
                     <SelectField
-                      label="Method"
+                      label={tr("Method")}
                       value={leg.method}
-                      placeholder="Cash"
+                      placeholder={tr("Cash")}
                       options={[
-                        { id: "cash", title: "Cash" },
-                        { id: "bank", title: "Transfer" },
+                        { id: "cash", title: tr("Cash") },
+                        { id: "bank", title: tr("Transfer") },
                       ]}
                       onChange={(id) => setLegs((current) => current.map((item) => (item.key === leg.key ? { ...item, method: id as PayLeg["method"] } : item)))}
                     />
                     <Field
-                      label="Amount"
+                      label={tr("Amount")}
                       value={paymentStatus === "paid" && legs.length === 1 ? String(grandTotal) : leg.amount}
                       keyboard="decimal-pad"
                       onChangeText={(amount) => setLegs((current) => current.map((item) => (item.key === leg.key ? { ...item, amount } : item)))}
@@ -584,14 +585,14 @@ export function TradeEditor({
                     {leg.method === "bank" ? (
                       <>
                         <SelectField
-                          label="Bank"
+                          label={tr("Bank")}
                           value={leg.bankId || null}
-                          placeholder={transferBanks.length ? "Choose a bank" : "Add a bank under Accounting"}
+                          placeholder={transferBanks.length ? tr("Choose a bank") : tr("Add a bank under Accounting")}
                           options={transferBanks.map((bank) => ({ id: bank.id, title: bank.name, subtitle: money(bank.balance) }))}
                           onChange={(id) => setLegs((current) => current.map((item) => (item.key === leg.key ? { ...item, bankId: id } : item)))}
                         />
                         <Button
-                          label={leg.fileName || "Attach payslip"}
+                          label={leg.fileName || tr("Attach payslip")}
                           tone="plain"
                           onPress={() => {
                             void DocumentPicker.getDocumentAsync({ type: ["image/*", "application/pdf"], copyToCacheDirectory: true }).then((result) => {
@@ -614,7 +615,7 @@ export function TradeEditor({
               : null}
             {!editingId && paymentStatus !== "pending" ? (
               <Button
-                label="Add another payment"
+                label={tr("Add another payment")}
                 tone="plain"
                 onPress={() =>
                   setLegs((current) => [
@@ -628,55 +629,55 @@ export function TradeEditor({
         ) : (
           <>
             <SelectField
-              label="Status"
+              label={tr("Status")}
               value={orderStatus}
-              placeholder="Received"
+              placeholder={tr("Received")}
               options={[
-                { id: "received", title: "Received" },
-                { id: "pending", title: "Pending" },
-                { id: "ordered", title: "Ordered" },
+                { id: "received", title: tr("Received") },
+                { id: "pending", title: tr("Pending") },
+                { id: "ordered", title: tr("Ordered") },
               ]}
               onChange={(id) => setOrderStatus(id as OrderStatus)}
             />
             {editingId ? (
-              <Text className="text-sm text-muted">Payments stay on the list.</Text>
+              <Text className="text-sm text-muted">{tr("Payments stay on the list.")}</Text>
             ) : (
               <>
                 <SelectField
-                  label="Payment status"
+                  label={tr("Payment status")}
                   value={paymentStatus}
-                  placeholder="Unpaid"
+                  placeholder={tr("Unpaid")}
                   options={[
-                    { id: "pending", title: "Unpaid" },
-                    { id: "partial", title: "Partial" },
-                    { id: "paid", title: "Paid" },
+                    { id: "pending", title: tr("Unpaid") },
+                    { id: "partial", title: tr("Partial") },
+                    { id: "paid", title: tr("Paid") },
                   ]}
                   onChange={(id) => setPaymentStatus(id as PaymentStatus)}
                 />
                 {paymentStatus !== "pending" ? (
                   <SelectField
-                    label="Payment method"
+                    label={tr("Payment method")}
                     value={method}
-                    placeholder="Cash"
+                    placeholder={tr("Cash")}
                     options={[
-                      { id: "cash", title: "Cash" },
-                      { id: "bank", title: "Transfer" },
+                      { id: "cash", title: tr("Cash") },
+                      { id: "bank", title: tr("Transfer") },
                     ]}
                     onChange={(id) => setMethod(id as "cash" | "bank")}
                   />
                 ) : null}
-                {paymentStatus === "partial" ? <Field label="Amount paid" value={paidAmount} keyboard="decimal-pad" onChangeText={setPaidAmount} /> : null}
+                {paymentStatus === "partial" ? <Field label={tr("Amount paid")} value={paidAmount} keyboard="decimal-pad" onChangeText={setPaidAmount} /> : null}
                 {paymentStatus !== "pending" && method === "bank" ? (
                   <>
                     <SelectField
-                      label="Bank"
+                      label={tr("Bank")}
                       value={bankId}
-                      placeholder={transferBanks.length ? "Choose a bank" : "Add a bank under Accounting"}
+                      placeholder={transferBanks.length ? tr("Choose a bank") : tr("Add a bank under Accounting")}
                       options={transferBanks.map((bank) => ({ id: bank.id, title: bank.name, subtitle: money(bank.balance) }))}
                       onChange={setBankId}
                     />
                     <Button
-                      label={payslip?.name || "Attach payslip"}
+                      label={payslip?.name || tr("Attach payslip")}
                       tone="plain"
                       onPress={() => {
                         void DocumentPicker.getDocumentAsync({ type: ["image/*", "application/pdf"], copyToCacheDirectory: true }).then((result) => {
@@ -692,26 +693,26 @@ export function TradeEditor({
           </>
         )}
         <View style={shadow} className="gap-2 rounded-2xl bg-card p-4">
-          <SummaryLine label="Subtotal" value={money(total)} />
-          <SummaryLine label="Discount" value={money(discountValue)} />
-          <SummaryLine label="Grand total" value={money(grandTotal)} strong />
+          <SummaryLine label={tr("Subtotal")} value={money(total)} />
+          <SummaryLine label={tr("Discount")} value={money(discountValue)} />
+          <SummaryLine label={tr("Grand total")} value={money(grandTotal)} strong />
           {editingId ? null : (
             <>
-              <SummaryLine label="Paid" value={money(paidNow)} />
-              <SummaryLine label="Due" value={money(dueNow)} />
+              <SummaryLine label={tr("Paid")} value={money(paidNow)} />
+              <SummaryLine label={tr("Due")} value={money(dueNow)} />
             </>
           )}
         </View>
-        <Field label="Order discount" value={orderDiscount} keyboard="decimal-pad" onChangeText={setOrderDiscount} />
-        <Field label="Note" value={notes} placeholder="A few words..." onChangeText={setNotes} />
+        <Field label={tr("Order discount")} value={orderDiscount} keyboard="decimal-pad" onChangeText={setOrderDiscount} />
+        <Field label={tr("Note")} value={notes} placeholder={tr("A few words...")} onChangeText={setNotes} />
       </ScrollView>
       <FormFooter>
         {error ? <Notice text={error} /> : null}
-        <Button label={mutation.isPending ? "Saving..." : editingId ? "Save changes" : kind === "sale" ? "Save sale" : "Save purchase"} disabled={mutation.isPending} onPress={() => void submit()} />
+        <Button label={mutation.isPending ? tr("Saving...") : editingId ? tr("Save changes") : kind === "sale" ? tr("Save sale") : tr("Save purchase")} disabled={mutation.isPending} onPress={() => void submit()} />
       </FormFooter>
       <BarcodeScanner
         visible={scanning && !hideScanQr}
-        title={kind === "sale" ? "Scan for sale" : "Scan for purchase"}
+        title={kind === "sale" ? tr("Scan for sale") : tr("Scan for purchase")}
         formats="all"
         onScan={scanProduct}
         onClose={() => setScanning(false)}

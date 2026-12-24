@@ -1,8 +1,9 @@
 import { readTenantSlug } from "@/lib/tenant";
-import { closeTenantDatabase, currentDatabase, openTenantDatabase, type OfflineDatabase } from "@/lib/offline/db";
+import { closeTenantDatabase, currentDatabase, openTenantDatabase, type OfflineDatabase, type SqlRow } from "@/lib/offline/db";
 
 export type LocalSession = {
   slug: string;
+  /** Marks the stock's rows. Each stock has its own file, so its address is enough. */
   tenantId: string;
   userId: string | null;
   email: string | null;
@@ -14,69 +15,73 @@ export function currentSession() {
   return session;
 }
 
-export function setLocalSession(next: LocalSession | null) {
-  session = next;
-}
-
 export async function requireDatabase(): Promise<{ db: OfflineDatabase; session: LocalSession }> {
   const slug = session?.slug || (await readTenantSlug());
   if (!slug) throw new Error("Enter the stock address.");
-  const db = currentDatabase()?.slug === slug ? currentDatabase()! : await openTenantDatabase(slug);
-  const tenantId = session?.tenantId || slug;
-  if (!session) session = { slug, tenantId, userId: null, email: null };
-  return { db, session: { ...session, slug, tenantId } };
-}
-
-export async function bindTenant(input: { slug: string; tenantId?: string | null; userId?: string | null; email?: string | null }) {
-  const db = await openTenantDatabase(input.slug);
-  const tenantId = input.tenantId?.trim() || session?.tenantId || input.slug;
-  session = {
-    slug: input.slug,
-    tenantId,
-    userId: input.userId ?? session?.userId ?? null,
-    email: input.email ?? session?.email ?? null,
-  };
-  if (tenantId !== input.slug) {
-    await rekeyTenant(db, input.slug, tenantId);
-  }
+  const open = currentDatabase();
+  const db = open?.slug === slug ? open : await openTenantDatabase(slug);
+  if (session?.slug !== slug) session = { slug, tenantId: slug, userId: null, email: null };
   return { db, session };
 }
 
-const TENANT_TABLES = [
-  "products",
-  "categories",
-  "units",
-  "warehouses",
-  "inventory_balances",
-  "batches",
-  "people",
-  "sales",
-  "sale_items",
-  "purchases",
-  "purchase_items",
-  "stock_transfers",
-  "stock_transfer_items",
-  "stock_adjustments",
-  "stock_adjustment_items",
-  "stock_returns",
-  "stock_return_items",
-  "payments",
-  "banks",
-  "stock_movements",
-  "company_settings",
-  "entitlements_cache",
-  "reply_cache",
-  "id_map",
-  "sync_queue",
-  "sync_metadata",
-  "sync_conflicts",
-];
+export async function bindTenant(input: { slug: string; userId?: string | null; email?: string | null }) {
+  const same = session?.slug === input.slug ? session : null;
+  const next: LocalSession = {
+    slug: input.slug,
+    tenantId: input.slug,
+    userId: input.userId ?? same?.userId ?? null,
+    email: input.email ?? same?.email ?? null,
+  };
+  const db = await openTenantDatabase(input.slug);
+  if (next.userId && next.userId !== same?.userId) await claim(db, next.userId);
+  session = next;
+  return { db, session: next };
+}
 
-async function rekeyTenant(db: OfflineDatabase, from: string, to: string) {
-  if (!from || !to || from === to) return;
-  for (const table of TENANT_TABLES) {
-    await db.run(`UPDATE ${table} SET tenant_id = ? WHERE tenant_id = ?`, [to, from]).catch(() => undefined);
+/** Someone else's records leave the screens as soon as another person signs in to the same stock. */
+async function claim(db: OfflineDatabase, userId: string) {
+  const meta = await db.get<{ user_id: string | null }>("SELECT user_id FROM sync_metadata WHERE tenant_id = ?", [db.slug]);
+  if (meta?.user_id === userId) return;
+  await db.transaction(async (tx) => {
+    if (meta?.user_id) await hideRecords(tx);
+    await tx.run("UPDATE sync_metadata SET user_id = ? WHERE tenant_id = ?", [userId, tx.slug]);
+  });
+}
+
+/** The tables the server fills, by the kind of record it sends. */
+export const RECORD_TABLES = {
+  product: "products",
+  warehouse: "warehouses",
+  person: "people",
+  unit: "units",
+  bank: "banks",
+  sale: "sales",
+  purchase: "purchases",
+  payment: "payments",
+  stock_adjustment: "stock_adjustments",
+  stock_transfer: "stock_transfers",
+  sale_return: "stock_returns",
+  purchase_return: "stock_returns",
+  expense: "expenses",
+  expense_category: "expense_categories",
+} as const;
+
+export function tableOf(entityType: string): string | null {
+  if (entityType === "stock_withdrawal") return RECORD_TABLES.stock_adjustment;
+  return RECORD_TABLES[entityType as keyof typeof RECORD_TABLES] ?? null;
+}
+
+/** A record with an unsent change, or with a payment or return waiting on it. */
+export const HAS_UNSENT_CHANGE = "IN (SELECT entity_id FROM sync_queue UNION SELECT document_id FROM sync_queue WHERE document_id IS NOT NULL)";
+
+/** Hides everything the server sent and starts the next pull from the beginning, which brings back what still exists. */
+export async function hideRecords(db: OfflineDatabase) {
+  const stamped = nowIso();
+  for (const table of new Set(Object.values(RECORD_TABLES))) {
+    const waiting = table === "payments" ? " AND confirmation = 'server'" : "";
+    await db.run(`UPDATE ${table} SET deleted_at = ? WHERE deleted_at IS NULL${waiting} AND id NOT ${HAS_UNSENT_CHANGE}`, [stamped]);
   }
+  await db.run("UPDATE sync_metadata SET cursor = NULL WHERE tenant_id = ?", [db.slug]);
 }
 
 export async function releaseTenant() {
@@ -99,4 +104,28 @@ export function asText(value: unknown) {
 
 export function asBool(value: unknown) {
   return value === true || value === 1 || value === "1";
+}
+
+export function emptyToNull(value: string | null | undefined) {
+  return value?.trim() || null;
+}
+
+export function parseJson<T>(value: unknown, fallback: T): T {
+  if (typeof value !== "string" || !value) return fallback;
+  try {
+    return JSON.parse(value) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+export function groupRows(rows: SqlRow[], column: string) {
+  const groups = new Map<string, SqlRow[]>();
+  for (const row of rows) {
+    const key = String(row[column]);
+    const group = groups.get(key);
+    if (group) group.push(row);
+    else groups.set(key, [row]);
+  }
+  return groups;
 }

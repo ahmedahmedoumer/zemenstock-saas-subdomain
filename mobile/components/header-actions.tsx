@@ -3,6 +3,8 @@ import { SymbolView } from "expo-symbols";
 import { Pressable, Text, View } from "react-native";
 import { useAppNotifications } from "@/components/app-notifications";
 import { shadow } from "@/components/ui";
+import { dateTime } from "@/lib/format";
+import { tr } from "@/lib/i18n-text";
 import { useSyncStore, wireSyncStore } from "@/lib/offline/sync-store";
 import { useEffect } from "react";
 
@@ -13,6 +15,7 @@ export function HeaderActions({ tone = "card" }: { tone?: "card" | "header" }) {
   const failedCount = useSyncStore((state) => state.failedCount);
   const conflictCount = useSyncStore((state) => state.conflictCount);
   const syncing = useSyncStore((state) => state.syncing);
+  const online = useSyncStore((state) => state.online);
   const badge = pendingCount + failedCount + conflictCount;
   const onHeader = tone === "header";
 
@@ -23,12 +26,12 @@ export function HeaderActions({ tone = "card" }: { tone?: "card" | "header" }) {
   return (
     <View className="flex-row items-center gap-2" style={{ overflow: "visible" }}>
       <Pressable
-        accessibilityLabel={badge ? `Sync, ${badge} waiting` : "Sync"}
+        accessibilityLabel={badge ? tr("Sync, {badge} waiting", { badge }) : tr("Sync")}
         onPress={() => router.push("/sync" as never)}
         style={{ overflow: "visible" }}
-        className="h-10 min-w-10 items-center justify-center rounded-2xl bg-brand px-3 active:opacity-80"
+        className={`h-10 min-w-10 items-center justify-center rounded-2xl px-3 active:opacity-80 ${online ? "bg-brand" : "bg-amber-600"}`}
       >
-        <Text className="text-xs font-bold text-white">{syncing ? "Syncing" : "Sync"}</Text>
+        <Text className="text-xs font-bold text-white">{!online ? tr("Offline") : syncing ? tr("Syncing") : tr("Sync")}</Text>
         {badge ? (
           <View className="absolute -bottom-2 min-w-5 items-center rounded-full bg-bad px-1.5 py-0.5">
             <Text className="text-[10px] font-bold text-white">{badge}</Text>
@@ -36,7 +39,7 @@ export function HeaderActions({ tone = "card" }: { tone?: "card" | "header" }) {
         ) : null}
       </Pressable>
       <Pressable
-        accessibilityLabel="Notifications"
+        accessibilityLabel={tr("Notifications")}
         onPress={notices.open}
         style={onHeader ? undefined : shadow}
         className={`h-10 w-10 items-center justify-center rounded-2xl active:opacity-80 ${onHeader ? "bg-white/15" : "bg-card"}`}
@@ -57,15 +60,5 @@ export function HeaderActions({ tone = "card" }: { tone?: "card" | "header" }) {
 }
 
 export function exactSyncTime(value: string | null) {
-  if (!value) return "Not synchronized yet";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString(undefined, {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  });
+  return value ? dateTime(value) : tr("Not synced yet");
 }

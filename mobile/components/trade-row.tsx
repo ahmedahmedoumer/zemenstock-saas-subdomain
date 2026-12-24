@@ -6,6 +6,7 @@ import { Pill, shadow } from "@/components/ui";
 import { confirmationLabel } from "@/components/sync-banner";
 import { Trade } from "@/lib/api";
 import { money, prettyDay } from "@/lib/format";
+import { tr } from "@/lib/i18n-text";
 
 export type RowAction = { label: string; onPress: () => void; danger?: boolean };
 
@@ -44,7 +45,7 @@ export function TradeRow({
           <Text className="text-base font-bold text-ink">{money(trade.grandTotal)}</Text>
           {actions.length ? (
             <Pressable
-              accessibilityLabel="Actions"
+              accessibilityLabel={tr("Actions")}
               onPress={() => setMenu(true)}
               hitSlop={8}
               className="ml-1 h-8 w-8 items-center justify-center"
@@ -62,18 +63,17 @@ export function TradeRow({
         <View className="mt-2 flex-row flex-wrap items-center gap-2">
           {trade.returned ? (
             <View className="rounded-full bg-[#fde8e8] px-2 py-0.5">
-              <Text className="text-[11px] font-semibold uppercase text-bad">Returned</Text>
+              <Text className="text-[11px] font-semibold uppercase text-bad">{tr("Returned")}</Text>
             </View>
           ) : null}
           {status ? (
             <View className="rounded-full bg-[#e7f6ee] px-2 py-0.5">
-              <Text className="text-[11px] font-semibold capitalize text-good">{status}</Text>
+              <Text className="text-[11px] font-semibold capitalize text-good">{tr(status)}</Text>
             </View>
           ) : null}
           <Pill status={trade.paymentStatus} />
         </View>
-        <Text className="mt-2 text-sm text-muted">
-          Paid {money(trade.paidAmount)} · Due {money(trade.due)}
+        <Text className="mt-2 text-sm text-muted">{tr("Paid {paidAmount} · Due {due}", { paidAmount: money(trade.paidAmount), due: money(trade.due) })}
         </Text>
         {onPay && unpaid ? <PayButton due={trade.due} onPress={onPay} /> : null}
       </PressableScale>
@@ -95,7 +95,7 @@ export function TradeRow({
               </Pressable>
             ))}
             <Pressable onPress={() => setMenu(false)} className="mt-2 items-center rounded-xl bg-canvas py-3">
-              <Text className="text-base font-semibold text-ink">Close</Text>
+              <Text className="text-base font-semibold text-ink">{tr("Close")}</Text>
             </Pressable>
           </View>
         </View>
@@ -107,17 +107,16 @@ export function TradeRow({
 export function PayButton({ due, onPress }: { due: number; onPress: () => void }) {
   return (
     <View className="mt-3 flex-row items-center justify-between border-t border-line pt-3">
-      <Text className="text-sm text-muted">
-        Due <Text className="font-bold text-bad">{money(due)}</Text>
+      <Text className="text-sm text-muted">{tr("Due")}{" "}<Text className="font-bold text-bad">{money(due)}</Text>
       </Text>
       <Pressable
-        accessibilityLabel="Add payment"
+        accessibilityLabel={tr("Add payment")}
         onPress={onPress}
         hitSlop={6}
         className="flex-row items-center gap-1.5 rounded-full bg-brand px-3.5 py-2 active:opacity-80"
       >
         <SymbolView name={{ ios: "plus.circle.fill", android: "payments", web: "payments" }} tintColor="#ffffff" size={16} />
-        <Text className="text-[13px] font-bold text-white">Add payment</Text>
+        <Text className="text-[13px] font-bold text-white">{tr("Add payment")}</Text>
       </Pressable>
     </View>
   );

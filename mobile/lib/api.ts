@@ -278,6 +278,15 @@ async function local() {
   return import("@/lib/offline/gateway");
 }
 
+/** For pages that live on the server only. They can still be read offline once opened. */
+async function readThrough<T>(path: string) {
+  return (await local()).readThrough<T>(path);
+}
+
+async function sendThrough<T>(method: "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown) {
+  return (await local()).sendThrough<T>(method, path, body);
+}
+
 export type StaffAccess = {
   owner: boolean;
   actorId: string | null;
@@ -367,15 +376,15 @@ export async function addPurchasePayment(id: string, body: { amount: number; pay
   return (await local()).payPurchase(id, body);
 }
 
-export function getExpenses(params?: ListFilterParams) {
-  return request<Expense[]>(withQuery("/expenses", params));
+export async function getExpenses(params?: ListFilterParams): Promise<Expense[]> {
+  return (await local()).localExpenses(params);
 }
 
-export function getExpenseCategories() {
-  return request<ExpenseCategory[]>("/expense-categories");
+export async function getExpenseCategories(): Promise<ExpenseCategory[]> {
+  return (await local()).localExpenseCategories();
 }
 
-export function createExpense(body: {
+export async function createExpense(body: {
   categoryId: string;
   warehouseId: string;
   amount: number;
@@ -384,7 +393,7 @@ export function createExpense(body: {
   date: string;
   details?: string | null;
 }) {
-  return request<Expense>("/expenses", { method: "POST", body: JSON.stringify(body) });
+  return (await local()).writeExpense(body);
 }
 
 export async function getDashboard(query: { from: string; to: string; warehouseId?: string }) {
@@ -436,7 +445,7 @@ export async function getAdjustments(params?: ListFilterParams) {
 }
 
 export function getQuotations(params?: ListFilterParams) {
-  return request<NamedRecord[]>(withQuery("/quotations", params));
+  return readThrough<NamedRecord[]>(withQuery("/quotations", params));
 }
 
 export async function getTransfers(params?: ListFilterParams) {
@@ -506,12 +515,12 @@ export async function deletePerson(id: string) {
   return (await local()).dropPerson(id);
 }
 
-export function createExpenseCategory(name: string) {
-  return request<ExpenseCategory>("/expense-categories", { method: "POST", body: JSON.stringify({ name }) });
+export async function createExpenseCategory(name: string): Promise<ExpenseCategory> {
+  return (await local()).writeExpenseCategory(name);
 }
 
-export function deleteExpenseCategory(id: string) {
-  return request<{ deleted: boolean }>(`/expense-categories/${id}`, { method: "DELETE" });
+export async function deleteExpenseCategory(id: string): Promise<{ deleted: boolean }> {
+  return (await local()).dropExpenseCategory(id);
 }
 
 export async function createAdjustment(body: {
@@ -530,7 +539,7 @@ export function createQuotation(body: {
   validUntil?: string | null;
   lines: { productId: string; qty: number; unitPrice: number; discount: number }[];
 }) {
-  return request<NamedRecord>("/quotations", { method: "POST", body: JSON.stringify(body) });
+  return sendThrough<NamedRecord>("POST", "/quotations", body);
 }
 
 export async function createTransfer(body: {
@@ -687,104 +696,104 @@ export type PayRunDetail = {
 export type Payslip = PayLine & { runId: string; month: string; paidAt: string | null };
 
 export function getAttendanceDays() {
-  return request<AttendanceDay[]>("/hrm/attendance/days");
+  return readThrough<AttendanceDay[]>("/hrm/attendance/days");
 }
 
 export function getAttendanceRecords() {
-  return request<AttendanceRecord[]>("/hrm/attendance/records");
+  return readThrough<AttendanceRecord[]>("/hrm/attendance/records");
 }
 
 export function getAttendance(day: string) {
-  return request<AttendanceBoard>(`/hrm/attendance?day=${encodeURIComponent(day)}`);
+  return readThrough<AttendanceBoard>(`/hrm/attendance?day=${encodeURIComponent(day)}`);
 }
 
 export function saveAttendance(body: {
   day: string;
   lines: { personId: string; status: AttendanceStatus; clockIn?: string | null; clockOut?: string | null }[];
 }) {
-  return request<AttendanceBoard>("/hrm/attendance", { method: "PUT", body: JSON.stringify(body) });
+  return sendThrough<AttendanceBoard>("PUT", "/hrm/attendance", body);
 }
 
 export function getLeaveTypes() {
-  return request<LeaveType[]>("/hrm/leave-types");
+  return readThrough<LeaveType[]>("/hrm/leave-types");
 }
 
 export function createLeaveType(body: { name: string; paid: boolean; maxDays: number }) {
-  return request<LeaveType>("/hrm/leave-types", { method: "POST", body: JSON.stringify(body) });
+  return sendThrough<LeaveType>("POST", "/hrm/leave-types", body);
 }
 
 export function updateLeaveType(id: string, body: { name: string; paid: boolean; maxDays: number }) {
-  return request<LeaveType>(`/hrm/leave-types/${id}`, { method: "PATCH", body: JSON.stringify(body) });
+  return sendThrough<LeaveType>("PATCH", `/hrm/leave-types/${id}`, body);
 }
 
 export function deleteLeaveType(id: string) {
-  return request<{ ok: true }>(`/hrm/leave-types/${id}`, { method: "DELETE" });
+  return sendThrough<{ ok: true }>("DELETE", `/hrm/leave-types/${id}`);
 }
 
 export function getLeave() {
-  return request<LeaveRequest[]>("/hrm/leave");
+  return readThrough<LeaveRequest[]>("/hrm/leave");
 }
 
 export function createLeave(body: { personId: string; leaveTypeId: string; from: string; to: string; reason: string }) {
-  return request<LeaveRequest>("/hrm/leave", { method: "POST", body: JSON.stringify(body) });
+  return sendThrough<LeaveRequest>("POST", "/hrm/leave", body);
 }
 
 export function updateLeave(id: string, body: { personId: string; leaveTypeId: string; from: string; to: string; reason: string }) {
-  return request<LeaveRequest>(`/hrm/leave/${id}`, { method: "PUT", body: JSON.stringify(body) });
+  return sendThrough<LeaveRequest>("PUT", `/hrm/leave/${id}`, body);
 }
 
 export function decideLeave(id: string, status: "approved" | "rejected") {
-  return request<LeaveRequest>(`/hrm/leave/${id}`, { method: "PATCH", body: JSON.stringify({ status }) });
+  return sendThrough<LeaveRequest>("PATCH", `/hrm/leave/${id}`, { status });
 }
 
 export function deleteLeave(id: string) {
-  return request<{ ok: true }>(`/hrm/leave/${id}`, { method: "DELETE" });
+  return sendThrough<{ ok: true }>("DELETE", `/hrm/leave/${id}`);
 }
 
 export function getHolidays() {
-  return request<Holiday[]>("/hrm/holidays");
+  return readThrough<Holiday[]>("/hrm/holidays");
 }
 
 export function createHoliday(body: { name: string; from: string; to: string }) {
-  return request<Holiday[]>("/hrm/holidays", { method: "POST", body: JSON.stringify(body) });
+  return sendThrough<Holiday[]>("POST", "/hrm/holidays", body);
 }
 
 export function updateHoliday(id: string, body: { name: string; from: string }) {
-  return request<Holiday>(`/hrm/holidays/${id}`, { method: "PATCH", body: JSON.stringify(body) });
+  return sendThrough<Holiday>("PATCH", `/hrm/holidays/${id}`, body);
 }
 
 export function deleteHoliday(id: string) {
-  return request<{ ok: true }>(`/hrm/holidays/${id}`, { method: "DELETE" });
+  return sendThrough<{ ok: true }>("DELETE", `/hrm/holidays/${id}`);
 }
 
 export function getSalaries() {
-  return request<StaffSalary[]>("/hrm/salaries");
+  return readThrough<StaffSalary[]>("/hrm/salaries");
 }
 
 export function saveSalaries(lines: { personId: string; monthlySalary: number }[]) {
-  return request<StaffSalary[]>("/hrm/salaries", { method: "PUT", body: JSON.stringify({ lines }) });
+  return sendThrough<StaffSalary[]>("PUT", "/hrm/salaries", { lines });
 }
 
 export function getPayrollRuns() {
-  return request<PayRunSummary[]>("/hrm/payroll");
+  return readThrough<PayRunSummary[]>("/hrm/payroll");
 }
 
 export function getPayroll(id: string) {
-  return request<PayRunDetail>(`/hrm/payroll/${id}`);
+  return readThrough<PayRunDetail>(`/hrm/payroll/${id}`);
 }
 
 export function generatePayroll(month: string) {
-  return request<PayRunDetail>("/hrm/payroll", { method: "POST", body: JSON.stringify({ month }) });
+  return sendThrough<PayRunDetail>("POST", "/hrm/payroll", { month });
 }
 
 export function payPayroll(id: string) {
-  return request<PayRunDetail>(`/hrm/payroll/${id}/pay`, { method: "POST" });
+  return sendThrough<PayRunDetail>("POST", `/hrm/payroll/${id}/pay`);
 }
 
 export function deletePayroll(id: string) {
-  return request<{ ok: true }>(`/hrm/payroll/${id}`, { method: "DELETE" });
+  return sendThrough<{ ok: true }>("DELETE", `/hrm/payroll/${id}`);
 }
 
 export function getPayslips() {
-  return request<Payslip[]>("/hrm/payslips");
+  return readThrough<Payslip[]>("/hrm/payslips");
 }

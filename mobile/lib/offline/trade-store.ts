@@ -1,274 +1,292 @@
-import type {
-  Bank,
-  DashboardReport,
-  LedgerTransaction,
-  NamedRecord,
-  PaymentStatus,
-  ReturnSource,
-  Trade,
-  TradeInput,
-  TradeLine,
-} from "@/lib/api";
-import { asNumber, asText, nowIso, requireDatabase } from "@/lib/offline/context";
-import type { OfflineDatabase, SqlRow } from "@/lib/offline/db";
+import type { Bank, LedgerTransaction, PaymentStatus, Trade, TradeInput, TradeLine } from "@/lib/api";
+import { readCompanySettings } from "@/lib/offline/catalog-store";
+import { asNumber, asText, groupRows, nowIso, requireDatabase, type LocalSession } from "@/lib/offline/context";
+import type { OfflineDatabase, SqlRow, SqlValue } from "@/lib/offline/db";
 import { uuidv7 } from "@/lib/offline/ids";
 import { applyMovement } from "@/lib/offline/ledger";
-import { nextReference, payableAmount, resolveLineTax, round2, taxTypeOf } from "@/lib/offline/money";
-import { enqueueOperation } from "@/lib/offline/queue";
-import { readCompanySettings } from "@/lib/offline/catalog-store";
+import { payableAmount, resolveLineTax, round2, taxTypeOf } from "@/lib/offline/money";
+import { assertNotWaitedOn, enqueueOperation, forgetUnsent } from "@/lib/offline/queue";
+import { nextReference } from "@/lib/offline/references";
 
-type Kind = "sale" | "purchase";
+export type Kind = "sale" | "purchase";
 
-export async function listTrades(kind: Kind): Promise<Trade[]> {
-  const { db, session } = await requireDatabase();
-  const table = kind === "sale" ? "sales" : "purchases";
-  const itemTable = kind === "sale" ? "sale_items" : "purchase_items";
-  const fk = kind === "sale" ? "sale_id" : "purchase_id";
-  const rows = await db.all<SqlRow>(`SELECT * FROM ${table} WHERE tenant_id = ? AND deleted_at IS NULL ORDER BY created_at DESC`, [session.tenantId]);
-  const items = await db.all<SqlRow>(`SELECT * FROM ${itemTable} WHERE tenant_id = ? ORDER BY sort_order ASC`, [session.tenantId]);
-  const people = await db.all<SqlRow>("SELECT id, name FROM people WHERE tenant_id = ?", [session.tenantId]);
-  const warehouses = await db.all<SqlRow>("SELECT id, name FROM warehouses WHERE tenant_id = ?", [session.tenantId]);
-  const products = await db.all<SqlRow>("SELECT id, name, code FROM products WHERE tenant_id = ?", [session.tenantId]);
-  const returns = await db.all<SqlRow>("SELECT source_id FROM stock_returns WHERE tenant_id = ? AND kind = ? AND deleted_at IS NULL", [
-    session.tenantId,
-    kind,
+const TABLES = {
+  sale: { documents: "sales", items: "sale_items", key: "sale_id", prefix: "SL", role: "customer", missing: "Sale not found" },
+  purchase: { documents: "purchases", items: "purchase_items", key: "purchase_id", prefix: "PR", role: "supplier", missing: "Purchase not found" },
+} as const;
+
+type TradePayment = { amount: number; paymentMethod: "cash" | "bank"; bankId?: string | null; payslipUrl?: string | null };
+
+/** The day a document counts for. */
+export const DOCUMENT_DAY = "COALESCE(NULLIF(d.date, ''), SUBSTR(d.created_at, 1, 10))";
+
+function movesStock(kind: Kind, status: unknown) {
+  if (kind === "purchase") return !status || status === "received";
+  return !status || status === "completed" || status === "delivered";
+}
+
+export async function listTrades(kind: Kind, range?: { from: string; to: string; warehouseId?: string }): Promise<Trade[]> {
+  if (!range) return readTrades(kind, "", []);
+  const warehouse = range.warehouseId ? " AND d.warehouse_id = ?" : "";
+  return readTrades(kind, ` AND ${DOCUMENT_DAY} BETWEEN ? AND ?${warehouse}`, [
+    range.from,
+    range.to,
+    ...(range.warehouseId ? [range.warehouseId] : []),
   ]);
-  const returned = new Set(returns.map((row) => String(row.source_id)));
-  return rows.map((row) => toTrade(row, items.filter((item) => String(item[fk]) === String(row.id)), people, warehouses, products, returned));
 }
 
 export async function getTrade(kind: Kind, id: string): Promise<Trade> {
-  const trade = (await listTrades(kind)).find((item) => item.id === id);
-  if (!trade) throw new Error(kind === "sale" ? "Sale not found" : "Purchase not found");
+  const [trade] = await readTrades(kind, " AND (d.id = ? OR d.server_id = ?)", [id, id]);
+  if (!trade) throw new Error(TABLES[kind].missing);
   return trade;
+}
+
+async function readTrades(kind: Kind, filter: string, params: SqlValue[]): Promise<Trade[]> {
+  const { db } = await requireDatabase();
+  const { documents, items, key } = TABLES[kind];
+  const where = `d.tenant_id = ? AND d.deleted_at IS NULL${filter}`;
+  const [rows, lines] = await Promise.all([
+    db.all<SqlRow>(
+      `SELECT d.*, p.name as party_name, w.name as warehouse_name,
+              EXISTS (SELECT 1 FROM stock_returns r WHERE r.source_id = d.id AND r.kind = '${kind}' AND r.deleted_at IS NULL) as returned
+       FROM ${documents} d LEFT JOIN people p ON p.id = d.party_id LEFT JOIN warehouses w ON w.id = d.warehouse_id
+       WHERE ${where} ORDER BY d.created_at DESC`,
+      [db.slug, ...params],
+    ),
+    db.all<SqlRow>(
+      `SELECT i.*, p.name as product_name, p.code as product_code
+       FROM ${items} i JOIN ${documents} d ON d.id = i.${key} LEFT JOIN products p ON p.id = i.product_id
+       WHERE ${where} ORDER BY i.sort_order ASC`,
+      [db.slug, ...params],
+    ),
+  ]);
+  const linesOf = groupRows(lines, key);
+  return rows.map((row) => toTrade(row, linesOf.get(String(row.id)) ?? []));
 }
 
 export async function saveTrade(kind: Kind, body: TradeInput, editingId?: string): Promise<Trade> {
   const { db, session } = await requireDatabase();
   const settings = await readCompanySettings();
   const charges = settings.taxDiscountEnabled !== false;
-  const role = kind === "sale" ? "customer" : "supplier";
-  const party = await db.get<SqlRow>("SELECT * FROM people WHERE (id = ? OR server_id = ?) AND role = ? AND deleted_at IS NULL", [
+  const { role } = TABLES[kind];
+  const party = await db.get<SqlRow>("SELECT id, name FROM people WHERE (id = ? OR server_id = ?) AND role = ? AND deleted_at IS NULL", [
     body.partyId,
     body.partyId,
     role,
   ]);
   if (!party) throw new Error(kind === "sale" ? "Choose a customer" : "Choose a supplier");
-  const warehouse = await db.get<SqlRow>("SELECT * FROM warehouses WHERE (id = ? OR server_id = ?) AND deleted_at IS NULL", [
+  const warehouse = await db.get<SqlRow>("SELECT id FROM warehouses WHERE (id = ? OR server_id = ?) AND deleted_at IS NULL", [
     body.warehouseId,
     body.warehouseId,
   ]);
   if (!warehouse) throw new Error("Choose a warehouse");
-  const products = await db.all<SqlRow>("SELECT * FROM products WHERE tenant_id = ? AND deleted_at IS NULL", [session.tenantId]);
-  const lines = parseLines(kind, body.lines, products, charges);
-  const subtotal = round2(lines.reduce((sum, line) => sum + line.net, 0));
+  const lines = parseLines(kind, body.lines, await productsOf(db, body.lines), charges);
+  const subtotal = round2(lines.reduce((sum, line) => sum + line.payable, 0));
   const discount = charges ? round2(Number(body.discount ?? 0)) : 0;
-  if (discount < 0) throw new Error("Discount must be zero or greater");
+  if (!(discount >= 0)) throw new Error("Discount must be zero or greater");
   if (discount > subtotal) throw new Error("Discount cannot be more than the total");
   const grandTotal = round2(subtotal - discount);
-  const payment = resolvePayment(body, grandTotal);
-  const fulfillment = body.fulfillmentStatus?.trim() || (kind === "sale" ? "completed" : "received");
-  const moves = kind === "sale" ? fulfillment === "completed" || fulfillment === "delivered" : fulfillment === "received";
-  const stamped = nowIso();
-  const table = kind === "sale" ? "sales" : "purchases";
-  const itemTable = kind === "sale" ? "sale_items" : "purchase_items";
-  const fk = kind === "sale" ? "sale_id" : "purchase_id";
-  const prefix = kind === "sale" ? "SL" : "PR";
-  const allowNegative = kind === "sale" && settings.allowNegativeSale === true;
-
-  const id = await db.transaction(async () => {
-    if (editingId) {
-      const current = await db.get<SqlRow>(`SELECT * FROM ${table} WHERE (id = ? OR server_id = ?) AND deleted_at IS NULL`, [editingId, editingId]);
-      if (!current) throw new Error(kind === "sale" ? "Sale not found" : "Purchase not found");
-      const previousItems = await db.all<SqlRow>(`SELECT * FROM ${itemTable} WHERE ${fk} = ?`, [String(current.id)]);
-      const previousMoves = kind === "sale"
-        ? String(current.fulfillment_status) === "completed" || String(current.fulfillment_status) === "delivered"
-        : String(current.fulfillment_status) === "received";
-      if (previousMoves) {
-        await applyMovement(db, {
-          tenantId: session.tenantId,
-          warehouseId: String(current.warehouse_id),
-          lines: previousItems.map((item) => ({ productId: String(item.product_id), qty: asNumber(item.qty) })),
-          direction: kind === "sale" ? 1 : -1,
-          reason: `${kind}-edit-undo`,
-          sourceType: `${kind}:undo`,
-          sourceId: String(current.id),
-          confirmation: "local",
-          allowNegative: true,
-        });
-      }
-      if (moves) {
-        await applyMovement(db, {
-          tenantId: session.tenantId,
-          warehouseId: String(warehouse.id),
-          lines: lines.map((line) => ({ productId: line.productId, qty: line.qty })),
-          direction: kind === "sale" ? -1 : 1,
-          reason: kind,
-          sourceType: kind,
-          sourceId: String(current.id),
-          confirmation: "local",
-          allowNegative,
-        });
-      }
-      const paidAmount = asNumber(current.paid_amount);
-      if (paidAmount - grandTotal > 0.001) throw new Error("The new total is less than the amount already paid");
-      const paymentStatus: PaymentStatus = paidAmount <= 0 ? "pending" : paidAmount + 0.001 >= grandTotal ? "paid" : "partial";
-      await db.run(
-        `UPDATE ${table} SET party_id = ?, warehouse_id = ?, discount = ?, payment_status = ?, fulfillment_status = ?, notes = ?, date = ?,
-          updated_at = ?, sync_status = 'pending', confirmation = 'local', version = version + 1 WHERE id = ?`,
-        [String(party.id), String(warehouse.id), discount, paymentStatus, fulfillment, body.notes ?? null, body.date, stamped, String(current.id)],
-      );
-      await db.run(`DELETE FROM ${itemTable} WHERE ${fk} = ?`, [String(current.id)]);
-      await insertItems(db, session.tenantId, itemTable, fk, String(current.id), lines);
-      await enqueueOperation(db, {
-        entityType: kind,
-        entityId: String(current.id),
-        operationType: "update",
-        tenantId: session.tenantId,
-        payload: { ...body, id: current.server_id || current.id },
-        dependsOn: current.server_id ? [] : [String(current.id)],
-      });
-      return String(current.id);
-    }
-
-    const existing = await db.all<{ reference: string }>(`SELECT reference FROM ${table} WHERE tenant_id = ?`, [session.tenantId]);
-    const localId = uuidv7();
-    const reference = nextReference(existing, prefix);
-    if (moves) {
-      await applyMovement(db, {
-        tenantId: session.tenantId,
-        warehouseId: String(warehouse.id),
-        lines: lines.map((line) => ({ productId: line.productId, qty: line.qty })),
-        direction: kind === "sale" ? -1 : 1,
-        reason: kind,
-        sourceType: kind,
-        sourceId: localId,
-        confirmation: "local",
-        allowNegative,
-      });
-    }
-    await db.run(
-      `INSERT INTO ${table} (
-        id, tenant_id, server_id, reference, party_id, warehouse_id, discount, payment_status, payment_method, bank_id, paid_amount,
-        fulfillment_status, notes, date, created_at, updated_at, created_by_id, sync_status, confirmation, version
-      ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'local', 1)`,
-      [
-        localId,
-        session.tenantId,
-        reference,
-        String(party.id),
-        String(warehouse.id),
-        discount,
-        payment.status,
-        payment.method,
-        payment.bankId,
-        payment.paidAmount,
-        fulfillment,
-        body.notes ?? null,
-        body.date,
-        stamped,
-        stamped,
-        session.userId,
-      ],
-    );
-    await insertItems(db, session.tenantId, itemTable, fk, localId, lines);
-    for (const leg of payment.legs) {
-      await insertPayment(db, session, {
-        source: kind,
-        sourceId: localId,
-        reference,
-        partyName: String(party.name),
-        method: leg.method,
-        bankId: leg.bankId,
-        payslipUrl: leg.payslipUrl,
-        direction: kind === "sale" ? "in" : "out",
-        amount: leg.amount,
-        warehouseId: String(warehouse.id),
-      });
-    }
-    const depends = [String(party.id), String(warehouse.id), ...lines.map((line) => line.productId)].filter(Boolean);
-    await enqueueOperation(db, {
-      entityType: kind,
-      entityId: localId,
-      operationType: "transaction",
-      tenantId: session.tenantId,
-      payload: { ...body, clientId: localId, reference },
-      dependsOn: depends,
-    });
-    return localId;
-  });
+  const saved: SavedTrade = {
+    partyId: String(party.id),
+    partyName: String(party.name),
+    warehouseId: String(warehouse.id),
+    discount,
+    grandTotal,
+    lines,
+    fulfillment: body.fulfillmentStatus?.trim() || (kind === "sale" ? "completed" : "received"),
+    allowNegative: kind === "sale" && settings.allowNegativeSale === true,
+  };
+  const id = await db.transaction((tx) => (editingId ? editTrade(tx, kind, editingId, body, saved) : addTrade(tx, session, kind, body, saved)));
   return getTrade(kind, id);
 }
 
+type SavedTrade = {
+  partyId: string;
+  partyName: string;
+  warehouseId: string;
+  discount: number;
+  grandTotal: number;
+  lines: ReturnType<typeof parseLines>;
+  fulfillment: string;
+  allowNegative: boolean;
+};
+
+async function addTrade(db: OfflineDatabase, session: LocalSession, kind: Kind, body: TradeInput, saved: SavedTrade) {
+  const { documents, prefix } = TABLES[kind];
+  const payment = resolvePayment(body, saved.grandTotal);
+  const id = uuidv7();
+  const operationId = uuidv7();
+  const stamped = nowIso();
+  const reference = await nextReference(db, documents, prefix);
+  if (movesStock(kind, saved.fulfillment)) await moveLines(db, kind, operationId, saved.warehouseId, saved.lines, "take", saved.allowNegative);
+  await db.run(
+    `INSERT INTO ${documents} (
+      id, tenant_id, server_id, reference, party_id, warehouse_id, discount, payment_status, payment_method, bank_id, paid_amount,
+      fulfillment_status, notes, date, created_at, updated_at, created_by_id, sync_status, confirmation, version
+    ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'local', 1)`,
+    [
+      id,
+      db.slug,
+      reference,
+      saved.partyId,
+      saved.warehouseId,
+      saved.discount,
+      payment.status,
+      payment.method,
+      payment.bankId,
+      payment.paidAmount,
+      saved.fulfillment,
+      body.notes ?? null,
+      body.date,
+      stamped,
+      stamped,
+      session.userId,
+    ],
+  );
+  await insertItems(db, kind, id, saved.lines);
+  for (const leg of payment.legs) {
+    await insertPayment(db, session, {
+      operationId,
+      source: kind,
+      sourceId: id,
+      reference,
+      partyName: saved.partyName,
+      method: leg.method,
+      bankId: leg.bankId,
+      payslipUrl: leg.payslipUrl,
+      direction: kind === "sale" ? "in" : "out",
+      amount: leg.amount,
+      warehouseId: saved.warehouseId,
+    });
+  }
+  await enqueueOperation(db, {
+    id: operationId,
+    entityType: kind,
+    entityId: id,
+    operationType: "create",
+    payload: { ...body, clientId: id },
+    dependsOn: needs(body, saved),
+  });
+  return id;
+}
+
+async function editTrade(db: OfflineDatabase, kind: Kind, editingId: string, body: TradeInput, saved: SavedTrade) {
+  const { documents, items, key } = TABLES[kind];
+  const current = await findTrade(db, kind, editingId);
+  const id = String(current.id);
+  const paidAmount = asNumber(current.paid_amount);
+  if (paidAmount - saved.grandTotal > 0.001) throw new Error("The new total is less than the amount already paid");
+  const paymentStatus: PaymentStatus = paidAmount <= 0 ? "pending" : paidAmount + 0.001 >= saved.grandTotal ? "paid" : "partial";
+  const before = await db.all<SqlRow>(`SELECT * FROM ${items} WHERE ${key} = ? ORDER BY sort_order ASC`, [id]);
+  const operationId = uuidv7();
+  if (movesStock(kind, current.fulfillment_status)) {
+    await moveLines(db, kind, operationId, String(current.warehouse_id), itemLines(before), "give back", true);
+  }
+  if (movesStock(kind, saved.fulfillment)) {
+    await moveLines(db, kind, operationId, saved.warehouseId, saved.lines, "take", saved.allowNegative);
+  }
+  await db.run(
+    `UPDATE ${documents} SET party_id = ?, warehouse_id = ?, discount = ?, payment_status = ?, fulfillment_status = ?, notes = ?, date = ?,
+      updated_at = ?, sync_status = 'pending', confirmation = 'local', version = version + 1 WHERE id = ?`,
+    [saved.partyId, saved.warehouseId, saved.discount, paymentStatus, saved.fulfillment, body.notes ?? null, body.date, nowIso(), id],
+  );
+  await db.run(`DELETE FROM ${items} WHERE ${key} = ?`, [id]);
+  await insertItems(db, kind, id, saved.lines);
+  await enqueueOperation(db, {
+    id: operationId,
+    entityType: kind,
+    entityId: id,
+    operationType: "update",
+    payload: {
+      ...body,
+      id,
+      // What the edit started from, so the server can tell this change from someone else's.
+      base: {
+        partyId: current.party_id,
+        warehouseId: current.warehouse_id,
+        discount: current.discount,
+        fulfillmentStatus: current.fulfillment_status,
+        notes: current.notes,
+        date: current.date,
+        lines: before.map((item) => ({
+          productId: item.product_id,
+          qty: item.qty,
+          unitPrice: item.unit_price,
+          discount: item.discount,
+          tax: item.tax,
+          taxType: item.tax_type,
+        })),
+      },
+    },
+    dependsOn: needs(body, saved),
+  });
+  return id;
+}
+
+/** Everything the server must have before this document. A payment's bank may be new as well. */
+function needs(body: TradeInput, saved: SavedTrade) {
+  return [
+    saved.partyId,
+    saved.warehouseId,
+    body.bankId,
+    ...(body.payments ?? []).map((payment) => payment.bankId),
+    ...saved.lines.map((line) => line.productId),
+  ];
+}
+
 export async function deleteTrade(kind: Kind, id: string) {
-  const { db, session } = await requireDatabase();
-  const table = kind === "sale" ? "sales" : "purchases";
-  const itemTable = kind === "sale" ? "sale_items" : "purchase_items";
-  const fk = kind === "sale" ? "sale_id" : "purchase_id";
-  await db.transaction(async () => {
-    const current = await db.get<SqlRow>(`SELECT * FROM ${table} WHERE (id = ? OR server_id = ?) AND deleted_at IS NULL`, [id, id]);
-    if (!current) throw new Error(kind === "sale" ? "Sale not found" : "Purchase not found");
-    const returned = await db.get<SqlRow>("SELECT id FROM stock_returns WHERE source_id = ? AND deleted_at IS NULL", [String(current.id)]);
-    if (returned) throw new Error(kind === "sale" ? "This sale has a return. Delete the return first." : "This purchase has a return. Delete the return first.");
-    const items = await db.all<SqlRow>(`SELECT * FROM ${itemTable} WHERE ${fk} = ?`, [String(current.id)]);
-    const moves = kind === "sale"
-      ? String(current.fulfillment_status) === "completed" || String(current.fulfillment_status) === "delivered"
-      : String(current.fulfillment_status) === "received";
-    if (moves) {
-      await applyMovement(db, {
-        tenantId: session.tenantId,
-        warehouseId: String(current.warehouse_id),
-        lines: items.map((item) => ({ productId: String(item.product_id), qty: asNumber(item.qty) })),
-        direction: kind === "sale" ? 1 : -1,
-        reason: `${kind}-delete`,
-        sourceType: `${kind}:delete`,
-        sourceId: String(current.id),
-        confirmation: "local",
-        allowNegative: true,
-      });
+  const { db } = await requireDatabase();
+  const { documents, items, key } = TABLES[kind];
+  await db.transaction(async (tx) => {
+    const current = await findTrade(tx, kind, id);
+    const localId = String(current.id);
+    if (await tx.get("SELECT id FROM stock_returns WHERE source_id = ? AND deleted_at IS NULL", [localId])) {
+      throw new Error(
+        kind === "sale" ? "This sale has a return. Delete the return first." : "This purchase has a return. Delete the return first.",
+      );
     }
-    await db.run(`UPDATE ${table} SET deleted_at = ?, sync_status = 'pending' WHERE id = ?`, [nowIso(), String(current.id)]);
-    await db.run("UPDATE payments SET deleted_at = ? WHERE source = ? AND source_id = ?", [nowIso(), kind, String(current.id)]);
-    if (current.server_id) {
-      await enqueueOperation(db, {
-        entityType: kind,
-        entityId: String(current.id),
-        operationType: "delete",
-        tenantId: session.tenantId,
-        payload: { id: current.server_id },
-      });
-    } else {
-      await db.run("UPDATE sync_queue SET status = 'synced' WHERE entity_id = ? AND status IN ('pending', 'failed')", [String(current.id)]);
+    if (await forgetUnsent(tx, localId)) {
+      await tx.run(`DELETE FROM ${items} WHERE ${key} = ?`, [localId]);
+      return;
     }
+    const operationId = uuidv7();
+    if (movesStock(kind, current.fulfillment_status)) {
+      const lines = await tx.all<SqlRow>(`SELECT * FROM ${items} WHERE ${key} = ?`, [localId]);
+      await moveLines(tx, kind, operationId, String(current.warehouse_id), itemLines(lines), "give back", true);
+    }
+    await tx.run(`UPDATE ${documents} SET deleted_at = ?, sync_status = 'pending' WHERE id = ?`, [nowIso(), localId]);
+    await tx.run("UPDATE payments SET deleted_at = ? WHERE source = ? AND source_id = ?", [nowIso(), kind, localId]);
+    await enqueueOperation(tx, { id: operationId, entityType: kind, entityId: localId, operationType: "delete", payload: { id: localId } });
   });
   return { deleted: true };
 }
 
-export async function addTradePayment(
-  kind: Kind,
-  id: string,
-  body: { amount: number; paymentMethod: "cash" | "bank"; bankId?: string | null; payslipUrl?: string | null },
-) {
+export async function addTradePayment(kind: Kind, id: string, body: TradePayment) {
   const { db, session } = await requireDatabase();
-  const trade = await getTrade(kind, id);
-  if (trade.due <= 0.001) throw new Error("This document is already paid");
-  const amount = round2(Number(body.amount));
-  if (!Number.isFinite(amount) || amount <= 0 || amount - trade.due > 0.001) {
-    throw new Error("Payment must be more than zero and no more than the amount due");
-  }
-  const table = kind === "sale" ? "sales" : "purchases";
-  const paidAmount = round2(trade.paidAmount + amount);
-  const paymentStatus: PaymentStatus = paidAmount + 0.001 >= trade.grandTotal ? "paid" : "partial";
-  await db.transaction(async () => {
-    await db.run(`UPDATE ${table} SET paid_amount = ?, payment_status = ?, payment_method = ?, bank_id = ?, updated_at = ?, sync_status = 'pending' WHERE id = ?`, [
-      paidAmount,
-      paymentStatus,
-      body.paymentMethod,
-      body.bankId ?? null,
-      nowIso(),
-      trade.id,
-    ]);
-    const paymentId = await insertPayment(db, session, {
+  const localId = await db.transaction(async (tx) => {
+    // Read inside the transaction, so two quick taps cannot both pay the same amount due.
+    const trade = await getTrade(kind, id);
+    if (trade.due <= 0.001) throw new Error("This document is already paid");
+    const amount = round2(Number(body.amount));
+    if (!Number.isFinite(amount) || amount <= 0 || amount - trade.due > 0.001) {
+      throw new Error("Payment must be more than zero and no more than the amount due");
+    }
+    if (body.paymentMethod === "bank" && !body.bankId) throw new Error("Choose a bank");
+    const paidAmount = round2(trade.paidAmount + amount);
+    await tx.run(
+      `UPDATE ${TABLES[kind].documents} SET paid_amount = ?, payment_status = ?, payment_method = ?, bank_id = ?, updated_at = ?, sync_status = 'pending' WHERE id = ?`,
+      [
+        paidAmount,
+        paidAmount + 0.001 >= trade.grandTotal ? "paid" : "partial",
+        body.paymentMethod,
+        body.bankId ?? (await cashBankId(tx)),
+        nowIso(),
+        trade.id,
+      ],
+    );
+    const operationId = uuidv7();
+    const paymentId = await insertPayment(tx, session, {
+      operationId,
       source: kind,
       sourceId: trade.id,
       reference: trade.reference,
@@ -280,154 +298,132 @@ export async function addTradePayment(
       amount,
       warehouseId: trade.warehouseId ?? null,
     });
-    const current = await db.get<SqlRow>(`SELECT server_id FROM ${table} WHERE id = ?`, [trade.id]);
-    await enqueueOperation(db, {
+    await enqueueOperation(tx, {
+      id: operationId,
       entityType: "payment",
       entityId: paymentId,
-      operationType: "transaction",
-      tenantId: session.tenantId,
-      payload: { kind, documentId: current?.server_id || trade.id, clientId: paymentId, ...body },
-      dependsOn: current?.server_id ? [] : [trade.id],
+      operationType: "create",
+      payload: { ...body, amount, kind, documentId: trade.id, clientId: paymentId },
+      dependsOn: [trade.id, body.bankId],
+      documentId: trade.id,
     });
+    return trade.id;
   });
-  return getTrade(kind, trade.id);
+  return getTrade(kind, localId);
 }
 
 export async function listTradePayments(kind: Kind, id: string): Promise<LedgerTransaction[]> {
-  const { db, session } = await requireDatabase();
   const trade = await getTrade(kind, id);
+  return readPayments("p.source = ? AND p.source_id = ?", [kind, trade.id], "ASC");
+}
+
+export async function listLedger(bankId?: string): Promise<LedgerTransaction[]> {
+  return bankId ? readPayments("p.bank_id = ?", [bankId], "DESC") : readPayments("1", [], "DESC");
+}
+
+async function readPayments(filter: string, params: SqlValue[], order: "ASC" | "DESC") {
+  const { db } = await requireDatabase();
   const rows = await db.all<SqlRow>(
-    "SELECT * FROM payments WHERE tenant_id = ? AND source = ? AND source_id = ? AND deleted_at IS NULL ORDER BY created_at ASC",
-    [session.tenantId, kind, trade.id],
+    `SELECT p.*, b.name as bank_name, b.account_number as account_number, b.kind as account_kind
+     FROM payments p LEFT JOIN banks b ON b.id = p.bank_id
+     WHERE p.tenant_id = ? AND p.deleted_at IS NULL AND ${filter} ORDER BY p.created_at ${order}`,
+    [db.slug, ...params],
   );
-  const banks = await db.all<SqlRow>("SELECT id, name FROM banks WHERE tenant_id = ?", [session.tenantId]);
-  return rows.map((row) => toPayment(row, banks));
+  return rows.map(toPayment);
 }
 
 export async function listBanks(): Promise<Bank[]> {
-  const { db, session } = await requireDatabase();
-  const banks = await db.all<SqlRow>("SELECT * FROM banks WHERE tenant_id = ? AND deleted_at IS NULL", [session.tenantId]);
-  const payments = await db.all<SqlRow>("SELECT * FROM payments WHERE tenant_id = ? AND deleted_at IS NULL", [session.tenantId]);
-  return banks
-    .map((bank) => {
-      const related = payments.filter((payment) => String(payment.bank_id) === String(bank.id));
-      const movement = related.reduce((sum, payment) => sum + (payment.direction === "in" ? asNumber(payment.amount) : -asNumber(payment.amount)), 0);
-      return {
-        id: String(bank.id),
-        name: String(bank.name),
-        accountNumber: asText(bank.account_number),
-        kind: bank.kind === "cash" ? "cash" : "bank",
-        openingBalance: asNumber(bank.opening_balance),
-        balance: round2(asNumber(bank.opening_balance) + movement),
-      } satisfies Bank;
-    })
-    .sort((left, right) => Number(left.kind !== "cash") - Number(right.kind !== "cash") || left.name.localeCompare(right.name));
+  const { db } = await requireDatabase();
+  const rows = await db.all<SqlRow>(
+    `SELECT b.*, (SELECT COALESCE(SUM(CASE WHEN p.direction = 'in' THEN p.amount ELSE -p.amount END), 0)
+                  FROM payments p WHERE p.bank_id = b.id AND p.deleted_at IS NULL) as movement
+     FROM banks b WHERE b.tenant_id = ? AND b.deleted_at IS NULL ORDER BY b.kind <> 'cash', b.name COLLATE NOCASE`,
+    [db.slug],
+  );
+  return rows.map((bank) => ({
+    id: String(bank.id),
+    name: String(bank.name),
+    accountNumber: asText(bank.account_number),
+    kind: bank.kind === "cash" ? "cash" : "bank",
+    openingBalance: asNumber(bank.opening_balance),
+    balance: round2(asNumber(bank.opening_balance) + asNumber(bank.movement)),
+  }));
 }
 
 export async function saveBank(body: { name: string; accountNumber?: string; openingBalance?: number }) {
-  const { db, session } = await requireDatabase();
+  const { db } = await requireDatabase();
   const name = body.name.trim();
   if (!name) throw new Error("Bank name is required");
   const id = uuidv7();
   const stamped = nowIso();
-  await db.run(
-    `INSERT INTO banks (id, tenant_id, server_id, name, account_number, kind, opening_balance, created_at, updated_at, sync_status, version)
-     VALUES (?, ?, NULL, ?, ?, 'bank', ?, ?, ?, 'pending', 1)`,
-    [id, session.tenantId, name, body.accountNumber?.trim() || null, round2(Number(body.openingBalance) || 0), stamped, stamped],
-  );
-  await enqueueOperation(db, { entityType: "bank", entityId: id, operationType: "create", tenantId: session.tenantId, payload: { ...body, clientId: id } });
+  await db.transaction(async (tx) => {
+    await tx.run(
+      `INSERT INTO banks (id, tenant_id, server_id, name, account_number, kind, opening_balance, created_at, updated_at, sync_status, version)
+       VALUES (?, ?, NULL, ?, ?, 'bank', ?, ?, ?, 'pending', 1)`,
+      [id, tx.slug, name, body.accountNumber?.trim() || null, round2(Number(body.openingBalance) || 0), stamped, stamped],
+    );
+    await enqueueOperation(tx, { id: uuidv7(), entityType: "bank", entityId: id, operationType: "create", payload: { ...body, clientId: id } });
+  });
   return (await listBanks()).find((bank) => bank.id === id)!;
 }
 
 export async function removeBank(id: string) {
-  const { db, session } = await requireDatabase();
-  const current = await db.get<SqlRow>("SELECT * FROM banks WHERE (id = ? OR server_id = ?) AND deleted_at IS NULL", [id, id]);
-  if (!current) throw new Error("Bank not found");
-  if (current.kind === "cash") throw new Error("The cash account cannot be deleted");
-  await db.run("UPDATE banks SET deleted_at = ?, sync_status = 'pending' WHERE id = ?", [nowIso(), String(current.id)]);
-  await enqueueOperation(db, {
-    entityType: "bank",
-    entityId: String(current.id),
-    operationType: "delete",
-    tenantId: session.tenantId,
-    payload: { id: current.server_id || current.id },
+  const { db } = await requireDatabase();
+  await db.transaction(async (tx) => {
+    const current = await tx.get<SqlRow>("SELECT * FROM banks WHERE (id = ? OR server_id = ?) AND deleted_at IS NULL", [id, id]);
+    if (!current) throw new Error("Bank not found");
+    if (current.kind === "cash") throw new Error("The cash account cannot be deleted");
+    const localId = String(current.id);
+    await assertNotWaitedOn(tx, localId);
+    if (await forgetUnsent(tx, localId)) return;
+    await tx.run("UPDATE banks SET deleted_at = ?, sync_status = 'pending' WHERE id = ?", [nowIso(), localId]);
+    await enqueueOperation(tx, { id: uuidv7(), entityType: "bank", entityId: localId, operationType: "delete", payload: { id: localId } });
   });
   return { deleted: true };
 }
 
-export async function listLedger(bankId?: string): Promise<LedgerTransaction[]> {
-  const { db, session } = await requireDatabase();
-  const rows = bankId
-    ? await db.all<SqlRow>("SELECT * FROM payments WHERE tenant_id = ? AND bank_id = ? AND deleted_at IS NULL ORDER BY created_at DESC", [
-        session.tenantId,
-        bankId,
-      ])
-    : await db.all<SqlRow>("SELECT * FROM payments WHERE tenant_id = ? AND deleted_at IS NULL ORDER BY created_at DESC", [session.tenantId]);
-  const banks = await db.all<SqlRow>("SELECT id, name FROM banks WHERE tenant_id = ?", [session.tenantId]);
-  return rows.map((row) => toPayment(row, banks));
+async function findTrade(db: OfflineDatabase, kind: Kind, id: string) {
+  const { documents, missing } = TABLES[kind];
+  const row = await db.get<SqlRow>(`SELECT * FROM ${documents} WHERE (id = ? OR server_id = ?) AND deleted_at IS NULL`, [id, id]);
+  if (!row) throw new Error(missing);
+  return row;
 }
 
-export async function localDashboard(query: { from: string; to: string; warehouseId?: string }): Promise<DashboardReport> {
-  const sales = (await listTrades("sale")).filter((item) => inRange(item.date, query.from, query.to) && (!query.warehouseId || item.warehouseId === query.warehouseId));
-  const purchases = (await listTrades("purchase")).filter((item) => inRange(item.date, query.from, query.to) && (!query.warehouseId || item.warehouseId === query.warehouseId));
-  const products = await (await import("@/lib/offline/catalog-store")).listProducts();
-  const costOf = new Map(products.map((product) => [product.id, product.cost]));
-  const salesTotal = round2(sales.reduce((sum, item) => sum + item.grandTotal, 0));
-  const purchasesTotal = round2(purchases.reduce((sum, item) => sum + item.grandTotal, 0));
-  const cogs = round2(sales.reduce((sum, sale) => sum + sale.lines.reduce((lineSum, line) => lineSum + line.qty * (costOf.get(line.productId) ?? 0), 0), 0));
-  const days = eachDay(query.from, query.to);
-  const series = days.map((date) => ({
-    date,
-    sales: round2(sales.filter((item) => item.date === date).reduce((sum, item) => sum + item.grandTotal, 0)),
-    purchases: round2(purchases.filter((item) => item.date === date).reduce((sum, item) => sum + item.grandTotal, 0)),
-    sent: 0,
-    received: 0,
-  }));
-  const productTotals = new Map<string, { id: string; name: string; qty: number; amount: number }>();
-  for (const sale of sales) {
-    for (const line of sale.lines) {
-      const current = productTotals.get(line.productId) ?? { id: line.productId, name: line.productName, qty: 0, amount: 0 };
-      current.qty = round2(current.qty + line.qty);
-      current.amount = round2(current.amount + (line.lineTotal ?? 0));
-      productTotals.set(line.productId, current);
-    }
+async function productsOf(db: OfflineDatabase, lines: TradeInput["lines"]) {
+  const products = new Map<string, SqlRow>();
+  for (const id of new Set((Array.isArray(lines) ? lines : []).map((line) => line.productId))) {
+    const row = id ? await db.get<SqlRow>("SELECT * FROM products WHERE (id = ? OR server_id = ?) AND deleted_at IS NULL", [id, id]) : null;
+    if (row) products.set(id, row);
   }
-  const customerTotals = new Map<string, { id: string; name: string; amount: number }>();
-  for (const sale of sales) {
-    const current = customerTotals.get(sale.partyId ?? sale.partyName) ?? { id: sale.partyId ?? sale.partyName, name: sale.partyName, amount: 0 };
-    current.amount = round2(current.amount + sale.grandTotal);
-    customerTotals.set(current.id, current);
-  }
-  return {
-    from: query.from,
-    to: query.to,
-    sales: salesTotal,
-    purchases: purchasesTotal,
-    salesReturn: 0,
-    purchasesReturn: 0,
-    expenses: 0,
-    profit: round2(salesTotal - cogs),
-    series,
-    topProducts: [...productTotals.values()].sort((left, right) => right.amount - left.amount).slice(0, 5),
-    topCustomers: [...customerTotals.values()].sort((left, right) => right.amount - left.amount).slice(0, 5),
-    recentSales: [...sales].slice(0, 5).map((sale) => ({
-      id: sale.id,
-      reference: sale.reference,
-      customer: sale.partyName,
-      warehouse: sale.warehouseName,
-      total: sale.grandTotal,
-      paid: sale.paidAmount,
-      due: sale.due,
-      paymentStatus: sale.paymentStatus,
-      date: sale.date,
-    })),
-  };
+  return products;
 }
 
-function parseLines(kind: Kind, input: TradeInput["lines"], products: SqlRow[], charges: boolean) {
+function itemLines(items: SqlRow[]) {
+  return items.map((item) => ({ productId: String(item.product_id), qty: asNumber(item.qty) }));
+}
+
+/** A sale takes stock and a purchase brings it. Giving back is the opposite. */
+function moveLines(
+  db: OfflineDatabase,
+  kind: Kind,
+  operationId: string,
+  warehouseId: string,
+  lines: { productId: string; qty: number }[],
+  step: "take" | "give back",
+  allowNegative: boolean,
+) {
+  const direction = (kind === "sale") === (step === "take") ? -1 : 1;
+  return applyMovement(db, { operationId, warehouseId, lines, direction, reason: kind, allowNegative });
+}
+
+async function cashBankId(db: OfflineDatabase) {
+  return (await db.get<{ id: string }>("SELECT id FROM banks WHERE kind = 'cash' AND deleted_at IS NULL LIMIT 1"))?.id ?? null;
+}
+
+function parseLines(kind: Kind, input: TradeInput["lines"], products: Map<string, SqlRow>, charges: boolean) {
   if (!Array.isArray(input) || input.length === 0) throw new Error("Add at least one product");
   return input.map((line) => {
-    const product = products.find((item) => String(item.id) === line.productId || String(item.server_id) === line.productId);
+    const product = products.get(line.productId);
     if (!product) throw new Error("Choose a product");
     const qty = Number(line.qty);
     const unitPrice = Number(line.unitPrice);
@@ -463,7 +459,6 @@ function parseLines(kind: Kind, input: TradeInput["lines"], products: SqlRow[], 
       tax: priced.tax,
       taxType: priced.taxType,
       unit: String(unit),
-      net: priced.net,
       payable: priced.payable,
     };
   });
@@ -480,6 +475,7 @@ function resolvePayment(body: TradeInput, grandTotal: number) {
   const legs = raw.map((item) => {
     const method = item.paymentMethod;
     if (method !== "cash" && method !== "bank") throw new Error("Choose a payment method");
+    if (method === "bank" && !item.bankId) throw new Error("Choose a bank");
     const amount = round2(Number(item.amount));
     if (!Number.isFinite(amount) || amount <= 0) throw new Error("Each payment must be more than zero");
     return { method, amount, bankId: item.bankId ?? null, payslipUrl: item.payslipUrl ?? null };
@@ -498,27 +494,23 @@ function resolvePayment(body: TradeInput, grandTotal: number) {
   };
 }
 
-async function insertItems(
-  db: OfflineDatabase,
-  tenantId: string,
-  table: string,
-  fk: string,
-  documentId: string,
-  lines: { productId: string; qty: number; unit: string; unitPrice: number; discount: number; tax: number; taxType: string }[],
-) {
+async function insertItems(db: OfflineDatabase, kind: Kind, documentId: string, lines: SavedTrade["lines"]) {
+  const { items, key } = TABLES[kind];
   for (const [index, line] of lines.entries()) {
     await db.run(
-      `INSERT INTO ${table} (id, tenant_id, ${fk}, product_id, qty, unit, unit_price, discount, tax, tax_type, sort_order)
+      `INSERT INTO ${items} (id, tenant_id, ${key}, product_id, qty, unit, unit_price, discount, tax, tax_type, sort_order)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [uuidv7(), tenantId, documentId, line.productId, line.qty, line.unit, line.unitPrice, line.discount, line.tax, line.taxType, index],
+      [uuidv7(), db.slug, documentId, line.productId, line.qty, line.unit, line.unitPrice, line.discount, line.tax, line.taxType, index],
     );
   }
 }
 
-async function insertPayment(
+/** Shown until the server's own payments arrive with the answer to `operationId`. */
+export async function insertPayment(
   db: OfflineDatabase,
-  session: { tenantId: string; userId: string | null },
+  session: LocalSession,
   input: {
+    operationId: string;
     source: string;
     sourceId: string;
     reference: string;
@@ -529,6 +521,7 @@ async function insertPayment(
     direction: "in" | "out";
     amount: number;
     warehouseId: string | null;
+    createdAt?: string;
   },
 ) {
   const id = uuidv7();
@@ -536,44 +529,37 @@ async function insertPayment(
   await db.run(
     `INSERT INTO payments (
       id, tenant_id, server_id, source, source_id, reference, party_name, method, bank_id, payslip_url, direction, amount, warehouse_id,
-      created_at, updated_at, created_by_id, sync_status, confirmation, version
-    ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'local', 1)`,
+      created_at, updated_at, created_by_id, sync_status, confirmation, version, operation_id
+    ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'local', 1, ?)`,
     [
       id,
-      session.tenantId,
+      db.slug,
       input.source,
       input.sourceId,
       input.reference,
       input.partyName,
       input.method,
-      input.bankId,
+      input.method === "cash" ? await cashBankId(db) : input.bankId,
       input.payslipUrl,
       input.direction,
       input.amount,
       input.warehouseId,
-      stamped,
+      input.createdAt ?? stamped,
       stamped,
       session.userId,
+      input.operationId,
     ],
   );
   return id;
 }
 
-function toTrade(
-  row: SqlRow,
-  items: SqlRow[],
-  people: SqlRow[],
-  warehouses: SqlRow[],
-  products: SqlRow[],
-  returned: Set<string>,
-): Trade {
+function toTrade(row: SqlRow, items: SqlRow[]): Trade {
   const lines: TradeLine[] = items.map((item) => {
-    const product = products.find((entry) => String(entry.id) === String(item.product_id));
     const net = round2(asNumber(item.qty) * asNumber(item.unit_price) - asNumber(item.discount));
     return {
       productId: String(item.product_id),
-      productName: product ? String(product.name) : "Deleted product",
-      productCode: product ? String(product.code) : "—",
+      productName: asText(item.product_name) ?? "Deleted product",
+      productCode: asText(item.product_code) ?? "—",
       qty: asNumber(item.qty),
       unit: asText(item.unit) ?? undefined,
       unitPrice: asNumber(item.unit_price),
@@ -590,9 +576,9 @@ function toTrade(
     id: String(row.id),
     reference: String(row.reference),
     partyId: String(row.party_id),
-    partyName: people.find((person) => String(person.id) === String(row.party_id))?.name?.toString() ?? "Unknown",
+    partyName: asText(row.party_name) ?? "Unknown",
     warehouseId: String(row.warehouse_id),
-    warehouseName: warehouses.find((warehouse) => String(warehouse.id) === String(row.warehouse_id))?.name?.toString() ?? "Unknown",
+    warehouseName: asText(row.warehouse_name) ?? "Unknown",
     lines,
     discount: asNumber(row.discount),
     grandTotal,
@@ -602,14 +588,13 @@ function toTrade(
     fulfillmentStatus: asText(row.fulfillment_status) ?? undefined,
     notes: asText(row.notes),
     date: asText(row.date) || String(row.created_at).slice(0, 10),
-    returned: returned.has(String(row.id)),
+    returned: asNumber(row.returned) === 1,
     syncStatus: String(row.sync_status ?? "synced"),
     confirmation: row.confirmation === "server" ? "server" : "local",
   };
 }
 
-function toPayment(row: SqlRow, banks: SqlRow[]): LedgerTransaction {
-  const bank = banks.find((item) => String(item.id) === String(row.bank_id));
+function toPayment(row: SqlRow): LedgerTransaction {
   return {
     id: String(row.id),
     source: String(row.source),
@@ -617,27 +602,12 @@ function toPayment(row: SqlRow, banks: SqlRow[]): LedgerTransaction {
     partyName: String(row.party_name),
     method: row.method === "bank" ? "bank" : "cash",
     bankId: asText(row.bank_id),
-    bankName: bank ? String(bank.name) : null,
+    bankName: asText(row.bank_name),
+    accountNumber: asText(row.account_number),
+    accountKind: row.account_kind === "cash" ? "cash" : row.account_kind === "bank" ? "bank" : null,
     payslipUrl: asText(row.payslip_url),
     direction: row.direction === "out" ? "out" : "in",
     amount: asNumber(row.amount),
     createdAt: String(row.created_at),
   };
 }
-
-function inRange(date: string, from: string, to: string) {
-  return date >= from && date <= to;
-}
-
-function eachDay(from: string, to: string) {
-  const days: string[] = [];
-  const cursor = new Date(`${from}T00:00:00`);
-  const end = new Date(`${to}T00:00:00`);
-  while (cursor <= end && days.length < 366) {
-    days.push(cursor.toISOString().slice(0, 10));
-    cursor.setDate(cursor.getDate() + 1);
-  }
-  return days;
-}
-
-export type { NamedRecord, ReturnSource };

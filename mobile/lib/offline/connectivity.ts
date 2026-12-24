@@ -1,19 +1,27 @@
-import NetInfo from "@react-native-community/netinfo";
+import NetInfo, { type NetInfoState } from "@react-native-community/netinfo";
 import { AppState, type AppStateStatus } from "react-native";
 import * as BackgroundTask from "expo-background-task";
 import * as TaskManager from "expo-task-manager";
-import { synchronize } from "@/lib/offline/engine";
 import { onWriteQueued } from "@/lib/offline/bus";
+import { currentSession } from "@/lib/offline/context";
+import { allowTimedRetries, synchronize } from "@/lib/offline/engine";
+import { restoreOfflineSession } from "@/lib/offline/session";
+import { readTenantSlug } from "@/lib/tenant";
 
 export const SYNC_TASK = "zemenstock-background-sync";
 
+/** How often an open app looks for changes made elsewhere. Its own changes are sent right away. */
+const CHECK_EVERY_MS = 60_000;
+
 let started = false;
 let online = true;
+let active = true;
 const listeners = new Set<(value: boolean) => void>();
 
 TaskManager.defineTask(SYNC_TASK, async () => {
   try {
-    await synchronize("background");
+    // The system may start only this task, with no screen to restore the login first.
+    if (await restoreOfflineSession(await readTenantSlug())) await synchronize();
     return BackgroundTask.BackgroundTaskResult.Success;
   } catch {
     return BackgroundTask.BackgroundTaskResult.Failed;
@@ -26,23 +34,44 @@ export function isOnline() {
 
 export function onConnectivity(listener: (value: boolean) => void) {
   listeners.add(listener);
-  return () => listeners.delete(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function reachable(state: NetInfoState) {
+  return Boolean(state.isConnected && state.isInternetReachable !== false);
+}
+
+/** Nothing syncs between a sign-out and the next sign-in. */
+function mayRun() {
+  return online && active && Boolean(currentSession()?.userId);
+}
+
+function syncIfPossible() {
+  if (mayRun()) void synchronize();
 }
 
 export async function startConnectivity() {
-  if (started) return;
+  if (started) {
+    syncIfPossible();
+    return;
+  }
   started = true;
-  const state = await NetInfo.fetch();
-  setOnline(Boolean(state.isConnected && state.isInternetReachable !== false));
+  allowTimedRetries(mayRun);
+  setOnline(reachable(await NetInfo.fetch()));
   NetInfo.addEventListener((next) => {
-    const reachable = Boolean(next.isConnected && next.isInternetReachable !== false);
     const wasOnline = online;
-    setOnline(reachable);
-    if (!wasOnline && reachable) void synchronize("reconnect");
+    setOnline(reachable(next));
+    if (!wasOnline) syncIfPossible();
   });
   AppState.addEventListener("change", (status: AppStateStatus) => {
-    if (status === "active" && online) void synchronize("foreground");
+    active = status !== "background";
+    if (status === "active") syncIfPossible();
   });
+  onWriteQueued(syncIfPossible);
+  syncIfPossible();
+  setInterval(syncIfPossible, CHECK_EVERY_MS);
   try {
     const status = await BackgroundTask.getStatusAsync();
     if (status === BackgroundTask.BackgroundTaskStatus.Available) {
@@ -51,16 +80,10 @@ export async function startConnectivity() {
   } catch {
     // Background execution is optional. Foreground sync remains the reliable path.
   }
-  onWriteQueued(() => {
-    if (online) void synchronize("write");
-  });
-  if (online) void synchronize("launch");
-  setInterval(() => {
-    if (online) void synchronize("interval");
-  }, 60_000);
 }
 
 function setOnline(value: boolean) {
+  if (online === value) return;
   online = value;
   for (const listener of listeners) listener(value);
 }

@@ -4,6 +4,7 @@ import { withModule } from "@/components/module-gate";
 import { PaymentSheet, PaymentTarget } from "@/components/payment-sheet";
 import { TradeDetailView } from "@/components/trade-detail";
 import { Loading, Message } from "@/components/ui";
+import { tr } from "@/lib/i18n-text";
 import { useSale } from "@/lib/queries";
 
 function SaleDetailScreen() {
@@ -12,7 +13,7 @@ function SaleDetailScreen() {
   const sale = useSale(id ?? "");
   const [paying, setPaying] = useState<PaymentTarget | null>(null);
   if (sale.isPending) return <Loading />;
-  if (sale.isError || !sale.data) return <Message title="Could not load this sale" detail={sale.error?.message} />;
+  if (sale.isError || !sale.data) return <Message title={tr("Could not load this sale")} detail={sale.error?.message} />;
   const trade = sale.data;
   return (
     <>

@@ -1,6 +1,7 @@
 import { ReactNode } from "react";
 import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
 import { PaymentStatus } from "@/lib/api";
+import { tr, trMessage } from "@/lib/i18n-text";
 
 export const shadow = {
   shadowColor: "#1f2a44",
@@ -84,7 +85,7 @@ export function Pill({ status }: { status: PaymentStatus }) {
   const ink = status === "paid" ? "text-good" : status === "partial" ? "text-amber-700" : "text-bad";
   return (
     <View className={`mt-1 self-start rounded-full px-2 py-0.5 ${background}`}>
-      <Text className={`text-xs font-semibold capitalize ${ink}`}>{status}</Text>
+      <Text className={`text-xs font-semibold capitalize ${ink}`}>{tr(status)}</Text>
     </View>
   );
 }
@@ -101,7 +102,7 @@ export function Message({ title, detail, fill = true }: { title: string; detail?
   return (
     <View className={`${fill ? "flex-1" : "px-6 py-16"} items-center justify-center bg-canvas`}>
       <Text className="text-center text-base font-semibold text-ink">{title}</Text>
-      {detail ? <Text className="mt-2 text-center text-sm text-muted">{detail}</Text> : null}
+      {detail ? <Text className="mt-2 text-center text-sm text-muted">{trMessage(detail)}</Text> : null}
     </View>
   );
 }
@@ -113,7 +114,7 @@ export function FormFooter({ children }: { children: ReactNode }) {
 export function Notice({ text }: { text: string }) {
   return (
     <View className="rounded-xl bg-bad/10 px-3 py-2">
-      <Text className="text-sm text-bad">{text}</Text>
+      <Text className="text-sm text-bad">{trMessage(text)}</Text>
     </View>
   );
 }

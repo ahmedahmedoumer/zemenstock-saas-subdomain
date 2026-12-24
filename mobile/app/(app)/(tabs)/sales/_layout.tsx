@@ -1,6 +1,7 @@
 import { Stack } from "expo-router";
 import { HeaderActions } from "@/components/header-actions";
 import { ModuleGate } from "@/components/module-gate";
+import { tr } from "@/lib/i18n-text";
 import { useTheme } from "@/lib/theme";
 
 export default function SalesLayout() {
@@ -16,8 +17,8 @@ export default function SalesLayout() {
           animation: "slide_from_right",
         }}
       >
-        <Stack.Screen name="index" options={{ title: "Sales", headerRight: () => <HeaderActions /> }} />
-        <Stack.Screen name="new" options={{ title: "New sale" }} />
+        <Stack.Screen name="index" options={{ title: tr("Sales"), headerRight: () => <HeaderActions /> }} />
+        <Stack.Screen name="new" options={{ title: tr("New sale") }} />
       </Stack>
     </ModuleGate>
   );

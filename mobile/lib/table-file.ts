@@ -1,7 +1,9 @@
 import { Directory, File, Paths } from "expo-file-system";
 import { StorageAccessFramework } from "expo-file-system/legacy";
+import { printToFileAsync } from "expo-print";
 import * as Sharing from "expo-sharing";
 import { Alert, Platform } from "react-native";
+import { tr, trMessage } from "@/lib/i18n-text";
 
 const downloadFolder = new File(Paths.document, "download-folder.txt");
 let saving = false;
@@ -16,10 +18,10 @@ export async function shareTextFile(name: string, content: string, mime: string)
     saving = true;
     try {
       await saveToAndroidDownloads(name, content, mime);
-      Alert.alert("Downloaded", `${name} is in your Downloads folder.`);
+      Alert.alert(tr("Downloaded"), tr("{name} is in your Downloads folder.", { name }));
     } catch (error) {
       const message = error instanceof Error ? error.message : "Could not save the file.";
-      Alert.alert("Could not download", message);
+      Alert.alert(tr("Could not download"), trMessage(message));
     } finally {
       saving = false;
     }
@@ -46,7 +48,7 @@ export async function savePng(name: string, base64: string) {
     document.body.appendChild(link);
     link.click();
     link.remove();
-    return `Saved ${name}.`;
+    return tr("Saved {name}.", { name });
   }
   if (Platform.OS === "android") {
     if (!(await writePublicDownload(name, data, "base64"))) {
@@ -55,7 +57,7 @@ export async function savePng(name: string, base64: string) {
       const fileUri = await StorageAccessFramework.createFileAsync(directoryUri, base, "image/png");
       await StorageAccessFramework.writeAsStringAsync(fileUri, data, { encoding: "base64" });
     }
-    return `Saved ${name} to your Downloads folder.`;
+    return tr("{name} is in your Downloads folder.", { name });
   }
   const file = new File(Paths.cache, name);
   if (file.exists) file.delete();
@@ -153,29 +155,79 @@ function rememberDownloadUri(uri: string) {
 }
 
 export async function exportPdf(title: string, headers: string[], rows: string[][]) {
-  const safe = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "list";
-  await shareTextFile(`${safe}.pdf`, buildPdf(title, headers, rows), "application/pdf");
+  const name = `${fileName(title)}.pdf`;
+  const heading = tr(title);
+  const columns = headers.map((header) => tr(header));
+  if (Platform.OS === "web") {
+    await downloadInBrowser(name, buildPdf(heading, columns, rows), "application/pdf");
+    return;
+  }
+  // The phone draws the page itself, so Amharic and every other script it can show comes out right.
+  const { uri } = await printToFileAsync({ html: tableHtml(heading, columns, rows), width: 842, height: 595 });
+  await saveFile(name, uri, "application/pdf");
 }
 
 export async function exportCsv(title: string, headers: string[], rows: string[][]) {
-  const safe = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "list";
-  const body = [headers, ...rows]
+  const body = [headers.map((header) => tr(header)), ...rows]
     .map((row) => row.map((value) => `"${String(value).replaceAll('"', '""')}"`).join(","))
     .join("\n");
-  await shareTextFile(`${safe}.csv`, body, "text/csv");
+  // Excel reads the letters wrong without this mark.
+  await shareTextFile(`${fileName(title)}.csv`, `\uFEFF${body}`, "text/csv");
+}
+
+function fileName(title: string) {
+  return title.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || "list";
+}
+
+function tableHtml(title: string, headers: string[], rows: string[][]) {
+  const cells = (tag: "th" | "td", values: string[]) => `<tr>${values.map((value) => `<${tag}>${escapeHtml(value)}</${tag}>`).join("")}</tr>`;
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+    @page { margin: 32px; }
+    body { font-family: sans-serif; font-size: 10px; color: #243041; }
+    h1 { font-size: 16px; }
+    table { width: 100%; border-collapse: collapse; }
+    thead { display: table-header-group; }
+    tr { page-break-inside: avoid; }
+    th, td { text-align: left; padding: 5px 6px; border-bottom: 1px solid #e6e8ef; }
+  </style></head><body><h1>${escapeHtml(title)}</h1><table><thead>${cells("th", headers)}</thead><tbody>${rows
+    .map((row) => cells("td", headers.map((_, index) => row[index] ?? "")))
+    .join("")}</tbody></table></body></html>`;
+}
+
+function escapeHtml(value: string) {
+  return String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+}
+
+/** Hands a finished file to the person: Downloads on Android, the share sheet on iOS. */
+async function saveFile(name: string, uri: string, mime: string) {
+  const file = new File(uri);
+  if (Platform.OS === "android") {
+    if (!(await writePublicDownload(name, await file.base64(), "base64"))) {
+      const directoryUri = await androidDownloadDirectory();
+      const target = await StorageAccessFramework.createFileAsync(directoryUri, name.replace(/\.[^.]+$/, ""), mime);
+      await StorageAccessFramework.writeAsStringAsync(target, await file.base64(), { encoding: "base64" });
+    }
+    Alert.alert(tr("Downloaded"), tr("{name} is in your Downloads folder.", { name }));
+    return;
+  }
+  const copy = new File(Paths.cache, name);
+  if (copy.exists) copy.delete();
+  await file.copy(copy);
+  if (!(await Sharing.isAvailableAsync())) throw new Error("This device cannot save files.");
+  await Sharing.shareAsync(copy.uri, { mimeType: mime, dialogTitle: name });
 }
 
 export async function downloadSample(name: string, csv: string) {
   if (Platform.OS === "web") {
     await downloadInBrowser(name, csv, "text/csv");
-    return `Saved ${name}.`;
+    return tr("Saved {name}.", { name });
   }
   if (Platform.OS === "ios") {
     await saveOnIos(name, csv, "text/csv");
-    return `Saved ${name}.`;
+    return tr("Saved {name}.", { name });
   }
   await saveToAndroidDownloads(name, csv, "text/csv");
-  return `${name} is in your Downloads folder.`;
+  return tr("{name} is in your Downloads folder.", { name });
 }
 
 async function saveOnIos(name: string, content: string, mime: string) {

@@ -5,6 +5,7 @@ import { Pill, shadow } from "@/components/ui";
 import { confirmationLabel } from "@/components/sync-banner";
 import { Trade } from "@/lib/api";
 import { money, prettyDay } from "@/lib/format";
+import { tr } from "@/lib/i18n-text";
 
 export function TradeDetailView({
   trade,
@@ -27,7 +28,7 @@ export function TradeDetailView({
         <Text className="text-xl font-bold text-ink">{trade.reference}</Text>
         {trade.returned ? (
           <View className="mt-2 self-start rounded-full bg-[#fde8e8] px-2 py-0.5">
-            <Text className="text-[11px] font-semibold uppercase text-bad">Returned</Text>
+            <Text className="text-[11px] font-semibold uppercase text-bad">{tr("Returned")}</Text>
           </View>
         ) : null}
         <Text className="mt-1 text-sm text-muted">
@@ -41,7 +42,7 @@ export function TradeDetailView({
           onPress={() => router.push(returnPath as never)}
           className="mt-3 self-start rounded-full bg-brand px-3.5 py-2 active:opacity-80"
         >
-          <Text className="text-[13px] font-bold text-white">{kind === "sale" ? "Sale return" : "Purchase return"}</Text>
+          <Text className="text-[13px] font-bold text-white">{kind === "sale" ? tr("Sale return") : tr("Purchase return")}</Text>
         </Pressable>
       </View>
       {trade.lines.map((line, index) => (
@@ -50,16 +51,16 @@ export function TradeDetailView({
             <Text className="text-base font-semibold text-ink">{line.productName}</Text>
             <Text className="text-sm text-muted">
               {line.qty} {line.unit || ""} × {money(line.unitPrice)}
-              {line.tax ? ` · Tax ${money(line.tax)} ${line.taxType === "inclusive" ? "incl." : "excl."}` : ""}
+              {line.tax ? ` · ${tr(line.taxType === "inclusive" ? "Tax {tax} included" : "Tax {tax} added", { tax: money(line.tax) })}` : ""}
             </Text>
           </View>
           <Text className="font-semibold text-ink">{money(line.lineTotal ?? line.qty * line.unitPrice - line.discount)}</Text>
         </View>
       ))}
       <View style={shadow} className="rounded-2xl bg-card p-4">
-        <Amount label="Total" value={money(trade.grandTotal)} />
-        <Amount label="Paid" value={money(trade.paidAmount)} />
-        <Amount label="Due" value={money(trade.due)} />
+        <Amount label={tr("Total")} value={money(trade.grandTotal)} />
+        <Amount label={tr("Paid")} value={money(trade.paidAmount)} />
+        <Amount label={tr("Due")} value={money(trade.due)} />
         {onPay && trade.paymentStatus !== "paid" && trade.due > 0.001 ? <PayButton due={trade.due} onPress={onPay} /> : null}
       </View>
     </ScrollView>

@@ -5,10 +5,11 @@ import { View } from "react-native";
 import { AppNotificationsProvider } from "@/components/app-notifications";
 import { Assistant } from "@/components/assistant";
 import { PackageExpired } from "@/components/module-gate";
-import { SyncEffects } from "@/components/sync-banner";
+import { SignedOutBanner, SyncEffects } from "@/components/sync-banner";
 import { Loading } from "@/components/ui";
 import { useActor } from "@/lib/actor";
 import { getAccess, getPeople, onPackageExpired } from "@/lib/api";
+import { tr } from "@/lib/i18n-text";
 import { startConnectivity } from "@/lib/offline/connectivity";
 import { prepareLocalStore } from "@/lib/offline/gateway";
 import { usePackage } from "@/lib/package";
@@ -90,6 +91,7 @@ export default function AppLayout() {
     <AppNotificationsProvider>
     <View style={{ flex: 1 }}>
       {signedIn && storeReady && !waiting ? <SyncEffects /> : null}
+      <SignedOutBanner />
       <Stack
         screenOptions={{
           headerTintColor: colors.ink,
@@ -99,16 +101,16 @@ export default function AppLayout() {
         }}
       >
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="products/[id]" options={{ title: "Product" }} />
-        <Stack.Screen name="sales/[id]" options={{ title: "Sale" }} />
-        <Stack.Screen name="sales/edit" options={{ title: "Edit sale" }} />
-        <Stack.Screen name="purchases/[id]" options={{ title: "Purchase" }} />
-        <Stack.Screen name="purchases/edit" options={{ title: "Edit purchase" }} />
-        <Stack.Screen name="expenses" options={{ title: "Expenses" }} />
-        <Stack.Screen name="expenses-categories" options={{ title: "Expense categories" }} />
-        <Stack.Screen name="reports" options={{ title: "Reports" }} />
-        <Stack.Screen name="settings" options={{ title: "Settings" }} />
-        <Stack.Screen name="sync" options={{ title: "Sync" }} />
+        <Stack.Screen name="products/[id]" options={{ title: tr("Product") }} />
+        <Stack.Screen name="sales/[id]" options={{ title: tr("Sale") }} />
+        <Stack.Screen name="sales/edit" options={{ title: tr("Edit sale") }} />
+        <Stack.Screen name="purchases/[id]" options={{ title: tr("Purchase") }} />
+        <Stack.Screen name="purchases/edit" options={{ title: tr("Edit purchase") }} />
+        <Stack.Screen name="expenses" options={{ title: tr("Expenses") }} />
+        <Stack.Screen name="expenses-categories" options={{ title: tr("Expense categories") }} />
+        <Stack.Screen name="reports" options={{ title: tr("Reports") }} />
+        <Stack.Screen name="settings" options={{ title: tr("Settings") }} />
+        <Stack.Screen name="sync" options={{ title: tr("Sync") }} />
       </Stack>
       {waiting ? (
         <View style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}>

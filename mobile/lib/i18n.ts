@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { setTextLanguage } from "@/lib/i18n-text";
 import { apiUrl } from "@/lib/config";
 import { readLanguage, writeLanguage } from "@/lib/prefs";
 import { readTenantSlug } from "@/lib/tenant";
@@ -156,13 +157,18 @@ export const useI18n = create<I18nState>((set, get) => ({
   ready: false,
   async hydrate() {
     const language = await readLanguage().catch(() => "en");
+    setTextLanguage(language);
+    // The words that come with the app show at once. The server's own wording follows when it answers.
+    if (get().language !== language || !get().ready) set({ language, strings: builtin[language] ?? builtin.en, ready: true });
     const [strings, locales] = await Promise.all([fetchCatalog(language), fetchLocales()]);
-    set({ language, strings, locales, ready: true });
+    if (get().language === language) set({ strings, locales });
   },
   async setLanguage(next) {
     await writeLanguage(next);
+    setTextLanguage(next);
+    set({ language: next, strings: builtin[next] ?? builtin.en });
     const strings = await fetchCatalog(next);
-    set({ language: next, strings });
+    if (get().language === next) set({ strings });
   },
   async refreshLocales() {
     const locales = await fetchLocales();

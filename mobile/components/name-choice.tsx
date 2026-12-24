@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { FormSheet } from "@/components/form-sheet";
 import { SelectField } from "@/components/select-field";
 import { Button, Field, Notice } from "@/components/ui";
+import { tr } from "@/lib/i18n-text";
 
 export function NameChoice({
   label,
@@ -36,7 +37,7 @@ export function NameChoice({
   function save() {
     const name = draft.trim();
     if (!name) {
-      setError(`Enter a ${label.toLowerCase()}.`);
+      setError(tr("Enter this: {label}", { label }));
       return;
     }
     setAdded((current) => (current.some((item) => item.toLowerCase() === name.toLowerCase()) ? current : [...current, name]));
@@ -56,10 +57,10 @@ export function NameChoice({
         onChange={onChange}
         onAdd={() => setOpen(true)}
       />
-      <FormSheet visible={open} title={`New ${label.toLowerCase()}`} onClose={() => setOpen(false)}>
+      <FormSheet visible={open} title={tr("New {label}", { label: label.toLowerCase() })} onClose={() => setOpen(false)}>
         <Field label={label} value={draft} onChangeText={setDraft} placeholder={placeholder} />
         {error ? <Notice text={error} /> : null}
-        <Button label="Add" onPress={save} />
+        <Button label={tr("Add")} onPress={save} />
       </FormSheet>
     </>
   );

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { FormSheet } from "@/components/form-sheet";
 import { Button, Notice } from "@/components/ui";
+import { tr, trMessage } from "@/lib/i18n-text";
 import { importCsv, pickCsv, type ImportResult } from "@/lib/import-csv";
 import { type ImportColumn } from "@/lib/samples";
 import { downloadSample } from "@/lib/table-file";
@@ -43,13 +44,13 @@ export function Pager({ page, total, onPage }: { page: number; total: number; on
   return (
     <View className="flex-row items-center justify-between border-t border-line bg-card px-4 py-2" style={{ paddingBottom: 16, marginBottom: 10 }}>
       <Pressable disabled={page <= 0} onPress={() => onPage(page - 1)} className="rounded-xl px-2 py-2">
-        <Text className={`text-sm font-semibold ${page <= 0 ? "text-line" : "text-brand"}`}>Previous</Text>
+        <Text className={`text-sm font-semibold ${page <= 0 ? "text-line" : "text-brand"}`}>{tr("Previous")}</Text>
       </Pressable>
       <Text className="text-sm text-muted">
-        {from}–{to} of {total}
+        {tr("{from}–{to} of {total}", { from, to, total })}
       </Text>
       <Pressable disabled={page >= count - 1} onPress={() => onPage(page + 1)} className="rounded-xl px-2 py-2">
-        <Text className={`text-sm font-semibold ${page >= count - 1 ? "text-line" : "text-brand"}`}>Next</Text>
+        <Text className={`text-sm font-semibold ${page >= count - 1 ? "text-line" : "text-brand"}`}>{tr("Next")}</Text>
       </Pressable>
     </View>
   );
@@ -120,28 +121,28 @@ export function ImportSheet({
         onClose();
       }}
     >
-      <Text className="text-sm text-muted">Use these columns in the sample file, fill in your rows, then choose that CSV.</Text>
+      <Text className="text-sm text-muted">{tr("Use these columns in the sample file, fill in your rows, then choose that CSV.")}</Text>
       <View className="overflow-hidden rounded-xl border border-line">
         {columns.map((column, index) => (
           <View key={column.name} className={`flex-row ${index < columns.length - 1 ? "border-b border-line" : ""}`}>
             <Text className="w-[34%] border-r border-line px-2 py-2.5 text-sm text-ink">{column.name}</Text>
             <View className="flex-1 gap-1 px-2 py-2.5">
               <Text className={`self-start rounded border px-2 py-0.5 text-xs ${column.required ? "border-good text-good" : "border-brand text-brand"}`}>
-                {column.required ? "This Field is required" : "Field optional"}
+                {column.required ? tr("This Field is required") : tr("Field optional")}
               </Text>
-              {column.hint ? <Text className="text-xs font-semibold text-ink">{column.hint}</Text> : null}
+              {column.hint ? <Text className="text-xs font-semibold text-ink">{tr(column.hint)}</Text> : null}
             </View>
           </View>
         ))}
       </View>
       <Button
-        label={savingSample ? "Saving..." : "Download sample"}
+        label={savingSample ? tr("Saving...") : tr("Download sample")}
         tone="plain"
         disabled={savingSample}
         onPress={() => void saveSample()}
       />
       {saved ? <Text className="text-sm text-ink">{saved}</Text> : null}
-      <Button label={pending ? "Importing..." : "Choose CSV"} disabled={pending} onPress={() => void choose()} />
+      <Button label={pending ? tr("Importing...") : tr("Choose CSV")} disabled={pending} onPress={() => void choose()} />
       {result ? <Text className="text-sm text-ink">{importMessage(result)}</Text> : null}
       {error ? <Notice text={error} /> : null}
     </FormSheet>
@@ -149,7 +150,6 @@ export function ImportSheet({
 }
 
 function importMessage(result: ImportResult) {
-  const created = `Imported ${result.created} row${result.created === 1 ? "" : "s"}.`;
-  if (!result.errors.length) return created;
-  return `${created} ${result.errors.slice(0, 3).join(" ")}`;
+  const created = result.created === 1 ? tr("Imported 1 row.") : tr("Imported {count} rows.", { count: result.created });
+  return [created, ...result.errors.slice(0, 3).map(trMessage)].join(" ");
 }

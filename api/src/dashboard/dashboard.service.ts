@@ -9,6 +9,8 @@ import type { TradeView } from '../common/trade.engine.js';
 import { Purchase } from '../purchases/entities/purchase.entity.js';
 import { Sale } from '../sales/entities/sale.entity.js';
 import { PurchasesService } from '../purchases/purchases.service.js';
+import { StockReturnLine } from '../returns/entities/stock-return-line.entity.js';
+import { StockReturn } from '../returns/entities/stock-return.entity.js';
 import { SalesService } from '../sales/sales.service.js';
 import { Transaction } from '../transactions/entities/transaction.entity.js';
 import { Warehouse } from '../warehouses/entities/warehouse.entity.js';
@@ -36,15 +38,16 @@ export class DashboardService {
     const days = eachDay(from, to);
     if (days.length > 366) throw new BadRequestException('Choose a range of 366 days or less');
 
-    const [sales, purchases, expenses, transactions, products, warehouses] = await Promise.all([
+    const created = Between(new Date(`${from}T00:00:00.000Z`), new Date(`${to}T23:59:59.999Z`));
+    const manager = this.transactions.manager;
+    const [sales, purchases, expenses, transactions, products, warehouses, returns] = await Promise.all([
       this.sales.findAll({ from, to }) as Promise<TradeView[]>,
       this.purchases.findAll({ from, to }) as Promise<TradeView[]>,
       this.expenses.find(),
-      this.transactions.find({
-        where: { createdAt: Between(new Date(`${from}T00:00:00.000Z`), new Date(`${to}T23:59:59.999Z`)) },
-      }),
+      this.transactions.find({ where: { createdAt: created } }),
       this.products.find({ select: { id: true, cost: true } }),
       this.warehouses.find(),
+      manager.find(StockReturn, { where: { createdAt: created } }),
     ]);
     const warehouseId = query.warehouseId?.trim() ?? '';
     if (warehouseId && !warehouses.some((warehouse) => warehouse.id === warehouseId)) {
@@ -92,9 +95,22 @@ export class DashboardService {
         expenseTotal = round2(expenseTotal + slice.amount);
       }
     }
-    const salesReturn = 0;
-    const purchasesReturn = 0;
-    const profit = includeProfit ? round2(salesTotal - salesReturn - cogs - expenseTotal) : 0;
+    const counted = new Map(
+      returns.filter((row) => owned(row.createdById) && inWarehouse(row.warehouseId)).map((row) => [row.id, row] as const),
+    );
+    const returnedLines = counted.size ? await manager.find(StockReturnLine, { where: { documentId: In([...counted.keys()]) } }) : [];
+    let salesReturn = 0;
+    let purchasesReturn = 0;
+    // The goods came back, so what they cost is not spent.
+    let returnedCost = 0;
+    for (const line of returnedLines) {
+      const amount = round2(Number(line.qty) * Number(line.unitPrice) - Number(line.discount));
+      if (counted.get(line.documentId)?.kind === 'sale') {
+        salesReturn = round2(salesReturn + amount);
+        returnedCost += Number(line.qty) * (costOf.get(line.productId) ?? 0);
+      } else purchasesReturn = round2(purchasesReturn + amount);
+    }
+    const profit = includeProfit ? round2(salesTotal - salesReturn - (cogs - returnedCost) - expenseTotal) : 0;
     const salesByDay = new Map<string, number>();
     const purchasesByDay = new Map<string, number>();
     for (const document of salesDocs) {

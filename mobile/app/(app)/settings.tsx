@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Pressable, ScrollView, Switch, Text, View } from "react-native";
 import { FormSheet } from "@/components/form-sheet";
 import { SelectField } from "@/components/select-field";
+import { languageName } from "@/components/stock-access";
 import { Button, Field, Notice, shadow } from "@/components/ui";
 import {
   CompanySettings,
@@ -22,6 +23,7 @@ import {
   type PermissionGroup,
   type PermissionMap,
 } from "@/lib/permissions";
+import { tr } from "@/lib/i18n-text";
 import { queryKeys, usePeople, useWarehouses } from "@/lib/queries";
 import {
   Currency,
@@ -38,11 +40,11 @@ import { useTheme, type ColorMode } from "@/lib/theme";
 type TabId = "system" | "warehouse" | "permissions" | "currency" | "telegram";
 
 const sections: { id: TabId; title: string; detail: string }[] = [
-  { id: "system", title: "System setting", detail: "Company profile, language, and theme" },
-  { id: "warehouse", title: "Warehouse", detail: "Create, edit, and assign warehouses" },
-  { id: "permissions", title: "Group permission", detail: "Roles used when adding users" },
-  { id: "currency", title: "Currency", detail: "Codes and default currency on this phone" },
-  { id: "telegram", title: "Telegram notification", detail: "Bot token and alert chats" },
+  { id: "system", get title() { return tr("System setting"); }, get detail() { return tr("Company profile, language, and theme"); } },
+  { id: "warehouse", get title() { return tr("Warehouse"); }, get detail() { return tr("Create, edit, and assign warehouses"); } },
+  { id: "permissions", get title() { return tr("Group permission"); }, get detail() { return tr("Roles used when adding users"); } },
+  { id: "currency", get title() { return tr("Currency"); }, get detail() { return tr("Codes and default currency on this phone"); } },
+  { id: "telegram", get title() { return tr("Telegram notification"); }, get detail() { return tr("Bot token and alert chats"); } },
 ];
 
 export default function SettingsScreen() {
@@ -56,9 +58,7 @@ export default function SettingsScreen() {
         {tab ? (
           <>
             <Pressable onPress={() => setTab(null)} className="flex-row items-center gap-2 self-start rounded-full bg-card px-3 py-2 active:opacity-70">
-              <Text style={{ color: colors.brand }} className="text-sm font-semibold">
-                ← Settings
-              </Text>
+              <Text style={{ color: colors.brand }} className="text-sm font-semibold">{`← ${tr("Settings")}`}</Text>
             </Pressable>
             <Text style={{ color: colors.ink }} className="text-xl font-bold">
               {active?.title}
@@ -71,9 +71,7 @@ export default function SettingsScreen() {
           </>
         ) : (
           <>
-            <Text style={{ color: colors.muted }} className="text-sm">
-              Choose a settings area
-            </Text>
+            <Text style={{ color: colors.muted }} className="text-sm">{tr("Choose a settings area")}</Text>
             <View style={[shadow, { backgroundColor: colors.card }]} className="overflow-hidden rounded-2xl">
               {sections.map((item, index) => (
                 <View key={item.id}>
@@ -153,7 +151,7 @@ function SystemPanel() {
               }}
             >
               <Text style={{ color: language === code ? "#fff" : colors.ink, fontWeight: "600" }}>
-                {code === "am" ? "አማርኛ" : code === "en" ? "English" : code.toUpperCase()}
+                {languageName(code)}
               </Text>
             </Pressable>
           ))}
@@ -198,15 +196,13 @@ function SystemPanel() {
       </View>
       {profile ? (
         <View style={[shadow, { backgroundColor: colors.card }]} className="gap-3 rounded-2xl p-4">
-          <Text style={{ color: colors.ink }} className="text-base font-semibold">
-            Company
-          </Text>
-          <Field label="Company name" value={profile.company} onChangeText={(companyName) => setProfile({ ...profile, company: companyName })} />
-          <Field label="Phone" value={profile.phone} onChangeText={(value) => setProfile({ ...profile, phone: value })} keyboard="phone-pad" />
-          <Field label="Email" value={profile.email} onChangeText={(value) => setProfile({ ...profile, email: value })} keyboard="email-address" />
-          <Field label="Address" value={profile.address} onChangeText={(value) => setProfile({ ...profile, address: value })} />
+          <Text style={{ color: colors.ink }} className="text-base font-semibold">{tr("Company")}</Text>
+          <Field label={tr("Company name")} value={profile.company} onChangeText={(companyName) => setProfile({ ...profile, company: companyName })} />
+          <Field label={tr("Phone")} value={profile.phone} onChangeText={(value) => setProfile({ ...profile, phone: value })} keyboard="phone-pad" />
+          <Field label={tr("Email")} value={profile.email} onChangeText={(value) => setProfile({ ...profile, email: value })} keyboard="email-address" />
+          <Field label={tr("Address")} value={profile.address} onChangeText={(value) => setProfile({ ...profile, address: value })} />
           <Pressable onPress={() => setProfile({ ...profile, taxDiscountEnabled: !profile.taxDiscountEnabled })} className="rounded-xl border border-line px-3 py-3">
-            <Text className="text-sm font-semibold text-ink">Tax and discount {profile.taxDiscountEnabled ? "on" : "off"}</Text>
+            <Text className="text-sm font-semibold text-ink">{profile.taxDiscountEnabled ? tr("Tax and discount on") : tr("Tax and discount off")}</Text>
           </Pressable>
           <View className="flex-row items-center justify-between gap-3 rounded-xl border border-line px-3 py-3">
             <View className="min-w-0 flex-1">
@@ -221,21 +217,21 @@ function SystemPanel() {
             />
           </View>
           <SelectField
-            label="Default customer"
+            label={tr("Default customer")}
             value={profile.defaultCustomerId}
-            placeholder="First customer"
+            placeholder={tr("First customer")}
             options={(customers.data ?? []).map((person) => ({ id: person.id, title: person.name }))}
             onChange={(id) => setProfile({ ...profile, defaultCustomerId: id })}
           />
           <SelectField
-            label="Default warehouse"
+            label={tr("Default warehouse")}
             value={profile.defaultWarehouseId}
-            placeholder="First warehouse"
+            placeholder={tr("First warehouse")}
             options={(warehouses.data ?? []).map((warehouse) => ({ id: warehouse.id, title: warehouse.name }))}
             onChange={(id) => setProfile({ ...profile, defaultWarehouseId: id })}
           />
           {error ? <Notice text={error} /> : null}
-          <Button label={saveProfile.isPending ? "Saving..." : "Save company"} disabled={saveProfile.isPending} onPress={() => saveProfile.mutate(profile)} />
+          <Button label={saveProfile.isPending ? tr("Saving...") : tr("Save company")} disabled={saveProfile.isPending} onPress={() => saveProfile.mutate(profile)} />
         </View>
       ) : null}
     </>
@@ -323,11 +319,9 @@ function WarehousePanel() {
   return (
     <>
       <View className="flex-row items-center justify-between">
-        <Text style={{ color: colors.ink }} className="text-base font-semibold">
-          Warehouses
-        </Text>
+        <Text style={{ color: colors.ink }} className="text-base font-semibold">{tr("Warehouses")}</Text>
         <Pressable onPress={openCreate} className="rounded-full bg-brand px-3 py-2 active:opacity-80">
-          <Text className="text-xs font-semibold text-white">Create</Text>
+          <Text className="text-xs font-semibold text-white">{tr("Create")}</Text>
         </Pressable>
       </View>
       {(warehouses.data ?? []).map((warehouse) => (
@@ -336,32 +330,29 @@ function WarehousePanel() {
             {warehouse.name}
           </Text>
           <Text style={{ color: colors.muted }} className="text-sm">
-            {[warehouse.phone, warehouse.city, warehouse.country].filter(Boolean).join(" · ") || "No contact details"}
+            {[warehouse.phone, warehouse.city, warehouse.country].filter(Boolean).join(" · ") || tr("No contact details")}
           </Text>
-          <Text style={{ color: colors.muted }} className="mt-1 text-xs">
-            Users: {assignedNames(warehouse.id) || "—"}
+          <Text style={{ color: colors.muted }} className="mt-1 text-xs">{tr("Users: {names}", { names: assignedNames(warehouse.id) || "—" })}
           </Text>
         </Pressable>
       ))}
       {!warehouses.data?.length ? (
         <View style={[shadow, { backgroundColor: colors.card }]} className="rounded-2xl px-4 py-6">
-          <Text style={{ color: colors.muted }} className="text-center text-sm">
-            No warehouses yet. Create the first one.
-          </Text>
+          <Text style={{ color: colors.muted }} className="text-center text-sm">{tr("No warehouses yet. Create the first one.")}</Text>
         </View>
       ) : null}
-      <FormSheet visible={open} title={editing ? "Edit warehouse" : "Create warehouse"} onClose={() => setOpen(false)}>
-        <Field label="Name" value={draft.name} onChangeText={(name) => setDraft((current) => ({ ...current, name }))} />
-        <Field label="Phone" value={draft.phone} onChangeText={(phone) => setDraft((current) => ({ ...current, phone }))} keyboard="phone-pad" />
-        <Field label="Email" value={draft.email} onChangeText={(email) => setDraft((current) => ({ ...current, email }))} keyboard="email-address" />
-        <Field label="City" value={draft.city} onChangeText={(city) => setDraft((current) => ({ ...current, city }))} />
-        <Field label="Country" value={draft.country} onChangeText={(country) => setDraft((current) => ({ ...current, country }))} />
-        <Field label="Zip code" value={draft.zipCode} onChangeText={(zipCode) => setDraft((current) => ({ ...current, zipCode }))} />
+      <FormSheet visible={open} title={editing ? tr("Edit warehouse") : tr("Create warehouse")} onClose={() => setOpen(false)}>
+        <Field label={tr("Name")} value={draft.name} onChangeText={(name) => setDraft((current) => ({ ...current, name }))} />
+        <Field label={tr("Phone")} value={draft.phone} onChangeText={(phone) => setDraft((current) => ({ ...current, phone }))} keyboard="phone-pad" />
+        <Field label={tr("Email")} value={draft.email} onChangeText={(email) => setDraft((current) => ({ ...current, email }))} keyboard="email-address" />
+        <Field label={tr("City")} value={draft.city} onChangeText={(city) => setDraft((current) => ({ ...current, city }))} />
+        <Field label={tr("Country")} value={draft.country} onChangeText={(country) => setDraft((current) => ({ ...current, country }))} />
+        <Field label={tr("Zip code")} value={draft.zipCode} onChangeText={(zipCode) => setDraft((current) => ({ ...current, zipCode }))} />
         {error ? <Notice text={error} /> : null}
-        <Button label={save.isPending ? "Saving..." : "Save warehouse"} disabled={save.isPending || remove.isPending} onPress={() => save.mutate()} />
+        <Button label={save.isPending ? tr("Saving...") : tr("Save warehouse")} disabled={save.isPending || remove.isPending} onPress={() => save.mutate()} />
         {editing ? (
           <Button
-            label={remove.isPending ? "Deleting..." : "Delete"}
+            label={remove.isPending ? tr("Deleting...") : tr("Delete")}
             tone="plain"
             disabled={save.isPending || remove.isPending}
             onPress={() => remove.mutate(editing.id)}
@@ -450,25 +441,19 @@ function PermissionsPanel() {
     return (
       <>
         <Pressable onPress={() => setEditing(null)} className="mb-1 self-start rounded-full bg-card px-3 py-2 active:opacity-70">
-          <Text style={{ color: colors.brand }} className="text-sm font-semibold">
-            ← Roles
-          </Text>
+          <Text style={{ color: colors.brand }} className="text-sm font-semibold">{`← ${tr("Roles")}`}</Text>
         </Pressable>
         <View style={[shadow, { backgroundColor: colors.card }]} className="gap-3 rounded-2xl p-4">
           <Text style={{ color: colors.ink }} className="text-base font-semibold">
-            {editing === "new" ? "Create role" : "Edit role"}
+            {editing === "new" ? tr("Create role") : tr("Edit role")}
           </Text>
-          <Field label="Role name" value={name} onChangeText={setName} placeholder="Manager" />
-          <Field label="Description" value={description} onChangeText={setDescription} placeholder="What this role can do" />
+          <Field label={tr("Role name")} value={name} onChangeText={setName} placeholder={tr("Manager")} />
+          <Field label={tr("Description")} value={description} onChangeText={setDescription} placeholder={tr("What this role can do")} />
         </View>
         <View style={[shadow, { backgroundColor: colors.card }]} className="overflow-hidden rounded-2xl">
           <View className="border-b border-line px-4 py-3">
-            <Text style={{ color: colors.ink }} className="text-base font-semibold">
-              Permissions
-            </Text>
-            <Text style={{ color: colors.muted }} className="text-[13px]">
-              Turn on view, create, edit, and delete for each module
-            </Text>
+            <Text style={{ color: colors.ink }} className="text-base font-semibold">{tr("Permissions")}</Text>
+            <Text style={{ color: colors.muted }} className="text-[13px]">{tr("Turn on view, create, edit, and delete for each module")}</Text>
           </View>
           {permissionCatalog.map((item, index) => (
             <View key={item.id} className={index > 0 ? "border-t border-line px-4 py-3" : "px-4 py-3"}>
@@ -482,7 +467,7 @@ function PermissionsPanel() {
                   if (!allowed) {
                     return (
                       <View key={action} className="rounded-full bg-canvas px-3 py-1.5 opacity-40">
-                        <Text className="text-xs font-semibold text-muted">{action}</Text>
+                        <Text className="text-xs font-semibold text-muted">{tr(action)}</Text>
                       </View>
                     );
                   }
@@ -492,7 +477,7 @@ function PermissionsPanel() {
                       onPress={() => toggle(item.id, action)}
                       className={`rounded-full px-3 py-1.5 ${on ? "bg-brand" : "bg-canvas"}`}
                     >
-                      <Text className={`text-xs font-semibold ${on ? "text-white" : "text-ink"}`}>{action}</Text>
+                      <Text className={`text-xs font-semibold ${on ? "text-white" : "text-ink"}`}>{tr(action)}</Text>
                     </Pressable>
                   );
                 })}
@@ -501,9 +486,9 @@ function PermissionsPanel() {
           ))}
         </View>
         {error ? <Notice text={error} /> : null}
-        <Button label={busy ? "Saving…" : "Save role"} disabled={busy} onPress={saveGroup} />
+        <Button label={busy ? tr("Saving…") : tr("Save role")} disabled={busy} onPress={saveGroup} />
         {editing !== "new" && !editing.builtIn ? (
-          <Button label="Delete role" tone="plain" disabled={busy} onPress={() => void run(() => deleteRole(editing.id))} />
+          <Button label={tr("Delete role")} tone="plain" disabled={busy} onPress={() => void run(() => deleteRole(editing.id))} />
         ) : null}
       </>
     );
@@ -512,16 +497,12 @@ function PermissionsPanel() {
   return (
     <>
       <View className="flex-row items-center justify-between">
-        <Text style={{ color: colors.ink }} className="text-base font-semibold">
-          Roles
-        </Text>
+        <Text style={{ color: colors.ink }} className="text-base font-semibold">{tr("Roles")}</Text>
         <Pressable onPress={openCreate} className="rounded-full bg-brand px-3 py-2 active:opacity-80">
-          <Text className="text-xs font-semibold text-white">Create</Text>
+          <Text className="text-xs font-semibold text-white">{tr("Create")}</Text>
         </Pressable>
       </View>
-      <Text style={{ color: colors.muted }} className="text-sm">
-        A role is a group of permissions. Assign it to a user under People → Users.
-      </Text>
+      <Text style={{ color: colors.muted }} className="text-sm">{tr("A role is a group of permissions. Assign it to a user under People → Users.")}</Text>
       {groups.map((group) => (
         <Pressable
           key={group.id}
@@ -535,21 +516,16 @@ function PermissionsPanel() {
               {group.name}
             </Text>
             {group.id === "admin" ? (
-              <Text style={{ color: colors.muted }} className="text-xs font-semibold">
-                Owner
-              </Text>
+              <Text style={{ color: colors.muted }} className="text-xs font-semibold">{tr("Owner")}</Text>
             ) : (
-              <Text style={{ color: colors.brand }} className="text-sm font-semibold">
-                Edit
-              </Text>
+              <Text style={{ color: colors.brand }} className="text-sm font-semibold">{tr("Edit")}</Text>
             )}
           </View>
           <Text style={{ color: colors.muted }} className="text-sm">
             {group.description}
           </Text>
           <Text style={{ color: colors.muted }} className="mt-1 text-xs">
-            {enabledCount(group)} permissions on
-          </Text>
+            {tr("{count} permissions on", { count: enabledCount(group) })}</Text>
         </Pressable>
       ))}
     </>
@@ -597,14 +573,12 @@ function CurrencyPanel() {
   return (
     <>
       <View style={[shadow, { backgroundColor: colors.card }]} className="gap-3 rounded-2xl p-4">
-        <Text style={{ color: colors.ink }} className="text-base font-semibold">
-          Add currency
-        </Text>
-        <Field label="Code" value={code} onChangeText={setCode} placeholder="ETB" />
-        <Field label="Name" value={name} onChangeText={setName} placeholder="Ethiopian Birr" />
-        <Field label="Symbol" value={symbol} onChangeText={setSymbol} placeholder="Br" />
+        <Text style={{ color: colors.ink }} className="text-base font-semibold">{tr("Add currency")}</Text>
+        <Field label={tr("Code")} value={code} onChangeText={setCode} placeholder={tr("ETB")} />
+        <Field label={tr("Name")} value={name} onChangeText={setName} placeholder={tr("Ethiopian Birr")} />
+        <Field label={tr("Symbol")} value={symbol} onChangeText={setSymbol} placeholder={tr("Br")} />
         {error ? <Notice text={error} /> : null}
-        <Button label="Add currency" onPress={() => void add()} />
+        <Button label={tr("Add currency")} onPress={() => void add()} />
       </View>
       {rows.map((row) => (
         <View key={row.id} style={[shadow, { backgroundColor: colors.card }]} className="rounded-2xl px-4 py-3">
@@ -613,7 +587,7 @@ function CurrencyPanel() {
               {row.code} · {row.symbol}
             </Text>
             <Pressable onPress={() => void persist(rows.map((item) => ({ ...item, isDefault: item.id === row.id })))}>
-              <Text className={`text-sm font-semibold ${row.isDefault ? "text-brand" : "text-muted"}`}>{row.isDefault ? "Default" : "Make default"}</Text>
+              <Text className={`text-sm font-semibold ${row.isDefault ? "text-brand" : "text-muted"}`}>{row.isDefault ? tr("Default") : tr("Make default")}</Text>
             </Pressable>
           </View>
           <Text style={{ color: colors.muted }} className="text-sm">
@@ -645,27 +619,23 @@ function TelegramPanel() {
   return (
     <>
       <View style={[shadow, { backgroundColor: colors.card }]} className="gap-3 rounded-2xl p-4">
-        <Text style={{ color: colors.ink }} className="text-base font-semibold">
-          Telegram bot
-        </Text>
-        <Field label="Bot token" value={config.botToken} onChangeText={(botToken) => { setSaved(false); setConfig({ ...config, botToken }); }} placeholder="123456:ABC..." />
+        <Text style={{ color: colors.ink }} className="text-base font-semibold">{tr("Telegram bot")}</Text>
+        <Field label={tr("Bot token")} value={config.botToken} onChangeText={(botToken) => { setSaved(false); setConfig({ ...config, botToken }); }} placeholder={tr("123456:ABC...")} />
         <Button
-          label="Save token"
+          label={tr("Save token")}
           onPress={() => {
             void persist(config).then(() => setSaved(true));
           }}
         />
-        {saved ? <Text className="text-sm text-good">Token saved on this device.</Text> : null}
+        {saved ? <Text className="text-sm text-good">{tr("Token saved on this device.")}</Text> : null}
       </View>
       <View style={[shadow, { backgroundColor: colors.card }]} className="gap-3 rounded-2xl p-4">
-        <Text style={{ color: colors.ink }} className="text-base font-semibold">
-          Add chat
-        </Text>
-        <Field label="Name" value={name} onChangeText={setName} placeholder="Ops channel" />
-        <Field label="Chat ID" value={chatId} onChangeText={setChatId} placeholder="-100..." />
+        <Text style={{ color: colors.ink }} className="text-base font-semibold">{tr("Add chat")}</Text>
+        <Field label={tr("Name")} value={name} onChangeText={setName} placeholder={tr("Ops channel")} />
+        <Field label={tr("Chat ID")} value={chatId} onChangeText={setChatId} placeholder="-100..." />
         {error ? <Notice text={error} /> : null}
         <Button
-          label="Add chat"
+          label={tr("Add chat")}
           onPress={() => {
             if (!name.trim() || !chatId.trim()) {
               setError("Enter a name and chat id.");
@@ -701,7 +671,7 @@ function TelegramPanel() {
                 })
               }
             >
-              <Text className={`text-sm font-semibold ${chat.enabled ? "text-good" : "text-muted"}`}>{chat.enabled ? "Enabled" : "Disabled"}</Text>
+              <Text className={`text-sm font-semibold ${chat.enabled ? "text-good" : "text-muted"}`}>{chat.enabled ? tr("Enabled") : tr("Disabled")}</Text>
             </Pressable>
           </View>
         </View>

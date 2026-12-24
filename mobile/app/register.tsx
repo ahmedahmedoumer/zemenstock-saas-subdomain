@@ -1,21 +1,22 @@
 import { Redirect, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from "react-native";
+import { Text, View } from "react-native";
+import { AccessScreen } from "@/components/stock-access";
 import { Button, Field, Loading, Notice } from "@/components/ui";
 import { authClient } from "@/lib/auth-client";
 import { useI18n } from "@/lib/i18n";
-import { checkStockName, registerStock, slugError, slugifyStockName, type StockNameCheck } from "@/lib/tenant";
-import { useSavedStock } from "@/lib/use-saved-stock";
+import { tr, trMessage } from "@/lib/i18n-text";
+import { writeOnboardingDone } from "@/lib/prefs";
+import { checkStockName, registerStock, serverUnreachableMessage, slugError, slugifyStockName, type StockNameCheck } from "@/lib/tenant";
+import { rememberSignedInSession, useAppSession } from "@/lib/use-app-session";
 
 export default function RegisterScreen() {
-  const { data: session, isPending } = authClient.useSession();
-  const savedStock = useSavedStock();
+  const { data: session, isPending, savedStock } = useAppSession();
   const router = useRouter();
   const { t } = useI18n();
   const [stockName, setStockName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
-  const [ownerEmail, setOwnerEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -23,34 +24,29 @@ export default function RegisterScreen() {
   const [checking, setChecking] = useState(false);
 
   const slug = slugifyStockName(stockName);
-  const nameProblem = stockName.trim()
-    ? !slug
-      ? t("businessNameTwoChars")
-      : slugError(slug)
-    : null;
+  const nameProblem = !stockName.trim()
+    ? null
+    : !slug
+      ? "Write the stock name in English letters. You can add its Amharic name on the next page."
+      : slugError(slug);
 
   useEffect(() => {
-    if (!stockName.trim() || nameProblem || !slug) {
-      setAvailability(null);
+    setAvailability(null);
+    if (!slug || nameProblem) {
       setChecking(false);
       return;
     }
-
-    setAvailability(null);
     const controller = new AbortController();
     const timer = setTimeout(() => {
       setChecking(true);
       checkStockName(stockName, controller.signal)
         .then(setAvailability)
-        .catch((reason: unknown) => {
-          if (reason instanceof Error && reason.name === "AbortError") return;
-          setAvailability(null);
-        })
+        // Registering checks the name again, so a failed check does not stop anyone.
+        .catch(() => undefined)
         .finally(() => {
           if (!controller.signal.aborted) setChecking(false);
         });
     }, 350);
-
     return () => {
       controller.abort();
       clearTimeout(timer);
@@ -58,85 +54,57 @@ export default function RegisterScreen() {
   }, [stockName, slug, nameProblem]);
 
   if (isPending || savedStock === undefined) return <Loading />;
-  if (session && savedStock) return <Redirect href="/" />;
-
-  async function submit() {
-    if (nameProblem || taken) {
-      setError(nameProblem || t("subdomainTaken"));
-      return;
-    }
-    setError(null);
-    setPending(true);
-    try {
-      const created = await registerStock({
-        stockName: stockName.trim(),
-        phone: phone.trim(),
-        email: email.trim(),
-        ownerEmail: ownerEmail.trim(),
-        password,
-      });
-      const signedIn = await authClient.signIn.email({ email: created.ownerEmail, password });
-      if (signedIn.error) {
-        setError(signedIn.error.message || "The stock was created. Sign in with the owner email.");
-        setPending(false);
-        router.replace("/login");
-        return;
-      }
-      router.replace("/");
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not create the stock.");
-      setPending(false);
-    }
-  }
+  if (session && savedStock && !pending) return <Redirect href="/" />;
 
   const current = availability?.slug === slug ? availability : null;
   const taken = current?.available === false;
   const free = current?.available === true;
-  const address = slug && !nameProblem ? current?.url ?? null : null;
-  const ready =
-    stockName.trim().length >= 2 &&
-    phone.trim().length >= 8 &&
-    email.includes("@") &&
-    ownerEmail.includes("@") &&
-    password.length >= 8 &&
-    !nameProblem &&
-    !taken &&
-    !checking;
+  const ready = Boolean(slug) && phone.trim().length >= 8 && email.includes("@") && password.length >= 8 && !nameProblem && !taken && !checking;
 
-  const statusMessage = nameProblem
-    ? nameProblem
-    : !slug
-      ? t("nameUniqueAddress")
-      : checking
-        ? t("subdomainChecking")
-        : taken
-          ? t("subdomainTaken")
-          : free
-            ? t("subdomainAvailable")
-            : t("nameUniqueAddress");
+  async function submit() {
+    setError(null);
+    setPending(true);
+    try {
+      const owner = email.trim();
+      const created = await registerStock({ stockName: stockName.trim(), phone: phone.trim(), email: owner, ownerEmail: owner, password });
+      await writeOnboardingDone();
+      const signedIn = await authClient.signIn.email({ email: created.ownerEmail, password });
+      if (signedIn.error) {
+        router.replace("/login");
+        return;
+      }
+      await rememberSignedInSession(created.slug);
+      router.replace({ pathname: "/setup", params: { name: created.stockName, phone: phone.trim(), email: owner } });
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : serverUnreachableMessage());
+      setPending(false);
+    }
+  }
+
+  const status = nameProblem
+    ? trMessage(nameProblem)
+    : checking
+      ? t("subdomainChecking")
+      : taken
+        ? t("subdomainTaken")
+        : free
+          ? t("subdomainAvailable")
+          : t("nameUniqueAddress");
+  const bad = Boolean(taken || nameProblem);
 
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} className="flex-1 bg-canvas">
-      <ScrollView contentContainerClassName="gap-5 px-6 py-12" keyboardShouldPersistTaps="handled">
-        <View>
-          <Text className="text-3xl font-bold text-ink">Register a stock</Text>
-          <Text className="mt-1 text-base text-muted">This creates your stock. The name becomes its address, and the owner email is the login.</Text>
-        </View>
-        <Field label="Stock name" value={stockName} onChangeText={setStockName} placeholder="Abebe Shop" />
-        <View className={`rounded-xl px-3 py-2 ${taken || nameProblem ? "bg-bad/10" : free ? "bg-good/15" : "bg-card"}`}>
-          {address ? <Text className="text-sm font-semibold text-ink">{address}</Text> : slug && !nameProblem ? <Text className="text-sm font-semibold text-ink">{slug}</Text> : null}
-          <Text className={`text-sm ${taken || nameProblem ? "text-bad" : free ? "text-good" : "text-muted"} ${address || (slug && !nameProblem) ? "mt-1" : ""}`}>
-            {statusMessage}
-          </Text>
-        </View>
-        <Field label="Phone number" value={phone} onChangeText={setPhone} keyboard="phone-pad" placeholder="+2519…" />
-        <Field label="Business email" value={email} onChangeText={setEmail} keyboard="email-address" placeholder="shop@abebe.et" />
-        <Field label="Owner email" value={ownerEmail} onChangeText={setOwnerEmail} keyboard="email-address" placeholder="owner@abebe.et" />
-        <Field label="Password" value={password} onChangeText={setPassword} secure placeholder="At least 8 characters" />
-        {error ? <Notice text={error} /> : null}
-        <Button label={pending ? "Creating the stock..." : "Create stock"} disabled={pending || !ready} onPress={() => void submit()} />
-        <Button label="Already have an account? Sign in" tone="plain" onPress={() => router.replace("/login")} />
-      </ScrollView>
-    </KeyboardAvoidingView>
+    <AccessScreen title={tr("Create your stock")} hint={tr("It takes a minute, and you can start selling right after.")}>
+      <Field label={t("businessName")} value={stockName} onChangeText={setStockName} placeholder="Abebe Shop" />
+      <View className={`-mt-2 rounded-xl px-3 py-2 ${bad ? "bg-bad/10" : free ? "bg-good/15" : "bg-card"}`}>
+        {slug && !nameProblem ? <Text className="mb-1 text-sm font-semibold text-ink">{current?.url ?? slug}</Text> : null}
+        <Text className={`text-sm ${bad ? "text-bad" : free ? "text-good" : "text-muted"}`}>{status}</Text>
+      </View>
+      <Field label={tr("Phone number")} value={phone} onChangeText={setPhone} keyboard="phone-pad" placeholder="+2519…" />
+      <Field label={tr("Your email, used to sign in")} value={email} onChangeText={setEmail} keyboard="email-address" placeholder="owner@abebe.et" />
+      <Field label={t("password")} value={password} onChangeText={setPassword} secure placeholder={tr("At least 8 characters")} />
+      {error ? <Notice text={error} /> : null}
+      <Button label={pending ? tr("Creating your stock...") : tr("Create stock")} disabled={pending || !ready} onPress={() => void submit()} />
+      <Button label={tr("Already have an account? Sign in")} tone="plain" onPress={() => router.replace("/login")} />
+    </AccessScreen>
   );
 }

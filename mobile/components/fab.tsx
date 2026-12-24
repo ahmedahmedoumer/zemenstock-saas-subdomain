@@ -1,9 +1,10 @@
 import { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
+import { tr } from "@/lib/i18n-text";
 
 export function Fab({ onPress }: { onPress: () => void }) {
   return (
-    <Pressable onPress={onPress} accessibilityLabel="Create" className="h-12 w-12 items-center justify-center rounded-full bg-brand" style={{ elevation: 4 }}>
+    <Pressable onPress={onPress} accessibilityLabel={tr("Create")} className="h-12 w-12 items-center justify-center rounded-full bg-brand" style={{ elevation: 4 }}>
       <Text className="text-3xl leading-8 text-white">+</Text>
     </Pressable>
   );

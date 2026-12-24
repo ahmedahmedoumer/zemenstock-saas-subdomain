@@ -8,7 +8,18 @@ export function lastSeenTenantId() {
   return lastTenantId;
 }
 
-export async function request<T>(path: string, init?: RequestInit): Promise<T> {
+/** A phone on a weak network gives up after this long, and the change stays queued. */
+const TIMEOUT_MS = 20_000;
+
+/** The server could not be reached, or did not answer in time. Trying again may work. */
+export class NetworkError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "NetworkError";
+  }
+}
+
+export async function request<T>(path: string, init?: RequestInit, timeoutMs = TIMEOUT_MS): Promise<T> {
   const headers = new Headers(init?.headers);
   const token = await sessionToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);
@@ -19,12 +30,17 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
     headers.set("Content-Type", "application/json");
   }
 
-  const url = apiUrl();
+  const cancel = new AbortController();
+  const timer = setTimeout(() => cancel.abort(), timeoutMs);
   let response: Response;
+  let body: string;
   try {
-    response = await fetch(`${url}${path}`, { ...init, headers });
+    response = await fetch(`${apiUrl()}${path}`, { ...init, headers, signal: cancel.signal });
+    body = await response.text();
   } catch {
-    throw new Error(`Cannot reach the server at ${url}. The connection failed.`);
+    throw new NetworkError("Cannot reach the server. Check the internet connection and try again.");
+  } finally {
+    clearTimeout(timer);
   }
   const answered = response.headers.get("x-tenant-slug");
   if (answered && answered !== slug) {
@@ -33,17 +49,22 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const tenantId = response.headers.get("x-tenant-id");
   if (tenantId) lastTenantId = tenantId;
   if (!response.ok) {
-    const failure = await readFailure(response);
+    const failure = readFailure(response.status, body);
     if (failure.code === "package_expired") for (const listener of expiredListeners) listener();
-    throw new ApiError(failure.message, failure.code);
+    throw new ApiError(failure.message, failure.code, response.status);
   }
-  return (await response.json()) as T;
+  try {
+    return JSON.parse(body) as T;
+  } catch {
+    throw new NetworkError("The server sent an answer the app could not read. Try again.");
+  }
 }
 
 export class ApiError extends Error {
   constructor(
     message: string,
     readonly code: string | null,
+    readonly status: number,
   ) {
     super(message);
     this.name = "ApiError";
@@ -59,10 +80,10 @@ export function onPackageExpired(listener: () => void) {
   };
 }
 
-async function readFailure(response: Response): Promise<{ message: string; code: string | null }> {
-  const fallback = `Request failed (${response.status})`;
+function readFailure(status: number, text: string): { message: string; code: string | null } {
+  const fallback = `Request failed (${status})`;
   try {
-    const body = (await response.json()) as { message?: string | string[]; code?: unknown };
+    const body = JSON.parse(text) as { message?: string | string[]; code?: unknown };
     const code = typeof body.code === "string" ? body.code : null;
     if (Array.isArray(body.message)) return { message: body.message.join(", "), code };
     return { message: body.message || fallback, code };

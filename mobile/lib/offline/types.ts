@@ -25,6 +25,8 @@ export type EntityType =
   | "stock_adjustment"
   | "stock_withdrawal"
   | "bank"
+  | "expense"
+  | "expense_category"
   | "settings";
 
 export type SyncQueueItem = {
@@ -32,28 +34,14 @@ export type SyncQueueItem = {
   entityType: EntityType;
   entityId: string;
   operationType: OperationType;
-  tenantId: string;
-  payload: string;
-  createdAt: string;
-  retryCount: number;
   status: SyncStatus;
-  dependsOn: string | null;
-  lastError: string | null;
-  idempotencyKey: string;
-  priority: number;
-};
-
-export type SyncConflict = {
-  id: string;
-  tenantId: string;
-  entityType: EntityType;
-  entityId: string;
-  operationId: string;
-  code: string;
-  message: string;
-  details: string | null;
-  createdAt: string;
-  resolvedAt: string | null;
+  /** Records this change mentions, which the server must have first. */
+  dependsOn: string[];
+  /** The sale or purchase a payment or return belongs to. */
+  documentId: string | null;
+  userId: string | null;
+  retryCount: number;
+  nextAttemptAt: string | null;
 };
 
 export type SyncSnapshot = {
@@ -65,22 +53,8 @@ export type SyncSnapshot = {
   conflictCount: number;
   progress: { done: number; total: number } | null;
   lastError: string | null;
-};
-
-export const SYNC_PRIORITY: Record<EntityType, number> = {
-  warehouse: 10,
-  unit: 11,
-  category: 12,
-  person: 13,
-  bank: 14,
-  settings: 15,
-  product: 20,
-  purchase: 30,
-  sale: 40,
-  stock_adjustment: 50,
-  stock_withdrawal: 51,
-  stock_transfer: 52,
-  payment: 60,
-  sale_return: 70,
-  purchase_return: 71,
+  /** The server no longer accepts this login, so nothing syncs until the person signs in again. */
+  signedOut: boolean;
+  /** Goes up when a sync brings something new, so screens read again only then. */
+  revision: number;
 };

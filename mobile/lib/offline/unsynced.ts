@@ -10,6 +10,8 @@ export type UnsyncedRecord = {
   status: SyncStatus;
   createdAt: string;
   lastError: string | null;
+  /** Why the server refused it, for a change in conflict. */
+  code: string | null;
   title: string;
   detail: string;
   href: string | null;
@@ -28,16 +30,16 @@ const ENTITY_LABEL: Record<string, string> = {
   stock_adjustment: "Adjustment",
   stock_withdrawal: "Withdrawal",
   bank: "Bank",
+  expense: "Expense",
+  expense_category: "Expense category",
   settings: "Settings",
 };
 
 export async function listUnsyncedRecords(): Promise<UnsyncedRecord[]> {
-  const { db, session } = await requireDatabase();
+  const { db } = await requireDatabase();
   const rows = await db.all<SqlRow>(
-    `SELECT * FROM sync_queue
-     WHERE tenant_id = ? AND status != 'synced'
-     ORDER BY created_at DESC`,
-    [session.tenantId],
+    `SELECT q.*, c.code as code FROM sync_queue q LEFT JOIN sync_conflicts c ON c.operation_id = q.id
+     ORDER BY q.status <> 'conflict', q.rowid DESC`,
   );
   const records: UnsyncedRecord[] = [];
   for (const row of rows) {
@@ -53,6 +55,7 @@ export async function listUnsyncedRecords(): Promise<UnsyncedRecord[]> {
       status: String(row.status) as SyncStatus,
       createdAt: String(row.created_at),
       lastError: row.last_error == null ? null : String(row.last_error),
+      code: row.code == null ? null : String(row.code),
       title: labeled.title,
       detail: labeled.detail,
       href: labeled.href,
@@ -126,6 +129,13 @@ async function labelRecord(entityType: EntityType, entityId: string, payload: Re
   if (entityType === "bank") {
     const row = await db.get<SqlRow>("SELECT name FROM banks WHERE id = ? OR server_id = ?", [entityId, entityId]);
     return { title: row ? String(row.name) : fallback, detail: "Bank", href: "/more/records/accounting" };
+  }
+  if (entityType === "expense" || entityType === "expense_category") {
+    const row = await db.get<SqlRow>(
+      entityType === "expense" ? "SELECT reference as title FROM expenses WHERE id = ?" : "SELECT name as title FROM expense_categories WHERE id = ?",
+      [entityId],
+    );
+    return { title: row ? String(row.title) : fallback, detail: ENTITY_LABEL[entityType], href: "/expenses" };
   }
   return { title: fallback, detail: ENTITY_LABEL[entityType] ?? entityType, href: entityType === "settings" ? "/settings" : null };
 }

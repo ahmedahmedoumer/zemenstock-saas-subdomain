@@ -3,6 +3,7 @@ import { SymbolView } from "expo-symbols";
 import { useEffect, useRef, useState } from "react";
 import { Linking, Modal, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { tr } from "@/lib/i18n-text";
 import { playScanSuccessBeep } from "@/lib/scan-beep";
 
 const allTypes: BarcodeType[] = ["code128", "ean13", "ean8", "upc_a", "upc_e", "code39", "code93", "itf14", "codabar", "qr"];
@@ -67,25 +68,25 @@ export function BarcodeScanner({
         ) : (
           <View className="flex-1 items-center justify-center gap-4 px-8">
             <SymbolView name={{ ios: "camera", android: "photo_camera", web: "photo_camera" }} tintColor="#ffffff" size={40} />
-            <Text className="text-center text-lg font-bold text-white">Camera access is needed to scan barcodes</Text>
+            <Text className="text-center text-lg font-bold text-white">{tr("Camera access is needed to scan barcodes")}</Text>
             <Pressable
               onPress={() => void (permission?.canAskAgain === false ? Linking.openSettings() : requestPermission())}
               className="rounded-full bg-brand px-6 py-3"
             >
-              <Text className="text-base font-bold text-white">{permission?.canAskAgain === false ? "Open settings to allow" : "Allow camera"}</Text>
+              <Text className="text-base font-bold text-white">{permission?.canAskAgain === false ? tr("Open settings to allow") : tr("Allow camera")}</Text>
             </Pressable>
           </View>
         )}
 
         <View pointerEvents="box-none" className="absolute inset-0">
           <View style={{ paddingTop: insets.top + 8 }} className="flex-row items-center justify-between bg-black/50 px-4 pb-3">
-            <IconButton label="Close scanner" ios="xmark" android="close" onPress={close} />
+            <IconButton label={tr("Close scanner")} ios="xmark" android="close" onPress={close} />
             <View className="items-center">
               <Text className="text-base font-bold text-white">{title}</Text>
-              <Text className="text-xs text-white/70">{count ? `${count} scanned` : anyFormat ? "QR and barcodes" : "Code 128"}</Text>
+              <Text className="text-xs text-white/70">{count ? tr("{count} scanned", { count }) : anyFormat ? tr("QR and barcodes") : tr("Code 128")}</Text>
             </View>
             <IconButton
-              label={torch ? "Turn off flashlight" : "Turn on flashlight"}
+              label={torch ? tr("Turn off flashlight") : tr("Turn on flashlight")}
               ios={torch ? "flashlight.on.fill" : "flashlight.off.fill"}
               android={torch ? "flashlight_on" : "flashlight_off"}
               onPress={() => setTorch((value) => !value)}
@@ -95,7 +96,7 @@ export function BarcodeScanner({
           {permission?.granted ? (
             <View pointerEvents="none" className="flex-1 items-center justify-center">
               <View className="h-40 w-[80%] rounded-3xl border-2 border-white/90" />
-              <Text className="mt-4 text-sm font-semibold text-white">{anyFormat ? "Line the QR code or barcode up inside the frame" : "Line the barcode up inside the frame"}</Text>
+              <Text className="mt-4 text-sm font-semibold text-white">{anyFormat ? tr("Line the QR code or barcode up inside the frame") : tr("Line the barcode up inside the frame")}</Text>
             </View>
           ) : (
             <View className="flex-1" />
@@ -108,11 +109,11 @@ export function BarcodeScanner({
               </View>
             ) : null}
             <View className="flex-row self-center rounded-full bg-white/15 p-1">
-              <Chip label="Code 128" selected={!anyFormat} onPress={() => setAnyFormat(false)} />
-              <Chip label="All formats" selected={anyFormat} onPress={() => setAnyFormat(true)} />
+              <Chip label={tr("Code 128")} selected={!anyFormat} onPress={() => setAnyFormat(false)} />
+              <Chip label={tr("All formats")} selected={anyFormat} onPress={() => setAnyFormat(true)} />
             </View>
             <Pressable onPress={close} className="items-center rounded-2xl bg-brand py-3.5">
-              <Text className="text-base font-bold text-white">Done</Text>
+              <Text className="text-base font-bold text-white">{tr("Done")}</Text>
             </Pressable>
           </View>
         </View>

@@ -22,6 +22,7 @@ import {
   type AccountExportColumn,
 } from "@/lib/account-export";
 import { money, prettyDay } from "@/lib/format";
+import { tr, trMessage } from "@/lib/i18n-text";
 import { usePeople, useWarehouses } from "@/lib/queries";
 import { storefrontEnabled } from "@/lib/storefront";
 import { exportCsv, exportPdf } from "@/lib/table-file";
@@ -40,23 +41,23 @@ const titles: Record<string, string> = {
 
 const menus: Record<string, { title: string; detail: string }[]> = {
   store: [
-    { title: "Collections", detail: "Group products for the online store" },
-    { title: "Orders", detail: "Store orders are managed on the web" },
-    { title: "Online store", detail: "Catalog, banners, and shipping" },
+    { get title() { return tr("Collections"); }, get detail() { return tr("Group products for the online store"); } },
+    { get title() { return tr("Orders"); }, get detail() { return tr("Store orders are managed on the web"); } },
+    { get title() { return tr("Online store"); }, get detail() { return tr("Catalog, banners, and shipping"); } },
   ],
   hrm: [
-    { title: "Mark attendance", detail: "Create a day's attendance on the web" },
-    { title: "Attendance list", detail: "Saved attendance days on the web" },
-    { title: "Attendance report", detail: "Attendance totals by date on the web" },
-    { title: "Request leave", detail: "Create a leave request on the web" },
-    { title: "Leave list", detail: "Leave requests are decided on the web" },
-    { title: "Leave report", detail: "Leave requests for a date range on the web" },
-    { title: "Create payroll", detail: "Set salaries and generate a month on the web" },
-    { title: "Payroll list", detail: "Pay runs are on the web" },
-    { title: "Payslips", detail: "Issued payslips are on the web" },
-    { title: "Payroll report", detail: "Pay lines for a date range on the web" },
+    { get title() { return tr("Mark attendance"); }, get detail() { return tr("Create a day's attendance on the web"); } },
+    { get title() { return tr("Attendance list"); }, get detail() { return tr("Saved attendance days on the web"); } },
+    { get title() { return tr("Attendance report"); }, get detail() { return tr("Attendance totals by date on the web"); } },
+    { get title() { return tr("Request leave"); }, get detail() { return tr("Create a leave request on the web"); } },
+    { get title() { return tr("Leave list"); }, get detail() { return tr("Leave requests are decided on the web"); } },
+    { get title() { return tr("Leave report"); }, get detail() { return tr("Leave requests for a date range on the web"); } },
+    { get title() { return tr("Create payroll"); }, get detail() { return tr("Set salaries and generate a month on the web"); } },
+    { get title() { return tr("Payroll list"); }, get detail() { return tr("Pay runs are on the web"); } },
+    { get title() { return tr("Payslips"); }, get detail() { return tr("Issued payslips are on the web"); } },
+    { get title() { return tr("Payroll report"); }, get detail() { return tr("Pay lines for a date range on the web"); } },
   ],
-  sms: [{ title: "Campaigns", detail: "SMS campaigns are sent from the web" }],
+  sms: [{ get title() { return tr("Campaigns"); }, get detail() { return tr("SMS campaigns are sent from the web"); } }],
 };
 
 const loaders = {
@@ -84,7 +85,7 @@ function RecordsScreen() {
 
   useEffect(() => {
     navigation.setOptions({
-      title: titles[kind ?? ""] ?? "Records",
+      title: tr(titles[kind ?? ""] ?? "Records"),
       headerLeft: () => <MoreBackButton />,
     });
   }, [kind, navigation]);
@@ -114,10 +115,10 @@ function RecordsScreen() {
   if (kind === "accounting") return <AccountsScreen />;
 
   if (records.isPending) return <Loading />;
-  if (records.isError) return <Message title="Could not load this list" detail={records.error.message} />;
+  if (records.isError) return <Message title={tr("Could not load this list")} detail={records.error.message} />;
 
   const rows = records.data ?? [];
-  return <RecordList kind={kind} title={titles[kind ?? ""] ?? "Records"} rows={rows} onCreate={kind && creatable.has(kind) ? () => router.push(`/more/records/${kind}/new` as never) : null} />;
+  return <RecordList kind={kind} title={tr(titles[kind ?? ""] ?? "Records")} rows={rows} onCreate={kind && creatable.has(kind) ? () => router.push(`/more/records/${kind}/new` as never) : null} />;
 }
 
 const emptyRecordFilter = { warehouseId: "", partyId: "", status: "", from: "", to: "" };
@@ -189,8 +190,8 @@ function RecordList({ kind, title, rows, onCreate }: { kind?: string; title: str
           if (pages.hasMore) pages.loadMore();
         }}
         onEndReachedThreshold={0.4}
-        ListHeaderComponent={kind === "accounting" ? <Text className="text-sm text-muted">Payments are recorded from sales, purchases, returns, and expenses.</Text> : undefined}
-        ListEmptyComponent={<Text className="text-sm text-muted">Nothing here yet.</Text>}
+        ListHeaderComponent={kind === "accounting" ? <Text className="text-sm text-muted">{tr("Payments are recorded from sales, purchases, returns, and expenses.")}</Text> : undefined}
+        ListEmptyComponent={<Text className="text-sm text-muted">{tr("Nothing here yet.")}</Text>}
         renderItem={({ item: record }) => (
           <View style={shadow} className="rounded-2xl bg-card px-4 py-3">
             <Text className="text-base font-semibold text-ink">{record.reference || record.name || record.partyName || record.id}</Text>
@@ -206,7 +207,7 @@ function RecordList({ kind, title, rows, onCreate }: { kind?: string; title: str
       {canFilter ? (
         <FilterSheet
           visible={filterOpen}
-          title={`Filter ${title.toLowerCase()}`}
+          title={tr("Filter {title}", { title: title.toLowerCase() })}
           onClose={() => setFilterOpen(false)}
           onApply={() => {
             setApplied(draft);
@@ -219,47 +220,47 @@ function RecordList({ kind, title, rows, onCreate }: { kind?: string; title: str
         >
           {kind === "quotations" ? (
             <SelectField
-              label="Customer"
+              label={tr("Customer")}
               value={draft.partyId || null}
-              placeholder="All customers"
+              placeholder={tr("All customers")}
               options={(customers.data ?? []).map((person) => ({ id: person.id, title: person.name }))}
               onChange={(partyId) => setDraft({ ...draft, partyId })}
               allowClear
             />
           ) : null}
           <SelectField
-            label="Warehouse"
+            label={tr("Warehouse")}
             value={draft.warehouseId || null}
-            placeholder="All warehouses"
+            placeholder={tr("All warehouses")}
             options={(warehouses.data ?? []).map((warehouse) => ({ id: warehouse.id, title: warehouse.name }))}
             onChange={(warehouseId) => setDraft({ ...draft, warehouseId })}
             allowClear
           />
           {kind === "quotations" || kind === "transfers" ? (
             <SelectField
-              label="Status"
+              label={tr("Status")}
               value={draft.status || null}
-              placeholder="All statuses"
+              placeholder={tr("All statuses")}
               options={
                 kind === "transfers"
                   ? [
-                      { id: "pending", title: "Pending" },
-                      { id: "approved", title: "Approved" },
-                      { id: "rejected", title: "Rejected" },
+                      { id: "pending", title: tr("Pending") },
+                      { id: "approved", title: tr("Approved") },
+                      { id: "rejected", title: tr("Rejected") },
                     ]
                   : [
-                      { id: "draft", title: "Draft" },
-                      { id: "sent", title: "Sent" },
-                      { id: "accepted", title: "Accepted" },
-                      { id: "cancelled", title: "Cancelled" },
+                      { id: "draft", title: tr("Draft") },
+                      { id: "sent", title: tr("Sent") },
+                      { id: "accepted", title: tr("Accepted") },
+                      { id: "cancelled", title: tr("Cancelled") },
                     ]
               }
               onChange={(status) => setDraft({ ...draft, status })}
               allowClear
             />
           ) : null}
-          <DateField label="From" value={draft.from} onChange={(from) => setDraft({ ...draft, from })} />
-          <DateField label="To" value={draft.to} onChange={(to) => setDraft({ ...draft, to })} />
+          <DateField label={tr("From")} value={draft.from} onChange={(from) => setDraft({ ...draft, from })} />
+          <DateField label={tr("To")} value={draft.to} onChange={(to) => setDraft({ ...draft, to })} />
         </FilterSheet>
       ) : null}
     </View>
@@ -300,8 +301,8 @@ function AccountsScreen() {
   });
 
   if (banks.isPending || ledger.isPending) return <Loading />;
-  if (banks.isError) return <Message title="Could not load accounts" detail={banks.error.message} />;
-  if (ledger.isError) return <Message title="Could not load accounts" detail={ledger.error.message} />;
+  if (banks.isError) return <Message title={tr("Could not load accounts")} detail={banks.error.message} />;
+  if (ledger.isError) return <Message title={tr("Could not load accounts")} detail={ledger.error.message} />;
 
   function toggleColumn(column: string) {
     setSelected((current) =>
@@ -326,7 +327,7 @@ function AccountsScreen() {
     }
     const account = accounts.find((bank) => bank.id === accountId);
     return {
-      title: `${account?.name ?? "All accounts"} transactions`,
+      title: tr("{name} transactions", { name: account?.name ?? tr("All accounts") }),
       headers: accountExportHeaders(chosen),
       rows: accountExportRows(rows, accounts, chosen),
     };
@@ -335,7 +336,7 @@ function AccountsScreen() {
   return (
     <View className="flex-1 bg-canvas">
       <ScrollView className="flex-1" contentContainerClassName="gap-3 p-4 pb-24">
-        <Text className="text-lg font-semibold text-ink">Accounting</Text>
+        <Text className="text-lg font-semibold text-ink">{tr("Accounting")}</Text>
         <ListActions
           onExport={() => {
             setExportError(null);
@@ -346,16 +347,16 @@ function AccountsScreen() {
             setExportOpen(true);
           }}
         />
-        {(banks.data ?? []).length === 0 ? <Text className="text-sm text-muted">No accounts yet.</Text> : null}
+        {(banks.data ?? []).length === 0 ? <Text className="text-sm text-muted">{tr("No accounts yet.")}</Text> : null}
         {(banks.data ?? []).map((bank) => (
           <Pressable key={bank.id} onPress={() => router.push(`/more/records/accounting/${bank.id}` as never)} style={shadow} className="rounded-2xl bg-card px-4 py-3">
             <Text className="text-base font-semibold text-ink">{bank.name}</Text>
             <Text className="text-sm text-muted">
-              {bank.kind === "cash" ? "Cash" : "Bank"} · {bank.accountNumber || "No number"} · {money(bank.balance)}
+              {bank.kind === "cash" ? tr("Cash") : tr("Bank")} · {bank.accountNumber || tr("No number")} · {money(bank.balance)}
             </Text>
             {bank.kind === "cash" ? null : (
               <Pressable onPress={() => remove.mutate(bank.id)} className="mt-2">
-                <Text className="text-sm font-semibold text-bad">Delete</Text>
+                <Text className="text-sm font-semibold text-bad">{tr("Delete")}</Text>
               </Pressable>
             )}
           </Pressable>
@@ -366,7 +367,7 @@ function AccountsScreen() {
       </ActionBar>
       <ExportColumnsSheet
         visible={exportOpen}
-        title="Export transactions"
+        title={tr("Export transactions")}
         columns={[...accountExportColumns]}
         selected={selected}
         error={exportError}
@@ -389,20 +390,20 @@ function AccountsScreen() {
         }}
       >
         <SelectField
-          label="Account"
+          label={tr("Account")}
           value={accountId}
-          placeholder="All accounts"
+          placeholder={tr("All accounts")}
           options={(banks.data ?? []).map((bank) => ({ id: bank.id, title: bank.name }))}
           onChange={setAccountId}
           allowClear
         />
       </ExportColumnsSheet>
-      <FormSheet visible={open} title="Add bank" onClose={() => setOpen(false)}>
-        <Field label="Bank name" value={name} onChangeText={setName} />
-        <Field label="Account number" value={accountNumber} onChangeText={setAccountNumber} />
-        <Field label="Opening balance, negative allowed" value={opening} onChangeText={setOpening} />
-        {error ? <Text className="text-sm text-bad">{error}</Text> : null}
-        <Button label={save.isPending ? "Saving..." : "Save bank"} disabled={save.isPending} onPress={() => save.mutate()} />
+      <FormSheet visible={open} title={tr("Add bank")} onClose={() => setOpen(false)}>
+        <Field label={tr("Bank name")} value={name} onChangeText={setName} />
+        <Field label={tr("Account number")} value={accountNumber} onChangeText={setAccountNumber} />
+        <Field label={tr("Opening balance, negative allowed")} value={opening} onChangeText={setOpening} />
+        {error ? <Text className="text-sm text-bad">{trMessage(error)}</Text> : null}
+        <Button label={save.isPending ? tr("Saving...") : tr("Save bank")} disabled={save.isPending} onPress={() => save.mutate()} />
       </FormSheet>
     </View>
   );

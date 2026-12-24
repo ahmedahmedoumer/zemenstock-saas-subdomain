@@ -6,6 +6,7 @@ import { NameChoice } from "@/components/name-choice";
 import { SelectField } from "@/components/select-field";
 import { Button, Field, FormFooter, Notice } from "@/components/ui";
 import { createProduct, getCompanySettings, getUnits } from "@/lib/api";
+import { tr } from "@/lib/i18n-text";
 import { queryKeys, useProducts, useWarehouses } from "@/lib/queries";
 
 const defaultUnits = ["pc", "box", "strip", "btl", "pk", "kg", "l"];
@@ -83,43 +84,43 @@ export default function NewProductScreen() {
   return (
     <View className="flex-1 bg-canvas">
       <ScrollView className="flex-1" contentContainerClassName="gap-4 p-4 pb-6" keyboardShouldPersistTaps="handled">
-        <Field label="Name" value={name} onChangeText={setName} />
-        <Field label="Code" value={code} onChangeText={setCode} />
-        <NameChoice label="Product unit" value={unit} placeholder="Choose a unit" options={units} onChange={setUnit} />
-        <NameChoice label="Purchase unit" value={purchaseUnit} placeholder="Choose a unit" options={units} onChange={setPurchaseUnit} />
-        <NameChoice label="Sales unit" value={salesUnit} placeholder="Choose a unit" options={units} onChange={setSalesUnit} />
+        <Field label={tr("Name")} value={name} onChangeText={setName} />
+        <Field label={tr("Code")} value={code} onChangeText={setCode} />
+        <NameChoice label={tr("Product unit")} value={unit} placeholder={tr("Choose a unit")} options={units} onChange={setUnit} />
+        <NameChoice label={tr("Purchase unit")} value={purchaseUnit} placeholder={tr("Choose a unit")} options={units} onChange={setPurchaseUnit} />
+        <NameChoice label={tr("Sales unit")} value={salesUnit} placeholder={tr("Choose a unit")} options={units} onChange={setSalesUnit} />
         {charges ? (
           <>
-            <Field label="Discount %" value={discount} onChangeText={setDiscount} keyboard="decimal-pad" />
-            <Field label="Order tax %" value={orderTax} onChangeText={setOrderTax} keyboard="decimal-pad" />
+            <Field label={tr("Discount %")} value={discount} onChangeText={setDiscount} keyboard="decimal-pad" />
+            <Field label={tr("Order tax %")} value={orderTax} onChangeText={setOrderTax} keyboard="decimal-pad" />
             <SelectField
-              label="Tax type"
+              label={tr("Tax type")}
               value={taxType}
-              placeholder="Exclusive or inclusive"
+              placeholder={tr("Exclusive or inclusive")}
               options={[
-                { id: "exclusive", title: "Exclusive" },
-                { id: "inclusive", title: "Inclusive" },
+                { id: "exclusive", title: tr("Exclusive") },
+                { id: "inclusive", title: tr("Inclusive") },
               ]}
               onChange={setTaxType}
             />
           </>
         ) : null}
-        <Field label="Cost" value={cost} onChangeText={setCost} keyboard="decimal-pad" />
-        <Field label="Price" value={price} onChangeText={setPrice} keyboard="decimal-pad" />
-        <Field label="Opening quantity" value={qty} onChangeText={setQty} keyboard="decimal-pad" />
-        <NameChoice label="Category" value={category} placeholder="Choose a category" options={categories} onChange={setCategory} />
-        <NameChoice label="Brand" value={brand} placeholder="Choose a brand" options={brands} onChange={setBrand} />
+        <Field label={tr("Cost")} value={cost} onChangeText={setCost} keyboard="decimal-pad" />
+        <Field label={tr("Price")} value={price} onChangeText={setPrice} keyboard="decimal-pad" />
+        <Field label={tr("Opening quantity")} value={qty} onChangeText={setQty} keyboard="decimal-pad" />
+        <NameChoice label={tr("Category")} value={category} placeholder={tr("Choose a category")} options={categories} onChange={setCategory} />
+        <NameChoice label={tr("Brand")} value={brand} placeholder={tr("Choose a brand")} options={brands} onChange={setBrand} />
         <SelectField
-          label="Warehouse"
+          label={tr("Warehouse")}
           value={warehouseId}
-          placeholder="Choose a warehouse"
+          placeholder={tr("Choose a warehouse")}
           options={(warehouses.data ?? []).map((warehouse) => ({ id: warehouse.id, title: warehouse.name }))}
           onChange={setWarehouseId}
         />
       </ScrollView>
       <FormFooter>
         {error ? <Notice text={error} /> : null}
-        <Button label={mutation.isPending ? "Saving..." : "Save product"} disabled={mutation.isPending} onPress={save} />
+        <Button label={mutation.isPending ? tr("Saving...") : tr("Save product")} disabled={mutation.isPending} onPress={save} />
       </FormFooter>
     </View>
   );

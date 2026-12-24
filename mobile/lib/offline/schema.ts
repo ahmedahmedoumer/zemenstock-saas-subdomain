@@ -1,7 +1,5 @@
 /** Local SQLite schema. Tables survive app restarts because they live in a tenant-scoped database file. */
-export const SCHEMA_VERSION = 1;
-
-export const MIGRATION_SQL = `
+const FIRST = `
 PRAGMA foreign_keys = ON;
 
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -446,3 +444,130 @@ CREATE TABLE IF NOT EXISTS sync_conflicts (
 );
 CREATE INDEX IF NOT EXISTS sync_conflicts_open ON sync_conflicts (tenant_id, resolved_at);
 `;
+
+/** Every table that holds a stock's records, with the column that names the stock. */
+const TENANT_TABLES = [
+  "products",
+  "categories",
+  "units",
+  "warehouses",
+  "inventory_balances",
+  "batches",
+  "people",
+  "sales",
+  "sale_items",
+  "purchases",
+  "purchase_items",
+  "stock_transfers",
+  "stock_transfer_items",
+  "stock_adjustments",
+  "stock_adjustment_items",
+  "stock_returns",
+  "stock_return_items",
+  "payments",
+  "banks",
+  "stock_movements",
+  "company_settings",
+  "entitlements_cache",
+  "reply_cache",
+  "id_map",
+  "sync_queue",
+  "sync_metadata",
+  "sync_conflicts",
+];
+
+/**
+ * Changes know the operation that sends them, so an answer from the server settles exactly what that
+ * operation did. The next pull starts from the beginning, which corrects anything the first version
+ * of the store counted twice.
+ */
+const SECOND = `
+${TENANT_TABLES.map((table) => `UPDATE OR REPLACE ${table} SET tenant_id = '{slug}' WHERE tenant_id <> '{slug}';`).join("\n")}
+
+CREATE TABLE IF NOT EXISTS expense_categories (
+  id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL,
+  server_id TEXT,
+  name TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  sync_status TEXT NOT NULL DEFAULT 'synced',
+  version INTEGER NOT NULL DEFAULT 1,
+  deleted_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS expenses (
+  id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL,
+  server_id TEXT,
+  reference TEXT NOT NULL,
+  category_id TEXT,
+  category_name TEXT,
+  warehouse_id TEXT NOT NULL,
+  amount REAL NOT NULL,
+  payment_method TEXT,
+  bank_id TEXT,
+  payslip_url TEXT,
+  schedule TEXT NOT NULL DEFAULT 'fixed',
+  date TEXT,
+  start_date TEXT,
+  end_date TEXT,
+  details TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  created_by_id TEXT,
+  sync_status TEXT NOT NULL DEFAULT 'pending',
+  confirmation TEXT NOT NULL DEFAULT 'local',
+  version INTEGER NOT NULL DEFAULT 1,
+  deleted_at TEXT
+);
+
+ALTER TABLE sync_queue ADD COLUMN user_id TEXT;
+ALTER TABLE sync_queue ADD COLUMN document_id TEXT;
+ALTER TABLE sync_queue ADD COLUMN attempted_at TEXT;
+ALTER TABLE sync_queue ADD COLUMN next_attempt_at TEXT;
+ALTER TABLE sync_metadata ADD COLUMN server_tenant_id TEXT;
+ALTER TABLE sync_metadata ADD COLUMN user_id TEXT;
+ALTER TABLE stock_movements ADD COLUMN operation_id TEXT;
+ALTER TABLE payments ADD COLUMN operation_id TEXT;
+
+UPDATE sync_queue SET attempted_at = created_at WHERE status <> 'pending' OR retry_count > 0;
+UPDATE sync_queue SET document_id = json_extract(payload, '$.documentId') WHERE entity_type = 'payment';
+DELETE FROM sync_queue WHERE status = 'synced';
+DELETE FROM stock_movements WHERE confirmation = 'server';
+UPDATE stock_movements SET operation_id = (
+  SELECT q.id FROM sync_queue q WHERE q.entity_id = stock_movements.source_id ORDER BY q.rowid DESC LIMIT 1
+);
+DELETE FROM stock_movements WHERE operation_id IS NULL;
+UPDATE payments SET operation_id = (
+  SELECT q.id FROM sync_queue q WHERE q.entity_id = payments.id OR q.entity_id = payments.source_id ORDER BY q.rowid ASC LIMIT 1
+) WHERE confirmation = 'local';
+DELETE FROM payments WHERE confirmation = 'local' AND operation_id IS NULL;
+UPDATE sync_metadata SET cursor = NULL;
+
+DROP INDEX IF EXISTS products_tenant_code;
+CREATE INDEX IF NOT EXISTS products_code ON products (code COLLATE NOCASE);
+CREATE INDEX IF NOT EXISTS products_live ON products (tenant_id, deleted_at, name);
+CREATE INDEX IF NOT EXISTS sync_queue_entity ON sync_queue (entity_id);
+CREATE INDEX IF NOT EXISTS sync_queue_document ON sync_queue (document_id);
+CREATE INDEX IF NOT EXISTS sync_conflicts_operation ON sync_conflicts (operation_id);
+CREATE INDEX IF NOT EXISTS movements_operation ON stock_movements (operation_id);
+CREATE INDEX IF NOT EXISTS payments_operation ON payments (operation_id);
+CREATE INDEX IF NOT EXISTS payments_bank ON payments (bank_id);
+CREATE INDEX IF NOT EXISTS payments_created ON payments (tenant_id, created_at);
+CREATE INDEX IF NOT EXISTS sales_party ON sales (party_id);
+CREATE INDEX IF NOT EXISTS purchases_party ON purchases (party_id);
+CREATE INDEX IF NOT EXISTS returns_source ON stock_returns (source_id);
+CREATE INDEX IF NOT EXISTS return_items_return ON stock_return_items (return_id);
+CREATE INDEX IF NOT EXISTS transfer_items_transfer ON stock_transfer_items (transfer_id);
+CREATE INDEX IF NOT EXISTS adjustment_items_adjustment ON stock_adjustment_items (adjustment_id);
+${["warehouses", "people", "purchases", "stock_transfers", "stock_adjustments", "stock_returns", "payments", "banks", "expenses", "expense_categories"]
+  .map((table) => `CREATE INDEX IF NOT EXISTS ${table}_server ON ${table} (server_id);`)
+  .join("\n")}
+`;
+
+/** Run in order, each once. Add a new one for a change. A phone may be coming from any earlier one. */
+export const MIGRATIONS: { version: number; sql: (slug: string) => string }[] = [
+  { version: 1, sql: () => FIRST },
+  { version: 2, sql: (slug) => SECOND.replaceAll("{slug}", slug.replaceAll("'", "''")) },
+];

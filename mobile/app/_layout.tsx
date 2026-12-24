@@ -20,6 +20,8 @@ export default function RootLayout() {
         },
       }),
   );
+  const language = useI18n((state) => state.language);
+  const languageReady = useI18n((state) => state.ready);
   const hydrateI18n = useI18n((state) => state.hydrate);
   const hydrateTheme = useTheme((state) => state.hydrate);
   const hydrateScanPref = useScanPref((state) => state.hydrate);
@@ -40,7 +42,9 @@ export default function RootLayout() {
     <QueryClientProvider client={client}>
       <StatusBar style={resolved === "dark" ? "light" : "dark"} />
       <View style={[{ flex: 1, backgroundColor: colors.canvas }, themeVars[resolved]]}>
-      <Stack
+      {/* A new key draws every open screen again in the chosen language, where the person was. */}
+      {languageReady ? <Stack
+        key={language}
         screenOptions={{
           headerShown: false,
           contentStyle: { backgroundColor: colors.canvas },
@@ -51,8 +55,9 @@ export default function RootLayout() {
         <Stack.Screen name="onboarding" />
         <Stack.Screen name="login" />
         <Stack.Screen name="register" />
+        <Stack.Screen name="setup" />
         <Stack.Screen name="(app)" />
-      </Stack>
+      </Stack> : null}
       </View>
     </QueryClientProvider>
   );

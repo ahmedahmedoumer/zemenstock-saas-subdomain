@@ -1,6 +1,7 @@
 import { ReactNode } from "react";
 import { Modal, Pressable, ScrollView, Text, View } from "react-native";
 import { Button } from "@/components/ui";
+import { tr } from "@/lib/i18n-text";
 
 export function FilterSheet({
   visible,
@@ -25,17 +26,17 @@ export function FilterSheet({
           <View className="mb-3 flex-row items-center justify-between">
             <Text className="text-lg font-semibold text-ink">{title}</Text>
             <Pressable onPress={onClose}>
-              <Text className="text-base font-semibold text-brand">Close</Text>
+              <Text className="text-base font-semibold text-brand">{tr("Close")}</Text>
             </Pressable>
           </View>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerClassName="gap-3">
             {children}
             <View className="flex-row gap-3">
               <View className="flex-1">
-                <Button label="Filter" onPress={onApply} />
+                <Button label={tr("Filter")} onPress={onApply} />
               </View>
               <View className="flex-1">
-                <Button label="Reset" tone="plain" onPress={onReset} />
+                <Button label={tr("Reset")} tone="plain" onPress={onReset} />
               </View>
             </View>
           </ScrollView>
@@ -63,27 +64,21 @@ export function ListActions({
       {onFilter ? (
         <Pressable onPress={onFilter} className="min-w-0 flex-1 items-center rounded-xl bg-card px-1 py-3">
           <Text className="text-sm font-semibold text-brand" numberOfLines={1}>
-            {filtered ? "Filter · on" : "Filter"}
+            {filtered ? tr("Filter · on") : tr("Filter")}
           </Text>
         </Pressable>
       ) : null}
       <Pressable onPress={onExport} className="min-w-0 flex-1 items-center rounded-xl bg-card px-1 py-3">
-        <Text className="text-sm font-semibold text-good" numberOfLines={1}>
-          PDF
-        </Text>
+        <Text className="text-sm font-semibold text-good" numberOfLines={1}>{tr("PDF")}</Text>
       </Pressable>
       {onExcel ? (
         <Pressable onPress={onExcel} className="min-w-0 flex-1 items-center rounded-xl bg-card px-1 py-3">
-          <Text className="text-sm font-semibold text-bad" numberOfLines={1}>
-            Excel
-          </Text>
+          <Text className="text-sm font-semibold text-bad" numberOfLines={1}>{tr("Excel")}</Text>
         </Pressable>
       ) : null}
       {onImport ? (
         <Pressable onPress={onImport} className="min-w-0 flex-1 items-center rounded-xl bg-card px-1 py-3">
-          <Text className="text-sm font-semibold text-ink" numberOfLines={1}>
-            Import
-          </Text>
+          <Text className="text-sm font-semibold text-ink" numberOfLines={1}>{tr("Import")}</Text>
         </Pressable>
       ) : null}
     </View>

@@ -108,6 +108,22 @@ export async function registerStock(input: {
   return body as RegisteredStock;
 }
 
+export type MyStock = { slug: string; stockName: string; role: string };
+
+/** The stocks the signed-in person belongs to, or null from a server too old to say. */
+export async function myStocks(): Promise<MyStock[] | null> {
+  const { sessionToken } = await import("@/lib/auth-client");
+  let response: Response;
+  try {
+    response = await fetch(`${authUrl()}/api/tenants/mine`, { headers: { Authorization: `Bearer ${await sessionToken()}` } });
+  } catch {
+    throw new Error(serverUnreachableMessage());
+  }
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error("Could not find your stock. Try again.");
+  return (await response.json()) as MyStock[];
+}
+
 export type StockNameCheck = {
   slug: string | null;
   available: boolean | null;
