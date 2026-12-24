@@ -77,6 +77,19 @@ if (stock.DATABASE_URL && api.DB_HOST) {
   }
 }
 
+// Another program on the server may use another port, so the site must not send its requests there.
+const API_PORT = "4100";
+if (stock.API_URL) {
+  try {
+    const url = new URL(stock.API_URL);
+    if (["127.0.0.1", "localhost"].includes(url.hostname) && url.port !== API_PORT) {
+      problems.push(`API_URL in ${stockFile} must be http://127.0.0.1:${API_PORT}, where the API runs`);
+    }
+  } catch {
+    problems.push(`API_URL in ${stockFile} is not a valid address`);
+  }
+}
+
 for (const name of [".env.local", ".env.production", ".env.development", ".env.production.local"]) {
   if (existsSync(join(stockDir, name))) problems.push(`Delete ${join(stockDir, name)}: the build would read it over ${stockFile}`);
 }

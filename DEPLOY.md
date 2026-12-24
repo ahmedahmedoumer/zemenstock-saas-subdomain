@@ -4,7 +4,7 @@ This launch is the inventory product only. The ecommerce shop is not deployed.
 
 | App | Code on the VPS | Public address | Process |
 | --- | --- | --- | --- |
-| API | `/var/www/zemenstocks/api` | `https://api.zemenstocks.com` | `127.0.0.1:4000` |
+| API | `/var/www/zemenstocks/api` | `https://api.zemenstocks.com` | `127.0.0.1:4100` |
 | Stock web | `/var/www/zemenstocks/stock` | `https://zemenstocks.com` and `https://{client}.zemenstocks.com` | `127.0.0.1:3001` |
 | Mobile | built with EAS | talks to the API and `https://zemenstocks.com` | — |
 | Clone of this repository | `/var/www/zemenstocks/zemenstock` | — | — |
@@ -65,7 +65,7 @@ umask 077
 cat > /var/www/zemenstocks/api/.env <<END
 NODE_ENV=production
 HOST=127.0.0.1
-PORT=4000
+PORT=4100
 DB_HOST=127.0.0.1
 DB_PORT=5432
 DB_USERNAME=$DB_USER
@@ -90,7 +90,7 @@ ADMIN_EMAIL=$ADMIN_EMAIL
 ADMIN_PASSWORD=$ADMIN_PASS
 ADMIN_NAME=Zemen Stock
 NEXT_PUBLIC_API_URL=https://api.zemenstocks.com
-API_URL=http://127.0.0.1:4000
+API_URL=http://127.0.0.1:4100
 NEXT_PUBLIC_APP_URL=https://zemenstocks.com
 NEXT_PUBLIC_ROOT_DOMAIN=zemenstocks.com
 NEXT_PUBLIC_DEFAULT_TENANT_SLUG=zemen
