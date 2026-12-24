@@ -26,10 +26,19 @@ restart() {
   (cd "$dir" && pm2 startOrRestart ecosystem.config.cjs --update-env)
 }
 
+# The site can still answer from memory when its files are gone, so one file of the page has to load as well.
+answers() {
+  local page file
+  page=$(curl -fsS --max-time 5 "$url" 2>/dev/null) || return 1
+  [ "$app" = stock ] || return 0
+  file=$(grep -oE '/_next/static/[^"\\]+\.(css|js)' <<<"$page" | sed -n 1p) || return 1
+  [ -n "$file" ] && curl -fsS -o /dev/null --max-time 5 "${url%/}$file" 2>/dev/null
+}
+
 healthy() {
   local try
   for try in $(seq 30); do
-    if curl -fsS -o /dev/null --max-time 5 "$url" 2>/dev/null; then return 0; fi
+    if answers; then return 0; fi
     [ "$try" = 30 ] || sleep 2
   done
   return 1
