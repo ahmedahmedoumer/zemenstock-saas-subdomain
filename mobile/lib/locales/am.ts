@@ -1107,6 +1107,9 @@ const messages: Record<string, string> = {
   "Closing": "መዝጊያ",
   "The start date must be before the end date.": "የመጀመሪያው ቀን ከመጨረሻው ቀን በፊት መሆን አለበት።",
   "This account is switched off. Ask the owner of the stock to turn it on.": "ይህ መለያ ጠፍቷል። የስቶኩን ባለቤት እንዲያበራው ይጠይቁ።",
+  "Version {version} is ready": "እትም {version} ዝግጁ ነው",
+  "Restart to update": "ለማዘመን እንደገና ያስጀምሩ",
+  "This build only runs inside the Windows app.": "ይህ እትም የሚሰራው በዊንዶውስ መተግበሪያው ውስጥ ብቻ ነው።",
 };
 
 export const am: Record<string, string> = { ...messages, ...screens };

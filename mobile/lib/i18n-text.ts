@@ -1,3 +1,4 @@
+import { desktop } from "@/lib/desktop/bridge";
 import { am } from "@/lib/locales/am";
 
 type Values = Record<string, string | number | null | undefined>;
@@ -13,11 +14,17 @@ export function textLanguage() {
   return language;
 }
 
+/** The Windows app shares the phone's texts, where the device is called a phone. */
+function forDevice(text: string) {
+  if (!desktop()) return text;
+  return text.replace(/\b([Tt]his|[Tt]he) phone\b(?! number)/g, "$1 computer").replace(/(ዚህ |ከ)ስልክ(?! ቁጥር)/g, "$1ኮምፒውተር");
+}
+
 /** The English text itself is the key, so a sentence without a translation still reads well. */
 export function tr(text: string, values?: Values): string {
   const template = language === "am" ? (am[text] ?? text) : text;
-  if (!values) return template;
-  return template.replace(/\{(\w+)\}/g, (whole, name: string) => (name in values ? String(values[name] ?? "") : whole));
+  if (!values) return forDevice(template);
+  return forDevice(template).replace(/\{(\w+)\}/g, (whole, name: string) => (name in values ? String(values[name] ?? "") : whole));
 }
 
 /** A message counts as known with or without its full stop. */
@@ -57,9 +64,9 @@ function word(name: string, value: string) {
 /** Translates a finished message from the server or the phone's store, with the names and numbers already inside it. */
 export function trMessage(message: string | null | undefined): string {
   if (!message) return "";
-  if (language !== "am") return message;
+  if (language !== "am") return forDevice(message);
   const whole = known(message);
-  if (whole) return whole;
+  if (whole) return forDevice(whole);
   for (const pattern of patterns) {
     const match = pattern.test.exec(message);
     if (match) return tr(pattern.text, Object.fromEntries(pattern.names.map((name, index) => [name, word(name, match[index + 1])])));

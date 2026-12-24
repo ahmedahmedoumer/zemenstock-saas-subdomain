@@ -73,7 +73,7 @@ export function SelectField({
       <Modal visible={open} transparent animationType="slide" onRequestClose={close}>
         <View className="flex-1 justify-end bg-black/40">
           <Pressable style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }} onPress={close} />
-          <View className="max-h-[70%] rounded-t-3xl bg-canvas px-4 pb-8 pt-4">
+          <View className="max-h-[70%] w-full max-w-[640px] self-center rounded-t-3xl bg-canvas px-4 pb-8 pt-4">
             <View className="mb-3 flex-row items-center justify-between">
               <Text className="text-lg font-semibold text-ink">{label}</Text>
               <Pressable onPress={close}>

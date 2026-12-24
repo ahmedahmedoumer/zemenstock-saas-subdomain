@@ -179,6 +179,9 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   backdrop: { backgroundColor: "#000000" },
   sheet: {
+    width: "100%",
+    maxWidth: 640,
+    alignSelf: "center",
     backgroundColor: "#ffffff",
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,

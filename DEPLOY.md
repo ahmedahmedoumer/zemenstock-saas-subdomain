@@ -251,6 +251,20 @@ npx eas-cli@latest build --platform ios --profile production
 
 `preview` makes an APK you can install directly. `production` makes the store builds. Staff create or open a stock by business name, then sign in with the account email and password. The phone does not use Expo Go against the live server.
 
+### Windows app
+
+The `Desktop Windows` workflow builds the installer on Windows, installs and starts it once, and keeps it as the
+`zemenstock-windows` artifact. On `master` it also copies the installer to `/zemenstock/desktop` on the VPS, with the
+same three secrets as the other deploys. The stock app reads that folder (`DESKTOP_RELEASE_DIR`, already the default).
+
+- People download it from their profile menu in the portal: **Get the Windows app**. The entry appears once an
+  installer is on the server. Only a signed-in person whose account is on, in an active stock, can download it.
+- Installed apps ask for a newer version every four hours with the same login, download it, and offer **Restart to
+  update**. Every run of the workflow makes a newer version.
+- The repository variables `ZEMENSTOCK_URL` and `ZEMENSTOCK_API_URL` change the addresses. Both must be https.
+- The installer is not signed. Until you add a code signing certificate (`CSC_LINK` and `CSC_KEY_PASSWORD` for
+  electron-builder), Windows SmartScreen warns the first people who run it.
+
 ## 9. Later deploys
 
 Copy new code with the same rsync commands, leave the `.env` files and `/api/uploads` in place, then:

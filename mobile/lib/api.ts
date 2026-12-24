@@ -500,6 +500,11 @@ export async function getUnits() {
 
 export async function uploadPayslip(file: { uri: string; name: string; mimeType?: string }) {
   const body = new FormData();
+  // A browser and the Windows app hand over the file itself, not a place on the phone.
+  if (/^(blob|data):/.test(file.uri)) {
+    body.append("file", await (await fetch(file.uri)).blob(), file.name);
+    return request<{ url: string }>("/transactions/payslip", { method: "POST", body });
+  }
   body.append("file", { uri: file.uri, name: file.name, type: file.mimeType || "image/jpeg" } as unknown as Blob);
   return request<{ url: string }>("/transactions/payslip", { method: "POST", body });
 }

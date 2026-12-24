@@ -19,6 +19,7 @@ import { usePackage } from "@/lib/package";
 import { useScanPref } from "@/lib/scan-pref";
 import { currentMonth, day, money, prettyDay, previousRange, recentRange, shortDay, todayRange } from "@/lib/format";
 import { useDashboard, useProducts, useWarehouses } from "@/lib/queries";
+import { useWide } from "@/lib/use-wide";
 import { alertLevel, isLowStock, quantityOf } from "@/lib/stock";
 
 const start = recentRange();
@@ -98,7 +99,7 @@ export default function DashboardScreen() {
       contentContainerStyle={{ paddingTop: insets.top + 12 }}
       refreshControl={<RefreshControl refreshing={dashboard.isRefetching} onRefresh={() => void dashboard.refetch()} tintColor="#7c5cfc" />}
     >
-      <View className="w-full max-w-[720px] gap-4">
+      <View className="w-full max-w-[1120px] gap-4">
       <View className="flex-row items-start justify-between">
         <View className="flex-1 pr-3">
           <Text className="text-[30px] font-bold leading-9 text-ink">{tr("Dashboard")}</Text>
@@ -496,8 +497,9 @@ function StatCard({
 }) {
   const color = tones[tone];
   const down = change?.startsWith("-");
+  const wide = useWide();
   return (
-    <Appear index={index} style={{ width: "48%", marginBottom: 12 }}>
+    <Appear index={index} style={{ width: wide ? "32%" : "48%", marginBottom: 12 }}>
       <PressableScale disabled={!onPress} onPress={onPress} contentStyle={shadow} className="rounded-2xl bg-card px-4 py-4">
         <View className="flex-row items-center justify-between">
           <View style={{ backgroundColor: color.wash }} className="h-10 w-10 items-center justify-center rounded-xl">

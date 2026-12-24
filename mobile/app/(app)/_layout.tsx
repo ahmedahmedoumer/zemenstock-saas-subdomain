@@ -6,6 +6,7 @@ import { AccountOff } from "@/components/account-off";
 import { AppNotificationsProvider } from "@/components/app-notifications";
 import { Assistant } from "@/components/assistant";
 import { PackageExpired } from "@/components/module-gate";
+import { SideMenu } from "@/components/side-menu";
 import { SignedOutBanner, SyncEffects } from "@/components/sync-banner";
 import { Loading } from "@/components/ui";
 import { useAccountStatus } from "@/lib/account-status";
@@ -19,6 +20,7 @@ import { usePackage } from "@/lib/package";
 import { queryKeys, useAccess, useEntitlements } from "@/lib/queries";
 import { uploadDeviceRoles } from "@/lib/roles";
 import { useTheme } from "@/lib/theme";
+import { useWide } from "@/lib/use-wide";
 import { useAppSession } from "@/lib/use-app-session";
 
 export default function AppLayout() {
@@ -26,6 +28,7 @@ export default function AppLayout() {
   const client = useQueryClient();
   const setActorId = useActor((state) => state.setActorId);
   const colors = useTheme((state) => state.colors);
+  const wide = useWide();
   const [actorReady, setActorReady] = useState(false);
   const [storeReady, setStoreReady] = useState(false);
   const userId = session?.user.id;
@@ -99,6 +102,8 @@ export default function AppLayout() {
 
   return (
     <AppNotificationsProvider>
+    <View style={{ flex: 1, flexDirection: "row", backgroundColor: colors.canvas }}>
+    {wide && signedIn && !waiting ? <SideMenu /> : null}
     <View style={{ flex: 1 }}>
       {signedIn && storeReady && !waiting ? <SyncEffects /> : null}
       <SignedOutBanner />
@@ -128,6 +133,7 @@ export default function AppLayout() {
         </View>
       ) : null}
       {pack.has("ai") ? <Assistant /> : null}
+    </View>
     </View>
     </AppNotificationsProvider>
   );

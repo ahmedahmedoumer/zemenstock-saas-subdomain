@@ -1,16 +1,21 @@
 {
   "name": "zemenstock-desktop",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
-  "description": "Zemen Stock Windows desktop shell",
+  "description": "Zemen Stock for Windows",
   "main": "main.js",
   "author": "Zemen Stock",
   "license": "UNLICENSED",
+  "zemenstock": {
+    "apiUrl": "https://api.zemenstocks.com",
+    "authUrl": "https://zemenstocks.com"
+  },
   "scripts": {
+    "build:app": "npm --prefix ../mobile run build:desktop",
     "start": "electron .",
-    "pack": "electron-builder --dir",
-    "dist": "electron-builder --win nsis",
-    "dist:portable": "electron-builder --win portable"
+    "test": "node --test test/*.test.js",
+    "pack": "electron-builder --win --x64 --dir",
+    "dist": "electron-builder --win --x64"
   },
   "build": {
     "appId": "com.zemenstock.desktop",
@@ -21,26 +26,44 @@
     "files": [
       "main.js",
       "preload.js",
-      "assets/**/*"
+      "src/**/*",
+      "app/**/*",
+      "assets/**/*",
+      "!node_modules/better-sqlite3-multiple-ciphers/{deps,src}/**",
+      "!node_modules/better-sqlite3-multiple-ciphers/prebuilds/{darwin,linux,win32-arm64}*"
     ],
     "win": {
       "target": [
         "nsis",
-        "portable",
-        "zip"
+        "portable"
       ],
-      "icon": "assets/icon.ico",
-      "artifactName": "ZemenStock-Setup-${version}.${ext}"
+      "icon": "assets/icon.ico"
     },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
-      "createStartMenuShortcut": true
+      "createStartMenuShortcut": true,
+      "artifactName": "ZemenStock-Setup-${version}.${ext}",
+      "perMachine": false,
+      "shortcutName": "Zemen Stock",
+      "deleteAppDataOnUninstall": false
     },
     "portable": {
       "artifactName": "ZemenStock-Portable-${version}.exe"
+    },
+    "asarUnpack": [
+      "node_modules/better-sqlite3-multiple-ciphers/prebuilds/**"
+    ],
+    "npmRebuild": false,
+    "publish": {
+      "provider": "generic",
+      "url": "https://zemenstocks.com/api/desktop/updates"
     }
+  },
+  "dependencies": {
+    "better-sqlite3-multiple-ciphers": "^13.2.0",
+    "electron-updater": "^6.8.11"
   },
   "devDependencies": {
     "electron": "^39.2.7",

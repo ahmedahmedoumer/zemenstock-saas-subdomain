@@ -631,10 +631,20 @@ export function ProfileMenu() {
   const [profile, setProfile] = useState(false);
   const [pending, setPending] = useState(false);
   const [ready, setReady] = useState(false);
+  // The version of the installer on the server. Null when there is none to offer.
+  const [desktopApp, setDesktopApp] = useState<string | null>();
   const name = session?.user.name || "Account";
   const email = session?.user.email || "";
 
   useEffect(() => setReady(true), []);
+
+  useEffect(() => {
+    if (!open || desktopApp !== undefined) return;
+    fetch("/api/desktop/info")
+      .then((answer) => (answer.ok ? (answer.json() as Promise<{ version: string | null }>) : { version: null }))
+      .then((release) => setDesktopApp(release.version))
+      .catch(() => undefined);
+  }, [open, desktopApp]);
 
   async function logout() {
     setOpen(false);
@@ -667,6 +677,16 @@ export function ProfileMenu() {
           >
             {t("showProfile")}
           </DropdownMenuItem>
+          {desktopApp ? (
+            <DropdownMenuItem
+              onClick={() => {
+                setOpen(false);
+                window.location.assign("/api/desktop/download");
+              }}
+            >
+              {t("getWindowsApp")}
+            </DropdownMenuItem>
+          ) : null}
           <DropdownMenuItem variant="destructive" disabled={pending} onClick={() => void logout()}>
             {t("logout")}
           </DropdownMenuItem>

@@ -1,28 +1,18 @@
-import * as SecureStore from "expo-secure-store";
-import { Platform } from "react-native";
 import { authUrl } from "@/lib/config";
+import { deleteStored, readStored, writeStored } from "@/lib/device-store";
 
 const KEY = "zemen-tenant-slug";
 
 export async function readTenantSlug() {
-  if (Platform.OS === "web") return typeof localStorage === "undefined" ? null : localStorage.getItem(KEY);
-  return SecureStore.getItemAsync(KEY);
+  return readStored(KEY);
 }
 
 export async function saveTenantSlug(slug: string) {
-  if (Platform.OS === "web") {
-    localStorage.setItem(KEY, slug);
-    return;
-  }
-  await SecureStore.setItemAsync(KEY, slug);
+  await writeStored(KEY, slug);
 }
 
 export async function clearTenantSlug() {
-  if (Platform.OS === "web") {
-    localStorage.removeItem(KEY);
-    return;
-  }
-  await SecureStore.deleteItemAsync(KEY);
+  await deleteStored(KEY);
 }
 
 export function serverUnreachableMessage() {

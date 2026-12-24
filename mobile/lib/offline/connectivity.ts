@@ -2,6 +2,8 @@ import NetInfo, { type NetInfoState } from "@react-native-community/netinfo";
 import { AppState, type AppStateStatus } from "react-native";
 import * as BackgroundTask from "expo-background-task";
 import * as TaskManager from "expo-task-manager";
+import { apiUrl } from "@/lib/config";
+import { desktop } from "@/lib/desktop/bridge";
 import { onWriteQueued } from "@/lib/offline/bus";
 import { currentSession } from "@/lib/offline/context";
 import { allowTimedRetries, synchronize } from "@/lib/offline/engine";
@@ -58,6 +60,15 @@ export async function startConnectivity() {
     return;
   }
   started = true;
+  if (desktop()) {
+    // A computer's cable can be in while the internet is out, so the server itself is asked.
+    NetInfo.configure({
+      reachabilityUrl: `${apiUrl()}/health`,
+      reachabilityMethod: "GET",
+      reachabilityTest: async (answer) => answer.status < 500,
+      reachabilityLongTimeout: 20_000,
+    });
+  }
   allowTimedRetries(mayRun);
   setOnline(reachable(await NetInfo.fetch()));
   NetInfo.addEventListener((next) => {

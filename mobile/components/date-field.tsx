@@ -54,7 +54,7 @@ export function DateField({
       </Pressable>
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
         <Pressable className="flex-1 items-center justify-center bg-black/40 px-6" onPress={() => setOpen(false)}>
-          <Pressable className="w-full rounded-3xl bg-card p-4" onPress={() => undefined}>
+          <Pressable className="w-full max-w-[420px] rounded-3xl bg-card p-4" onPress={() => undefined}>
             <View className="mb-3 flex-row items-center justify-between">
               <Pressable onPress={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))} className="h-9 w-9 items-center justify-center rounded-full bg-canvas">
                 <Text className="text-lg text-ink">‹</Text>

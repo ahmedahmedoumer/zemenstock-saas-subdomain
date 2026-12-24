@@ -1,5 +1,6 @@
 import Constants from "expo-constants";
 import { Platform } from "react-native";
+import { desktop } from "@/lib/desktop/bridge";
 
 function hostName(value: string | null | undefined) {
   if (!value) return null;
@@ -46,11 +47,15 @@ function productionUrl(name: "EXPO_PUBLIC_API_URL" | "EXPO_PUBLIC_AUTH_URL") {
 }
 
 export function apiUrl() {
+  const app = desktop();
+  if (app) return app.apiUrl;
   if (!__DEV__) return productionUrl("EXPO_PUBLIC_API_URL");
   return configuredUrl("EXPO_PUBLIC_API_URL") || `http://${packagerHost()}:3001`;
 }
 
 export function authUrl() {
+  const app = desktop();
+  if (app) return app.authUrl;
   if (!__DEV__) return productionUrl("EXPO_PUBLIC_AUTH_URL");
   return configuredUrl("EXPO_PUBLIC_AUTH_URL") || `http://${packagerHost()}:3000`;
 }

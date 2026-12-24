@@ -1165,6 +1165,7 @@ export const builtinCatalogs: Record<string, LocaleCatalog> = {
     initialStock: "Initial stock",
     initialStockHint: "How many you have now, and in which warehouse. Leave the quantity empty to start at zero.",
     reorder: "Reorder",
+    getWindowsApp: "Get the Windows app",
   },
   am: {
     language: 'ቋንቋ',
@@ -2321,6 +2322,7 @@ export const builtinCatalogs: Record<string, LocaleCatalog> = {
     initialStock: "የመነሻ ክምችት",
     initialStockHint: "አሁን ስንት እንዳለዎት እና በየትኛው መጋዘን እንደሆነ። ከዜሮ ለመጀመር መጠኑን ባዶ ይተዉት።",
     reorder: "እንደገና እዘዝ",
+    getWindowsApp: "የWindows መተግበሪያውን ያውርዱ",
   },
 };
 

@@ -5,13 +5,23 @@ on:
   push:
     paths:
       - "desktop/**"
+      - "mobile/**"
       - ".github/workflows/desktop-windows.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-windows-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 40
     defaults:
       run:
+        shell: bash
         working-directory: desktop
     steps:
       - uses: actions/checkout@v4
@@ -19,19 +29,92 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: desktop/package-lock.json
+          cache-dependency-path: |
+            desktop/package-lock.json
+            mobile/package-lock.json
       - run: npm ci
-      - name: Set the address the installed app opens
-        shell: bash
-        run: npm pkg set zemenstockUrl="$ZEMENSTOCK_URL"
+      - run: npm test
+      - run: npm ci
+        working-directory: mobile
+      - run: npm run build:desktop
+        working-directory: mobile
+      - name: Set the version and the server addresses
+        run: |
+          # The run number makes every build newer than the last, so installed apps update themselves.
+          base=$(node -p "require('./package.json').version.split('.').slice(0, 2).join('.')")
+          npm pkg set version="$base.$GITHUB_RUN_NUMBER" \
+            zemenstock.apiUrl="$API_URL" \
+            zemenstock.authUrl="$WEB_URL" \
+            build.publish.url="$WEB_URL/api/desktop/updates"
         env:
-          ZEMENSTOCK_URL: ${{ vars.ZEMENSTOCK_URL || 'https://zemenstocks.com' }}
-      - run: npm run dist
+          API_URL: ${{ vars.ZEMENSTOCK_API_URL || 'https://api.zemenstocks.com' }}
+          WEB_URL: ${{ vars.ZEMENSTOCK_URL || 'https://zemenstocks.com' }}
+      - run: npm run dist -- --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Install it, start it, and remove it again
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
+          $ErrorActionPreference = "Stop"
+          $setup = Get-ChildItem release/ZemenStock-Setup-*.exe | Select-Object -First 1
+          $run = Start-Process $setup.FullName -ArgumentList "/S" -Wait -PassThru
+          if ($run.ExitCode -ne 0) { throw "The installer ended with $($run.ExitCode)" }
+          $entry = Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object DisplayName -like "Zemen Stock*"
+          if (-not $entry) { throw "Windows does not list the app as installed" }
+          $exe = ($entry.DisplayIcon -split ",")[0].Trim('"')
+          Write-Host "Installed $($entry.DisplayVersion) at $exe"
+          npm install --no-save --no-audit --no-fund playwright-core@1
+          node test/installed.mjs "$exe"
+          if ($LASTEXITCODE -ne 0) { throw "The installed app did not pass" }
+          $folder = Split-Path $exe
+          Start-Process (Join-Path $folder "Uninstall Zemen Stock.exe") -ArgumentList "/S" -Wait
+          foreach ($try in 1..30) { if (-not (Test-Path $exe)) { break }; Start-Sleep 1 }
+          if (Test-Path $exe) { throw "The uninstaller left the app behind" }
+          Write-Host "Uninstalled"
       - uses: actions/upload-artifact@v4
         with:
           name: zemenstock-windows
+          if-no-files-found: error
           path: |
             desktop/release/*.exe
-            desktop/release/*.yml
+            desktop/release/*.blockmap
+            desktop/release/latest.yml
+            desktop/release/installed.png
+
+  # Only what is live gets offered to customers. Installed apps read latest.yml, so it goes last.
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: desktop-publish
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: zemenstock-windows
+          path: release
+      - name: Copy the installer to the server
+        env:
+          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+        run: |
+          set -euo pipefail
+          for v in SSH_KEY VPS_HOST SSH_USER; do
+            if [ -z "${!v}" ]; then echo "::error::Secret $v is missing."; exit 1; fi
+          done
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts
+          export RSYNC_RSH="ssh -i $HOME/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
+          target="$SSH_USER@$VPS_HOST"
+          $RSYNC_RSH "$target" "mkdir -p /zemenstock/desktop"
+          rsync -t release/ZemenStock-Setup-*.exe release/ZemenStock-Setup-*.blockmap "$target:/zemenstock/desktop/"
+          rsync -t release/latest.yml "$target:/zemenstock/desktop/"
+          # The last three installers stay, for downloads that are still running.
+          $RSYNC_RSH "$target" 'cd /zemenstock/desktop && ls -t ZemenStock-Setup-*.exe | tail -n +4 | while read -r old; do rm -f -- "$old" "$old.blockmap"; done'
+      - if: always()
+        run: rm -f ~/.ssh/deploy_key

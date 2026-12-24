@@ -361,15 +361,24 @@ const BLANK_SETTINGS: CompanySettings = {
   defaultWarehouseId: null,
 };
 
-export async function readCompanySettings(): Promise<CompanySettings> {
+async function savedCompanySettings(): Promise<CompanySettings> {
   const { db } = await requireDatabase();
   const row = await db.get<{ payload: string }>("SELECT payload FROM company_settings WHERE tenant_id = ?", [db.slug]);
   return parseJson<CompanySettings>(row?.payload, BLANK_SETTINGS);
 }
 
+/** A new stock has not chosen a default warehouse yet. While it has only one, that is the one to use. */
+export async function readCompanySettings(): Promise<CompanySettings> {
+  const settings = await savedCompanySettings();
+  if (settings.defaultWarehouseId) return settings;
+  const { db } = await requireDatabase();
+  const known = await db.all<{ id: string }>("SELECT id FROM warehouses WHERE tenant_id = ? AND deleted_at IS NULL LIMIT 2", [db.slug]);
+  return known.length === 1 ? { ...settings, defaultWarehouseId: known[0].id } : settings;
+}
+
 export async function writeCompanySettings(body: CompanySettings) {
   const { db } = await requireDatabase();
-  const base = await readCompanySettings();
+  const base = await savedCompanySettings();
   await db.transaction(async (tx) => {
     await tx.run("INSERT OR REPLACE INTO company_settings (tenant_id, payload, updated_at, sync_status) VALUES (?, ?, ?, 'pending')", [
       tx.slug,

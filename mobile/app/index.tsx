@@ -1,6 +1,7 @@
 import { Redirect } from "expo-router";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
+import { desktop } from "@/lib/desktop/bridge";
 import { readOnboardingDone } from "@/lib/prefs";
 import { useTheme } from "@/lib/theme";
 import { useAppSession } from "@/lib/use-app-session";
@@ -27,7 +28,8 @@ export default function Index() {
   if (onboarded === null || isPending || savedStock === undefined) {
     return <View style={{ flex: 1, backgroundColor: colors.canvas }} />;
   }
-  if (!onboarded) return <Redirect href="/onboarding" />;
+  // The tour shows the phone. A computer goes straight to signing in.
+  if (!onboarded && !desktop()) return <Redirect href="/onboarding" />;
   if (session && savedStock) return <Redirect href="/(app)/(tabs)" />;
   return <Redirect href="/login" />;
 }

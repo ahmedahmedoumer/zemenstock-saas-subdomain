@@ -3,6 +3,7 @@ import { StorageAccessFramework } from "expo-file-system/legacy";
 import { printToFileAsync } from "expo-print";
 import * as Sharing from "expo-sharing";
 import { Alert, Platform } from "react-native";
+import { desktop } from "@/lib/desktop/bridge";
 import { tr, trMessage } from "@/lib/i18n-text";
 
 const downloadFolder = new File(Paths.document, "download-folder.txt");
@@ -42,6 +43,8 @@ export async function shareTextFile(name: string, content: string, mime: string)
 export async function savePng(name: string, base64: string) {
   const data = base64.replace(/^data:image\/png;base64,/, "").replace(/\s/g, "");
   if (Platform.OS === "web") {
+    const app = desktop();
+    if (app) return (await app.saveFile(name, Uint8Array.from(atob(data), (char) => char.charCodeAt(0)))) ? tr("Saved {name}.", { name }) : null;
     const link = document.createElement("a");
     link.href = `data:image/png;base64,${data}`;
     link.download = name;
@@ -69,6 +72,11 @@ export async function savePng(name: string, base64: string) {
 }
 
 async function downloadInBrowser(name: string, content: string, mime: string) {
+  const app = desktop();
+  if (app) {
+    await app.saveFile(name, content);
+    return;
+  }
   const savePicker = (window as Window & { showSaveFilePicker?: SaveFilePicker }).showSaveFilePicker;
   if (savePicker) {
     try {
@@ -158,6 +166,11 @@ export async function exportPdf(title: string, headers: string[], rows: string[]
   const name = `${fileName(title)}.pdf`;
   const heading = tr(title);
   const columns = headers.map((header) => tr(header));
+  const app = desktop();
+  if (app) {
+    await app.savePdf(name, tableHtml(heading, columns, rows));
+    return;
+  }
   if (Platform.OS === "web") {
     await downloadInBrowser(name, buildPdf(heading, columns, rows), "application/pdf");
     return;

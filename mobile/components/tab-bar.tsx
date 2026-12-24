@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { PackageModule } from "@/lib/api";
 import { usePackage } from "@/lib/package";
 import { useTheme } from "@/lib/theme";
+import { useWide } from "@/lib/use-wide";
 
 type TabBarProps = Parameters<NonNullable<ComponentProps<typeof Tabs>["tabBar"]>>[0];
 
@@ -29,6 +30,7 @@ const tabModules: Record<string, PackageModule> = {
 };
 
 export function AppTabBar({ state, descriptors, emitter, navigateToTab, insets }: TabBarProps) {
+  const wide = useWide();
   const pack = usePackage();
   const colors = useTheme((state) => state.colors);
   const safeArea = useSafeAreaInsets();
@@ -39,6 +41,8 @@ export function AppTabBar({ state, descriptors, emitter, navigateToTab, insets }
   const routes = state.routes.filter((route) => pack.has(tabModules[route.name] ?? null));
   const focusedKey = state.routes[state.index]?.key;
 
+  // The side menu lists the same pages there.
+  if (wide) return null;
   return (
     <View style={{ backgroundColor: systemBar }}>
       <NavigationBar style="light" />
