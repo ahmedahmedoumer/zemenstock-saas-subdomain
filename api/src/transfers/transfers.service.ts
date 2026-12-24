@@ -1,13 +1,15 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'node:crypto';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, In, Repository } from 'typeorm';
 import { limitedAccess } from '../access/context.js';
 import { assertWarehouse } from '../access/policy.js';
 import type { TransferStatus } from '../common/enums.js';
 import { instantOnDay } from '../common/dates.js';
 import { asDay, iso, round2 } from '../common/money.js';
-import { nextReference } from '../common/reference.js';
+import { missingAsNull } from '../common/missing.js';
+import { asMap, groupBy } from '../common/lookup.js';
+import { nextReference, takeReference } from '../common/reference.js';
 import { currentActor } from '../common/actor.js';
 import { optionalText } from '../common/text.js';
 import { applyStock } from '../common/stock.js';
@@ -39,6 +41,28 @@ export class TransfersService {
     private readonly stocks: Repository<Stock>,
   ) {}
 
+  findSome(ids: string[]) {
+    return Promise.all(ids.map((id) => this.findOne(id).catch(missingAsNull))).then((rows) => rows.filter((row) => row !== null));
+  }
+
+  async findOne(id: string) {
+    const transfer = await this.transfers.findOne({ where: { id } });
+    if (!transfer) throw new NotFoundException('Transfer not found');
+    const [lines, warehouses, people] = await Promise.all([
+      this.lines.find({ where: { documentId: id }, order: { id: 'ASC' } }),
+      this.warehouses.find(),
+      this.people.find({
+        where: {
+          id: In([transfer.receiverId, transfer.approvedBy].filter((value): value is string => Boolean(value))),
+        },
+      }),
+    ]);
+    const products = await this.products.find({
+      where: { id: In(lines.map((line) => line.productId)) },
+    });
+    return this.present(transfer, lines, warehouses, people, products);
+  }
+
   async findAll(query: ListQueryDto = {}) {
     const [transfers, lines, warehouses, people, products] = await Promise.all([
       this.transfers.find({ order: { createdAt: 'DESC' } }),
@@ -47,6 +71,8 @@ export class TransfersService {
       this.people.find(),
       this.products.find(),
     ]);
+    const linesOf = groupBy(lines, (line) => line.documentId);
+    const names = asMap(products);
     const warehouseId = query.warehouseId?.trim();
     const status = query.status?.trim();
     const from = query.from?.trim();
@@ -60,21 +86,24 @@ export class TransfersService {
         if (to && day && day > to) return false;
         return true;
       })
-      .map((transfer) => this.present(transfer, lines, warehouses, people, products));
+      .map((transfer) => this.present(transfer, linesOf.get(transfer.id) ?? [], warehouses, people, products, names));
   }
 
   async nextReference() {
-    const transfers = await this.transfers.find();
-    return { reference: nextReference(transfers, 'TR') };
+    return {
+      reference: await nextReference(this.transfers.manager, Transfer, 'TR'),
+    };
   }
 
   async create(body: CreateTransferDto) {
-    const [warehouses, products, stocks, existing, people] = await Promise.all([
+    const ids = wantedIds(body.lines);
+    const [warehouses, products, stocks, people] = await Promise.all([
       this.warehouses.find(),
-      this.products.find(),
-      this.stocks.find(),
-      this.transfers.find(),
-      this.people.find(),
+      this.products.find({ where: { id: In(ids) } }),
+      this.stocks.find({
+        where: { productId: In(ids), warehouseId: body.fromWarehouseId ?? '' },
+      }),
+      this.people.find({ where: { id: body.receiverId ?? '' } }),
     ]);
     const from = warehouses.find((warehouse) => warehouse.id === body.fromWarehouseId);
     const to = warehouses.find((warehouse) => warehouse.id === body.toWarehouseId);
@@ -87,33 +116,37 @@ export class TransfersService {
     }
     const charges = await chargesEnabled(this.transfers.manager);
     const parsed = this.parseLines(body.lines, products, stocks, from.id, charges);
-    const transfer = await this.transfers.save({
-      id: randomUUID(),
-      reference: nextReference(existing, 'TR'),
-      fromWarehouseId: from.id,
-      toWarehouseId: to.id,
-      receiverId: receiver.id,
-      status: 'pending',
-      approvedBy: null,
-      createdAt: instantOnDay(body.date),
-      decidedAt: null,
-      notes: optionalText(body.notes),
-      createdById: currentActor(),
-      discount: charges ? moneyAmount(body.discount) : 0,
-      orderTax: charges ? moneyAmount(body.orderTax) : 0,
-      shipping: moneyAmount(body.shipping),
-    });
-    const lines = await this.lines.save(
-      parsed.map((line) => ({
+    const { transfer, lines } = await this.dataSource.transaction(async (manager) => {
+      const transfer = await manager.save(Transfer, {
         id: randomUUID(),
-        documentId: transfer.id,
-        productId: line.productId,
-        qty: line.qty,
-        unitCost: line.unitCost,
-        discount: line.discount,
-        tax: line.tax,
-      })),
-    );
+        reference: await takeReference(manager, Transfer, 'TR'),
+        fromWarehouseId: from.id,
+        toWarehouseId: to.id,
+        receiverId: receiver.id,
+        status: 'pending',
+        approvedBy: null,
+        createdAt: instantOnDay(body.date),
+        decidedAt: null,
+        notes: optionalText(body.notes),
+        createdById: currentActor(),
+        discount: charges ? moneyAmount(body.discount) : 0,
+        orderTax: charges ? moneyAmount(body.orderTax) : 0,
+        shipping: moneyAmount(body.shipping),
+      });
+      const lines = await manager.save(
+        TransferLine,
+        parsed.map((line) => ({
+          id: randomUUID(),
+          documentId: transfer.id,
+          productId: line.productId,
+          qty: line.qty,
+          unitCost: line.unitCost,
+          discount: line.discount,
+          tax: line.tax,
+        })),
+      );
+      return { transfer, lines };
+    });
     return this.present(transfer, lines, warehouses, people, products);
   }
 
@@ -122,16 +155,26 @@ export class TransfersService {
     const access = limitedAccess();
     const userId = access ? (access.personId ?? undefined) : chosenUserId;
     return this.dataSource.transaction(async (manager) => {
-      const transfer = await manager.findOne(Transfer, { where: { id } });
+      const transfer = await manager.findOne(Transfer, {
+        where: { id },
+        lock: { mode: 'pessimistic_write' },
+      });
       if (!transfer) throw new NotFoundException('Transfer not found');
       if (transfer.status !== 'pending') throw new BadRequestException('This transfer is already decided');
-      const user = await manager.findOne(Person, { where: { id: userId ?? '', role: 'user' } });
+      const user = await manager.findOne(Person, {
+        where: { id: userId ?? '', role: 'user' },
+      });
       if (!user || !this.assigned(user, transfer.toWarehouseId)) {
         throw new BadRequestException('Only a user assigned to the destination warehouse can decide this transfer');
       }
-      const lines = await manager.find(TransferLine, { where: { documentId: id } });
+      const lines = await manager.find(TransferLine, {
+        where: { documentId: id },
+      });
       if (status === 'approved') {
-        const movement = lines.map((line) => ({ productId: line.productId, qty: Number(line.qty) }));
+        const movement = lines.map((line) => ({
+          productId: line.productId,
+          qty: Number(line.qty),
+        }));
         await applyStock(manager, transfer.fromWarehouseId, movement, -1);
         await applyStock(manager, transfer.toWarehouseId, movement, 1);
       }
@@ -141,28 +184,24 @@ export class TransfersService {
       await manager.save(transfer);
       const [warehouses, people, products] = await Promise.all([
         manager.find(Warehouse),
-        manager.find(Person),
-        manager.find(Product),
+        manager.find(Person, {
+          where: {
+            id: In([transfer.receiverId, transfer.approvedBy].filter((value): value is string => Boolean(value))),
+          },
+        }),
+        manager.find(Product, {
+          where: { id: In(lines.map((line) => line.productId)) },
+        }),
       ]);
       return this.present(transfer, lines, warehouses, people, products);
     });
   }
 
   private assigned(user: Person | null, warehouseId: string) {
-    return Boolean(
-      user &&
-        user.role === 'user' &&
-        (user.allWarehouses || (user.warehouseIds ?? []).includes(warehouseId) || user.warehouseId === warehouseId),
-    );
+    return Boolean(user && user.role === 'user' && (user.allWarehouses || (user.warehouseIds ?? []).includes(warehouseId) || user.warehouseId === warehouseId));
   }
 
-  private parseLines(
-    input: CreateTransferDto['lines'],
-    products: Product[],
-    stocks: Stock[],
-    warehouseId: string,
-    charges = true,
-  ) {
+  private parseLines(input: CreateTransferDto['lines'], products: Product[], stocks: Stock[], warehouseId: string, charges = true) {
     if (!Array.isArray(input) || input.length === 0) throw new BadRequestException('Add at least one product');
     const merged = new Map<string, number>();
     for (const line of input) {
@@ -174,7 +213,13 @@ export class TransfersService {
       }
       merged.set(product.id, round2((merged.get(product.id) ?? 0) + qty));
     }
-    const lines: { productId: string; qty: number; unitCost: number; discount: number; tax: number }[] = [];
+    const lines: {
+      productId: string;
+      qty: number;
+      unitCost: number;
+      discount: number;
+      tax: number;
+    }[] = [];
     for (const [productId, qty] of merged) {
       const product = products.find((item) => item.id === productId);
       if (!product) throw new BadRequestException('Choose a product');
@@ -189,13 +234,7 @@ export class TransfersService {
     return lines;
   }
 
-  private present(
-    transfer: Transfer,
-    lines: TransferLine[],
-    warehouses: Warehouse[],
-    people: Person[],
-    products: Product[],
-  ) {
+  private present(transfer: Transfer, lines: TransferLine[], warehouses: Warehouse[], people: Person[], products: Product[], names = asMap(products)) {
     const approver = people.find((person) => person.id === transfer.approvedBy);
     const receiver = people.find((person) => person.id === transfer.receiverId);
     return {
@@ -221,7 +260,7 @@ export class TransfersService {
       lines: lines
         .filter((line) => line.documentId === transfer.id)
         .map((line) => {
-          const product = products.find((item) => item.id === line.productId);
+          const product = names.get(line.productId);
           return {
             productId: line.productId,
             qty: Number(line.qty),
@@ -234,6 +273,10 @@ export class TransfersService {
         }),
     };
   }
+}
+
+function wantedIds(lines: CreateTransferDto['lines']) {
+  return Array.isArray(lines) ? lines.flatMap((line) => (line?.productId ? [line.productId] : [])) : [];
 }
 
 function moneyAmount(value: number | undefined) {
@@ -249,10 +292,7 @@ function pricedLine(product: Product, qty: number, unitCost: number | undefined,
   const taxRate = Number(product.orderTax ?? 0) / 100;
   const fallbackDiscount = round2(gross * rate);
   const net = round2(gross - fallbackDiscount);
-  const fallbackTax =
-    product.taxType === 'inclusive'
-      ? round2(taxRate === 0 ? 0 : net - net / (1 + taxRate))
-      : round2(net * taxRate);
+  const fallbackTax = product.taxType === 'inclusive' ? round2(taxRate === 0 ? 0 : net - net / (1 + taxRate)) : round2(net * taxRate);
   return {
     unitCost: cost,
     discount: Number.isFinite(Number(discount)) ? round2(Number(discount)) : fallbackDiscount,

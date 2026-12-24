@@ -43,7 +43,7 @@ export class CheckoutService {
     }
     const snapshot = await this.catalog.openCatalog();
     if (!snapshot.warehouse) throw new BadRequestException('Set the online warehouse before accepting orders');
-    const method = await this.shipping.findOne({ where: { id: body.shippingMethodId, active: true } });
+    const method = await this.shipping.findOne({ where: { id: body.shippingMethodId ?? '', active: true } });
     if (!method) throw new BadRequestException('Choose a shipping method');
     const customer = await this.customer(body, account);
     const address = this.address(body);
@@ -57,7 +57,7 @@ export class CheckoutService {
     let bankId: string | null = null;
     if (payNow && body.paymentMethod === 'bank') {
       if (!body.bankId) throw new BadRequestException('Choose a bank');
-      const bank = await this.banks.findOne({ where: { id: body.bankId } });
+      const bank = await this.banks.findOne({ where: { id: body.bankId ?? '' } });
       if (!bank) throw new BadRequestException('Choose a bank');
       bankId = bank.id;
     }

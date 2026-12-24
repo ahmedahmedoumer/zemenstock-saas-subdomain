@@ -23,7 +23,12 @@ export async function applyStock(
   if (totals.size === 0) return;
 
   const ids = [...totals.keys()];
-  const products = await manager.find(Product, { where: { id: In(ids) } });
+  // Locked in one order, so two sales of the same products wait for each other instead of deadlocking.
+  const products = await manager.find(Product, {
+    where: { id: In(ids) },
+    order: { id: 'ASC' },
+    lock: { mode: 'pessimistic_write' },
+  });
   const productMap = new Map(products.map((product) => [product.id, product]));
   const stocks = await manager
     .createQueryBuilder(Stock, 'stock')

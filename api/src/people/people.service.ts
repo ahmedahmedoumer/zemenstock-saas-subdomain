@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'node:crypto';
-import { IsNull, Repository } from 'typeorm';
+import { In, IsNull, Repository } from 'typeorm';
 import { coversPermissions, permissionsForGroup } from '../access/catalog.js';
 import { limitedAccess } from '../access/context.js';
 import { PermissionGroupsService } from '../access/permission-groups.service.js';
@@ -9,11 +9,11 @@ import { assertCan, denied } from '../access/policy.js';
 import { Bank } from '../banks/entities/bank.entity.js';
 import type { PersonRole } from '../common/enums.js';
 import { round2 } from '../common/money.js';
+import { inOneTransaction } from '../common/one-transaction.js';
+import { holdLock } from '../common/reference.js';
 import { headerKey, readTabular } from '../common/sheet.js';
 import { optionalText, requiredText } from '../common/text.js';
-import type { TradeView } from '../common/trade.engine.js';
 import { PurchasesService } from '../purchases/purchases.service.js';
-import type { ReturnView } from '../returns/returns.service.js';
 import { ReturnsService } from '../returns/returns.service.js';
 import { SalesService } from '../sales/sales.service.js';
 import { DEFAULT_TENANT_ID } from '../tenancy/constants.js';
@@ -49,17 +49,21 @@ export class PeopleService implements OnModuleInit {
   }
 
   async findAll(role?: string) {
-    const [people, warehouses, purchaseViews, saleViews, purchaseReturns, saleReturns] = await Promise.all([
-      this.people.find({ order: { createdAt: 'ASC' } }),
-      this.warehouses.find(),
-      this.purchases.findAll(),
-      this.sales.findAll(),
-      this.returns.list('purchase'),
-      this.returns.list('sale'),
-    ]);
-    return people
-      .filter((person) => !role || person.role === role)
-      .map((person) => this.present(person, warehouses, purchaseViews, saleViews, purchaseReturns, saleReturns));
+    const people = await this.people.find({
+      where: role ? { role: role as PersonRole } : {},
+      order: { createdAt: 'ASC' },
+    });
+    return this.presentMany(people);
+  }
+
+  async findSome(ids: string[]) {
+    return this.presentMany(await this.people.find({ where: { id: In(ids) } }), ids);
+  }
+
+  async findOne(id: string) {
+    const person = await this.people.findOne({ where: { id } });
+    if (!person) throw new NotFoundException('Person not found');
+    return this.presentOne(person);
   }
 
   async create(body: CreatePersonDto) {
@@ -98,7 +102,12 @@ export class PeopleService implements OnModuleInit {
     if (!id) {
       const parsed = this.parse(body, await this.warehouses.find());
       if (parsed.role === 'user') await this.assertMayManageStaff('create', null, parsed);
-      return { role: parsed.role, name: parsed.name, email: parsed.email, previousEmail: null };
+      return {
+        role: parsed.role,
+        name: parsed.name,
+        email: parsed.email,
+        previousEmail: null,
+      };
     }
     const current = await this.people.findOne({ where: { id } });
     if (!current) throw new NotFoundException('Person not found');
@@ -106,7 +115,12 @@ export class PeopleService implements OnModuleInit {
     const parsed = this.parse({ ...body, role: current.role }, await this.warehouses.find());
     if (body.permissionGroupId === undefined) parsed.permissionGroupId = current.permissionGroupId;
     if (current.role === 'user') await this.assertMayManageStaff('edit', current, parsed);
-    return { role: current.role, name: parsed.name, email: parsed.email, previousEmail: current.email };
+    return {
+      role: current.role,
+      name: parsed.name,
+      email: parsed.email,
+      previousEmail: current.email,
+    };
   }
 
   async remove(id: string) {
@@ -114,11 +128,7 @@ export class PeopleService implements OnModuleInit {
     if (!person) throw new NotFoundException('Person not found');
     if (person.owner) throw new BadRequestException('The owner account cannot be changed');
     if (person.role === 'user') await this.assertMayManageStaff('delete', person, null);
-    const [usedPurchase, usedSale, usedReturn] = await Promise.all([
-      this.purchases.partyUsed(id),
-      this.sales.partyUsed(id),
-      this.returns.partyUsed(id),
-    ]);
+    const [usedPurchase, usedSale, usedReturn] = await Promise.all([this.purchases.partyUsed(id), this.sales.partyUsed(id), this.returns.partyUsed(id)]);
     if (usedPurchase || usedSale || usedReturn) throw new BadRequestException('This person is used on a purchase, sale, or return');
     await this.people.delete({ id });
     return { deleted: true };
@@ -165,7 +175,15 @@ export class PeopleService implements OnModuleInit {
     return { created, errors };
   }
 
-  async payDue(id: string, body: PayDueDto) {
+  /** The payment can cover several documents, so either all of them are paid or none is. */
+  payDue(id: string, body: PayDueDto) {
+    return inOneTransaction(this.people.manager.dataSource, async (runner) => {
+      await holdLock(runner.manager, `due:${id}`);
+      return this.payDueNow(id, body);
+    });
+  }
+
+  private async payDueNow(id: string, body: PayDueDto) {
     const person = await this.people.findOne({ where: { id } });
     if (!person) throw new NotFoundException('Person not found');
     if (person.role !== 'supplier' && person.role !== 'customer') {
@@ -173,8 +191,7 @@ export class PeopleService implements OnModuleInit {
     }
     const banks = await this.banks.find();
     this.parsePaymentMethod(body, banks);
-    const open =
-      person.role === 'supplier' ? await this.purchases.openDues(id) : await this.sales.openDues(id);
+    const open = person.role === 'supplier' ? await this.purchases.openDues(id) : await this.sales.openDues(id);
     if (!open.length) throw new BadRequestException('There is no payment due');
     const totalDue = round2(open.reduce((sum, document) => sum + document.due, 0));
     const requested = body.amount === undefined || body.amount === null ? totalDue : round2(Number(body.amount));
@@ -202,7 +219,14 @@ export class PeopleService implements OnModuleInit {
     return { paid, remaining: updated.due, documents, person: updated };
   }
 
-  async payReturnDue(id: string, body: PayDueDto) {
+  payReturnDue(id: string, body: PayDueDto) {
+    return inOneTransaction(this.people.manager.dataSource, async (runner) => {
+      await holdLock(runner.manager, `due:${id}`);
+      return this.payReturnDueNow(id, body);
+    });
+  }
+
+  private async payReturnDueNow(id: string, body: PayDueDto) {
     const person = await this.people.findOne({ where: { id } });
     if (!person) throw new NotFoundException('Person not found');
     if (person.role !== 'supplier' && person.role !== 'customer') {
@@ -261,7 +285,7 @@ export class PeopleService implements OnModuleInit {
       telegramUsername: role === 'user' ? normalizeTelegramUsername(body.telegramUsername) : null,
       allWarehouses,
       warehouseIds: allWarehouses ? [] : warehouseIds,
-      warehouseId: allWarehouses ? null : warehouseIds[0] ?? null,
+      warehouseId: allWarehouses ? null : (warehouseIds[0] ?? null),
       permissionGroupId: role === 'user' ? optionalText(body.permissionGroupId) : null,
     };
   }
@@ -279,8 +303,7 @@ export class PeopleService implements OnModuleInit {
     assertCan('user-role', action);
     for (const staff of [current, next]) {
       if (!staff) continue;
-      const permissions =
-        (staff.permissionGroupId ? await this.groups.permissionsOf(staff.permissionGroupId) : null) ?? permissionsForGroup(null, null);
+      const permissions = (staff.permissionGroupId ? await this.groups.permissionsOf(staff.permissionGroupId) : null) ?? permissionsForGroup(null, null);
       const warehouseIds = staff.warehouseIds?.length ? staff.warehouseIds : staff.warehouseId ? [staff.warehouseId] : [];
       const withinWarehouses = access.allWarehouses || (!staff.allWarehouses && warehouseIds.every((id) => access.warehouseIds.includes(id)));
       if (!coversPermissions(access.permissions, permissions) || !withinWarehouses) {
@@ -298,32 +321,30 @@ export class PeopleService implements OnModuleInit {
   }
 
   private async presentOne(person: Person) {
-    const [warehouses, purchaseViews, saleViews, purchaseReturns, saleReturns] = await Promise.all([
-      this.warehouses.find(),
-      this.purchases.findAll(),
-      this.sales.findAll(),
-      this.returns.list('purchase'),
-      this.returns.list('sale'),
-    ]);
-    return this.present(person, warehouses, purchaseViews, saleViews, purchaseReturns, saleReturns);
+    const [view] = await this.presentMany([person], [person.id]);
+    return view;
   }
 
-  private present(
-    person: Person,
-    warehouses: Warehouse[],
-    purchases: TradeView[],
-    sales: TradeView[],
-    purchaseReturns: ReturnView[],
-    saleReturns: ReturnView[],
-  ) {
-    const documents = person.role === 'supplier' ? purchases : person.role === 'customer' ? sales : [];
-    const returnDocuments = person.role === 'supplier' ? purchaseReturns : person.role === 'customer' ? saleReturns : [];
-    const due = round2(
-      documents.filter((document) => document.partyId === person.id).reduce((sum, document) => sum + document.due, 0),
-    );
-    const returnDue = round2(
-      returnDocuments.filter((document) => document.partyId === person.id).reduce((sum, document) => sum + document.due, 0),
-    );
+  private async presentMany(people: Person[], ids?: string[]) {
+    const has = (role: PersonRole) => people.some((person) => person.role === role);
+    const none = Promise.resolve(new Map<string, number>());
+    const [warehouses, purchaseDues, saleDues, purchaseReturnDues, saleReturnDues] = await Promise.all([
+      this.warehouses.find(),
+      has('supplier') ? this.purchases.dues(ids) : none,
+      has('customer') ? this.sales.dues(ids) : none,
+      has('supplier') ? this.returns.dues('purchase', ids) : none,
+      has('customer') ? this.returns.dues('sale', ids) : none,
+    ]);
+    return people.map((person) => {
+      const supplier = person.role === 'supplier';
+      const customer = person.role === 'customer';
+      const due = supplier ? purchaseDues.get(person.id) : customer ? saleDues.get(person.id) : 0;
+      const returnDue = supplier ? purchaseReturnDues.get(person.id) : customer ? saleReturnDues.get(person.id) : 0;
+      return this.present(person, warehouses, due ?? 0, returnDue ?? 0);
+    });
+  }
+
+  private present(person: Person, warehouses: Warehouse[], due: number, returnDue: number) {
     return {
       id: person.id,
       role: person.role,
@@ -353,11 +374,15 @@ export class PeopleService implements OnModuleInit {
 
   private async ensureOwner() {
     const email = this.ownerEmail();
-    const tenant = await this.people.manager.findOne(Tenant, { where: { slug: defaultTenantSlug() } });
+    const tenant = await this.people.manager.findOne(Tenant, {
+      where: { slug: defaultTenantSlug() },
+    });
     const tenantId = tenant?.id ?? DEFAULT_TENANT_ID;
     // This runs at start-up, outside any request, so the query sees every stock. ADMIN_EMAIL owns the
     // default stock only. Rows without a stock are older data that prepareTenants gives to it.
-    const people = await this.people.find({ where: [{ tenantId }, { tenantId: IsNull() }] });
+    const people = await this.people.find({
+      where: [{ tenantId }, { tenantId: IsNull() }],
+    });
     let owner = people.find((person) => (person.email ?? '').trim().toLowerCase() === email);
     const created = !owner;
     if (!owner) {

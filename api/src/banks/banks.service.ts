@@ -18,12 +18,9 @@ export class BanksService {
   ) {}
 
   async findAll() {
-    const [rows, transactions] = await Promise.all([
-      this.banks.find({ order: { createdAt: 'ASC' } }),
-      this.transactions.find(),
-    ]);
+    const [rows, movements] = await Promise.all([this.banks.find({ order: { createdAt: 'ASC' } }), this.movements()]);
     return rows
-      .map((bank) => this.present(bank, transactions))
+      .map((bank) => this.present(bank, movements.get(bank.id) ?? 0))
       .sort((left, right) => Number(left.kind !== 'cash') - Number(right.kind !== 'cash') || left.name.localeCompare(right.name));
   }
 
@@ -35,7 +32,7 @@ export class BanksService {
       openingBalance: openingBalance(body.openingBalance),
       kind: 'bank',
     });
-    return this.present(bank, []);
+    return this.present(bank, 0);
   }
 
   async remove(id: string) {
@@ -48,10 +45,19 @@ export class BanksService {
     return { deleted: true };
   }
 
-  private present(bank: Bank, transactions: Transaction[]) {
-    const movement = transactions
-      .filter((row) => row.bankId === bank.id)
-      .reduce((sum, row) => sum + (row.direction === 'in' ? Number(row.amount) : -Number(row.amount)), 0);
+  /** Money in less money out for each account, added up by the database. */
+  private async movements() {
+    const rows = await this.transactions
+      .createQueryBuilder('row')
+      .select('row.bankId', 'bankId')
+      .addSelect(`SUM(CASE WHEN row.direction = 'in' THEN row.amount ELSE -row.amount END)`, 'movement')
+      .where('row.bankId IS NOT NULL')
+      .groupBy('row.bankId')
+      .getRawMany<{ bankId: string; movement: string }>();
+    return new Map(rows.map((row) => [row.bankId, Number(row.movement)]));
+  }
+
+  private present(bank: Bank, movement: number) {
     const opening = Number(bank.openingBalance);
     return {
       id: bank.id,

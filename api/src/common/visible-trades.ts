@@ -1,20 +1,28 @@
 import type { PermissionModule } from '../access/catalog.js';
 import { limitedAccess } from '../access/context.js';
-import { visibleRows } from '../access/policy.js';
+import { allows } from '../access/policy.js';
 import type { TradesQueryDto } from './dto/trades-query.dto.js';
 import { pageResult, resolvePagination, wantsPage, type PageResult } from './pagination.js';
-import type { TradeView } from './trade.engine.js';
+import type { TradeListQuery, TradeView } from './trade.engine.js';
 
-/** Pages a trade list after dropping what this person may not see, so the total counts only their rows. */
+/** Lists sales or purchases with this person's limits applied by the database, so the total counts only their rows. */
 export async function visibleTrades(
   module: PermissionModule,
   query: TradesQueryDto,
-  load: (query: TradesQueryDto) => Promise<TradeView[] | PageResult<TradeView>>,
+  load: (query: TradeListQuery) => Promise<TradeView[] | PageResult<TradeView>>,
 ) {
-  if (!limitedAccess()) return load(query);
-  const loaded = await load({ ...query, page: undefined, limit: undefined });
-  const rows = visibleRows(module, Array.isArray(loaded) ? loaded : loaded.items);
-  if (!wantsPage(query)) return rows;
-  const { page, limit, skip } = resolvePagination(query);
-  return pageResult(rows.slice(skip, skip + limit), rows.length, page, limit);
+  const access = limitedAccess();
+  if (!access) return load(query);
+  if (!allows(access, module, 'open')) {
+    const { page, limit } = resolvePagination(query);
+    return wantsPage(query) ? pageResult<TradeView>([], 0, page, limit) : [];
+  }
+  return load({
+    ...query,
+    onlyWarehouses: access.allWarehouses ? undefined : access.warehouseIds,
+    // Records made before the login had a People record carry the login's own id.
+    onlyCreators: allows(access, 'view-others', 'view')
+      ? undefined
+      : [access.personId, access.userId].filter((id): id is string => Boolean(id)),
+  });
 }

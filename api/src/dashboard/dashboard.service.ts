@@ -1,10 +1,13 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Between, In, Repository } from 'typeorm';
 import { allocateExpense, eachDay, inRange, parseDay } from '../common/dates.js';
 import { asDay, iso, round2 } from '../common/money.js';
 import { Expense } from '../expenses/entities/expense.entity.js';
 import { Product } from '../products/entities/product.entity.js';
+import type { TradeView } from '../common/trade.engine.js';
+import { Purchase } from '../purchases/entities/purchase.entity.js';
+import { Sale } from '../sales/entities/sale.entity.js';
 import { PurchasesService } from '../purchases/purchases.service.js';
 import { SalesService } from '../sales/sales.service.js';
 import { Transaction } from '../transactions/entities/transaction.entity.js';
@@ -34,11 +37,13 @@ export class DashboardService {
     if (days.length > 366) throw new BadRequestException('Choose a range of 366 days or less');
 
     const [sales, purchases, expenses, transactions, products, warehouses] = await Promise.all([
-      this.sales.findAll(),
-      this.purchases.findAll(),
+      this.sales.findAll({ from, to }) as Promise<TradeView[]>,
+      this.purchases.findAll({ from, to }) as Promise<TradeView[]>,
       this.expenses.find(),
-      this.transactions.find(),
-      this.products.find(),
+      this.transactions.find({
+        where: { createdAt: Between(new Date(`${from}T00:00:00.000Z`), new Date(`${to}T23:59:59.999Z`)) },
+      }),
+      this.products.find({ select: { id: true, cost: true } }),
       this.warehouses.find(),
     ]);
     const warehouseId = query.warehouseId?.trim() ?? '';
@@ -100,8 +105,10 @@ export class DashboardService {
       const day = document.createdAt.slice(0, 10);
       purchasesByDay.set(day, round2((purchasesByDay.get(day) ?? 0) + document.grandTotal));
     }
-    const saleWarehouse = new Map(sales.map((document) => [document.id, document.warehouseId]));
-    const purchaseWarehouse = new Map(purchases.map((document) => [document.id, document.warehouseId]));
+    const [saleWarehouse, purchaseWarehouse] = await Promise.all([
+      this.warehousesOf(Sale, sales, transactions, 'sale'),
+      this.warehousesOf(Purchase, purchases, transactions, 'purchase'),
+    ]);
     const expenseWarehouse = new Map(expenses.map((expense) => [expense.id, expense.warehouseId]));
     const sentByDay = new Map<string, number>();
     const receivedByDay = new Map<string, number>();
@@ -179,5 +186,23 @@ export class DashboardService {
       topCustomers: [...customerTotals.values()].sort((left, right) => right.amount - left.amount).slice(0, 5),
       recentSales,
     };
+  }
+
+  /** The warehouse behind each payment. A payment can be for a document from before the chosen days. */
+  private async warehousesOf(
+    entity: typeof Sale | typeof Purchase,
+    loaded: TradeView[],
+    transactions: Transaction[],
+    source: Transaction['source'],
+  ) {
+    const found = new Map(loaded.map((document) => [document.id, document.warehouseId]));
+    const missing = new Set(transactions.filter((row) => row.source === source && !found.has(row.sourceId)).map((row) => row.sourceId));
+    if (!missing.size) return found;
+    const rows = await this.transactions.manager.find<Sale | Purchase>(entity, {
+      where: { id: In([...missing]) },
+      select: { id: true, warehouseId: true },
+    });
+    for (const row of rows) found.set(row.id, row.warehouseId);
+    return found;
   }
 }

@@ -1,7 +1,11 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import {
+  Between,
+  ILike,
   In,
+  IsNull,
+  Not,
   type DataSource,
   type EntityManager,
   type EntityTarget,
@@ -17,7 +21,7 @@ import { Warehouse } from '../warehouses/entities/warehouse.entity.js';
 import type { PaymentMethod, PaymentStatus, PersonRole, TransactionSource } from './enums.js';
 import { payableAmount, resolveLineTax, taxTypeOf, tradeUnit, type TaxType } from './line-tax.js';
 import { iso, round2 } from './money.js';
-import { nextReference } from './reference.js';
+import { nextReference, takeReference } from './reference.js';
 import { cashBank } from './cash-account.js';
 import { payslipUrl, removePayslip } from './payslip.js';
 import { currentActor } from './actor.js';
@@ -26,6 +30,7 @@ import { optionalText } from './text.js';
 import { StockReturn } from '../returns/entities/stock-return.entity.js';
 import { chargesEnabled, saleAllowsNegative } from '../settings/commercial.js';
 import { pageResult, resolvePagination, wantsPage } from './pagination.js';
+import { asMap, contains } from './lookup.js';
 
 const statuses = new Set<PaymentStatus>(['pending', 'partial', 'paid']);
 
@@ -39,9 +44,20 @@ export type TradeListQuery = {
   warehouseId?: string;
   status?: string;
   fulfillmentStatus?: string;
+  /** Limits set by the caller's role. No value means no limit. */
+  onlyWarehouses?: string[];
+  onlyCreators?: string[];
+  /** First and last day, both included. */
+  from?: string;
+  to?: string;
 };
 
-type PaymentLeg = { method: PaymentMethod; amount: number; bankId: string | null; payslipUrl: string | null };
+type PaymentLeg = {
+  method: PaymentMethod;
+  amount: number;
+  bankId: string | null;
+  payslipUrl: string | null;
+};
 
 export type TradeInput = {
   partyId?: string;
@@ -52,11 +68,24 @@ export type TradeInput = {
   bankId?: string | null;
   payslipUrl?: string | null;
   paidAmount?: number;
-  payments?: { paymentMethod?: string | null; amount?: number; bankId?: string | null; payslipUrl?: string | null }[];
+  payments?: {
+    paymentMethod?: string | null;
+    amount?: number;
+    bankId?: string | null;
+    payslipUrl?: string | null;
+  }[];
   fulfillmentStatus?: string;
   notes?: string | null;
   date?: string;
-  lines?: { productId?: string; qty?: number; unitPrice?: number; discount?: number; unit?: string; tax?: number; taxType?: string }[];
+  lines?: {
+    productId?: string;
+    qty?: number;
+    unitPrice?: number;
+    discount?: number;
+    unit?: string;
+    tax?: number;
+    taxType?: string;
+  }[];
 };
 
 export type PaymentInput = {
@@ -136,17 +165,28 @@ type TradeLineRecord = {
   sortOrder: number;
 };
 
-type StoredLine = { productId: string; qty: number; unitPrice: number; discount: number; unit: string; tax: number; taxType: TaxType };
+type StoredLine = {
+  productId: string;
+  qty: number;
+  unitPrice: number;
+  discount: number;
+  unit: string;
+  tax: number;
+  taxType: TaxType;
+};
 
 type LoadedTrade = TradeRecord & { lines: StoredLine[] };
 
 type Catalog = {
-  people: Person[];
-  warehouses: Warehouse[];
-  banks: Bank[];
-  products: Product[];
+  people: Map<string, Person>;
+  warehouses: Map<string, Warehouse>;
+  banks: Map<string, Bank>;
+  products: Map<string, Product>;
   returnedSourceIds: Set<string>;
 };
+
+/** Above this many ids, reading the whole list is cheaper than asking for each one. */
+const NAMED_IDS = 400;
 
 export class TradeEngine<D extends TradeRecord, L extends TradeLineRecord> {
   constructor(
@@ -157,104 +197,135 @@ export class TradeEngine<D extends TradeRecord, L extends TradeLineRecord> {
     private readonly prefix: string,
   ) {}
 
-  list() {
-    return this.read((manager, catalog) => this.views(manager, catalog));
+  list(query: TradeListQuery = {}) {
+    return this.read(async (manager) => {
+      const where = await this.where(manager, query);
+      if (!where) return [];
+      const documents = await manager.find(this.documents, {
+        where,
+        order: { createdAt: 'DESC' } as FindOptionsOrder<D>,
+      });
+      return this.views(manager, documents);
+    });
   }
 
   /** Paged list for HTTP. Unpaged (no page/limit) stays a plain array for callers that need everything. */
   listPage(query: TradeListQuery = {}) {
-    const text = Boolean(
-      query.reference?.trim() ||
-        query.party?.trim() ||
-        query.partyId?.trim() ||
-        query.warehouse?.trim() ||
-        query.warehouseId?.trim(),
-    );
-    const statusOnly = Boolean(query.status?.trim() || query.fulfillmentStatus?.trim());
-    if (!wantsPage(query) && !text && !statusOnly) return this.list();
-
-    if (text || !wantsPage(query)) {
-      return this.read(async (manager, catalog) => {
-        const filtered = this.applyListFilters(await this.views(manager, catalog), query);
-        if (!wantsPage(query)) return filtered;
-        const { page, limit, skip } = resolvePagination(query);
-        return pageResult(filtered.slice(skip, skip + limit), filtered.length, page, limit);
-      });
-    }
-
-    return this.read(async (manager, catalog) => {
+    if (!wantsPage(query)) return this.list(query);
+    return this.read(async (manager) => {
       const { page, limit, skip } = resolvePagination(query);
-      const where: FindOptionsWhere<D> = {};
-      if (query.fulfillmentStatus?.trim()) {
-        (where as { fulfillmentStatus?: string }).fulfillmentStatus = query.fulfillmentStatus.trim();
-      }
-      if (query.status?.trim()) {
-        (where as { paymentStatus?: string }).paymentStatus = query.status.trim();
-      }
+      const where = await this.where(manager, query);
+      if (!where) return pageResult<TradeView>([], 0, page, limit);
       const [documents, total] = await manager.findAndCount(this.documents, {
         where,
-        order: { createdAt: 'DESC' } as FindOptionsOrder<D>,
+        order: {
+          createdAt: 'DESC',
+          id: 'ASC',
+        } as unknown as FindOptionsOrder<D>,
         skip,
         take: limit,
       });
-      const loaded = await this.attach(manager, documents);
-      return pageResult(
-        loaded.map((document) => this.toView(document, catalog)),
-        total,
-        page,
-        limit,
-      );
+      return pageResult(await this.views(manager, documents), total, page, limit);
     });
   }
 
-  private applyListFilters(views: TradeView[], query: TradeListQuery) {
-    let filtered = views;
-    const reference = query.reference?.trim().toLowerCase();
-    const party = query.party?.trim().toLowerCase();
-    const partyId = query.partyId?.trim();
-    const warehouse = query.warehouse?.trim().toLowerCase();
-    const warehouseId = query.warehouseId?.trim();
-    const status = query.status?.trim();
-    const fulfillment = query.fulfillmentStatus?.trim();
-    if (reference) filtered = filtered.filter((row) => row.reference.toLowerCase().includes(reference));
-    if (partyId) filtered = filtered.filter((row) => row.partyId === partyId);
-    else if (party) filtered = filtered.filter((row) => row.partyName.toLowerCase().includes(party));
-    if (warehouseId) filtered = filtered.filter((row) => row.warehouseId === warehouseId);
-    else if (warehouse) filtered = filtered.filter((row) => row.warehouseName.toLowerCase().includes(warehouse));
-    if (status) filtered = filtered.filter((row) => row.paymentStatus === status);
-    if (fulfillment) filtered = filtered.filter((row) => row.fulfillmentStatus === fulfillment);
-    return filtered;
+  /** The list filters as database conditions, or null when nothing can match. */
+  private async where(manager: EntityManager, query: TradeListQuery) {
+    const where: Record<string, unknown> = {};
+    const reference = query.reference?.trim();
+    if (reference) where.reference = ILike(contains(reference));
+    const party = query.party?.trim();
+    if (query.partyId?.trim()) where.partyId = query.partyId.trim();
+    else if (party) {
+      const people = await manager.find(Person, {
+        where: { role: this.role(), name: ILike(contains(party)) },
+        select: { id: true },
+      });
+      if (!people.length) return null;
+      where.partyId = In(people.map((person) => person.id));
+    }
+    let warehouses = query.onlyWarehouses;
+    const warehouse = query.warehouse?.trim();
+    const narrow = (ids: string[]) => {
+      warehouses = warehouses ? warehouses.filter((id) => ids.includes(id)) : ids;
+    };
+    if (query.warehouseId?.trim()) narrow([query.warehouseId.trim()]);
+    else if (warehouse) {
+      const found = await manager.find(Warehouse, {
+        where: { name: ILike(contains(warehouse)) },
+        select: { id: true },
+      });
+      narrow(found.map((row) => row.id));
+    }
+    if (warehouses) {
+      if (!warehouses.length) return null;
+      where.warehouseId = In(warehouses);
+    }
+    if (query.onlyCreators) where.createdById = In(query.onlyCreators);
+    if (query.status?.trim()) where.paymentStatus = query.status.trim();
+    if (query.fulfillmentStatus?.trim()) where.fulfillmentStatus = query.fulfillmentStatus.trim();
+    if (query.from || query.to) {
+      where.createdAt = Between(
+        new Date(`${query.from || '0001-01-01'}T00:00:00.000Z`),
+        new Date(`${query.to || '9999-12-31'}T23:59:59.999Z`),
+      );
+    }
+    return where as FindOptionsWhere<D>;
+  }
+
+  some(ids: string[]) {
+    return this.read(async (manager) =>
+      this.views(manager, await manager.find(this.documents, { where: { id: In(ids) } as unknown as FindOptionsWhere<D> })),
+    );
   }
 
   async one(id: string) {
-    return this.read(async (manager, catalog) => {
+    return this.read(async (manager) => {
       const document = await this.loadOne(manager, id);
       if (!document) throw new NotFoundException(this.missing());
-      return this.toView(document, catalog);
+      return this.toView(document, await this.catalog(manager, [document]));
     });
   }
 
   async nextReference() {
-    const documents = await this.dataSource.getRepository(this.documents).find();
-    return { reference: nextReference(documents, this.prefix) };
+    return {
+      reference: await nextReference(this.dataSource.manager, this.documents, this.prefix),
+    };
   }
 
-  openDues(partyId: string) {
-    return this.read(async (manager, catalog) => {
-      const views = await this.views(manager, catalog);
-      return views
-        .filter((document) => document.partyId === partyId && document.due > 0.001)
-        .sort((left, right) => left.createdAt.localeCompare(right.createdAt));
+  async openDues(partyId: string) {
+    const views = await this.unpaid([partyId]);
+    return views.filter((document) => document.due > 0.001).sort((left, right) => left.createdAt.localeCompare(right.createdAt));
+  }
+
+  /** What each person still owes, or is owed. A paid document cannot add to it, so it is not read. */
+  async dues(partyIds?: string[]) {
+    const totals = new Map<string, number>();
+    for (const document of await this.unpaid(partyIds)) {
+      totals.set(document.partyId, round2((totals.get(document.partyId) ?? 0) + document.due));
+    }
+    return totals;
+  }
+
+  private unpaid(partyIds?: string[]) {
+    return this.read(async (manager) => {
+      const documents = await manager.find(this.documents, {
+        where: {
+          paymentStatus: Not('paid'),
+          ...(partyIds ? { partyId: In(partyIds) } : {}),
+        } as unknown as FindOptionsWhere<D>,
+      });
+      return this.views(manager, documents);
     });
   }
 
   create(body: TradeInput) {
     return this.dataSource.transaction(async (manager) => {
-      const catalog = await this.catalog(manager);
+      const catalog = await this.catalogFor(manager, body);
       const role = this.role();
-      const party = catalog.people.find((person) => person.id === body.partyId && person.role === role);
-      if (!party) throw new BadRequestException(this.partyMessage());
-      const warehouse = catalog.warehouses.find((item) => item.id === body.warehouseId);
+      const party = catalog.people.get(body.partyId ?? '');
+      if (!party || party.role !== role) throw new BadRequestException(this.partyMessage());
+      const warehouse = catalog.warehouses.get(body.warehouseId ?? '');
       if (!warehouse) throw new BadRequestException('Choose a warehouse');
       assertWarehouse(warehouse.id);
       const charges = await chargesEnabled(manager);
@@ -269,13 +340,15 @@ export class TradeEngine<D extends TradeRecord, L extends TradeLineRecord> {
       const payment = await this.resolveLegs(manager, body, grandTotal, catalog.banks);
       const fulfillmentStatus = this.parseFulfillment(body.fulfillmentStatus);
       const notes = optionalText(body.notes);
-      const existing = await manager.find(this.documents);
       const now = new Date();
       const date = this.parseDate(body.date, now);
       const id = randomUUID();
-      const reference = nextReference(existing, this.prefix);
+      const reference = await takeReference(manager, this.documents, this.prefix);
       const allowNegative = this.kind === 'sale' && (await saleAllowsNegative(manager));
-      if (this.movesStock(fulfillmentStatus)) await applyStock(manager, warehouse.id, parsed, this.stockSign(), { allowNegative });
+      if (this.movesStock(fulfillmentStatus))
+        await applyStock(manager, warehouse.id, parsed, this.stockSign(), {
+          allowNegative,
+        });
       await manager.save(this.documents, {
         id,
         reference,
@@ -335,13 +408,13 @@ export class TradeEngine<D extends TradeRecord, L extends TradeLineRecord> {
 
   update(id: string, body: TradeInput) {
     return this.dataSource.transaction(async (manager) => {
-      const catalog = await this.catalog(manager);
       const role = this.role();
-      const current = await this.loadOne(manager, id);
+      const current = await this.loadOne(manager, id, true);
       if (!current) throw new NotFoundException(this.missing());
-      const party = catalog.people.find((person) => person.id === body.partyId && person.role === role);
-      if (!party) throw new BadRequestException(this.partyMessage());
-      const warehouse = catalog.warehouses.find((item) => item.id === body.warehouseId);
+      const catalog = await this.catalogFor(manager, body, id);
+      const party = catalog.people.get(body.partyId ?? '');
+      if (!party || party.role !== role) throw new BadRequestException(this.partyMessage());
+      const warehouse = catalog.warehouses.get(body.warehouseId ?? '');
       if (!warehouse) throw new BadRequestException('Choose a warehouse');
       assertWarehouse(warehouse.id);
       const charges = await chargesEnabled(manager);
@@ -362,7 +435,9 @@ export class TradeEngine<D extends TradeRecord, L extends TradeLineRecord> {
       const wasStocked = this.movesStock(current.fulfillmentStatus);
       const nowStocked = this.movesStock(fulfillmentStatus);
       if (wasStocked && !nowStocked) {
-        const returned = await manager.findOne(StockReturn, { where: { kind: this.kind, sourceId: id } });
+        const returned = await manager.findOne(StockReturn, {
+          where: { kind: this.kind, sourceId: id },
+        });
         if (returned) {
           throw new BadRequestException(
             this.kind === 'sale'
@@ -374,18 +449,25 @@ export class TradeEngine<D extends TradeRecord, L extends TradeLineRecord> {
       const undo = (this.stockSign() * -1) as 1 | -1;
       const allowNegative = this.kind === 'sale' && (await saleAllowsNegative(manager));
       if (wasStocked) await applyStock(manager, current.warehouseId, current.lines, undo);
-      if (nowStocked) await applyStock(manager, warehouse.id, parsed, this.stockSign(), { allowNegative });
+      if (nowStocked)
+        await applyStock(manager, warehouse.id, parsed, this.stockSign(), {
+          allowNegative,
+        });
       const paymentStatus: PaymentStatus =
         current.paidAmount <= 0 ? 'pending' : current.paidAmount + 0.001 >= grandTotal ? 'paid' : 'partial';
-      await manager.update(this.documents, { id } as FindOptionsWhere<D>, {
-        partyId: party.id,
-        warehouseId: warehouse.id,
-        discount,
-        paymentStatus,
-        fulfillmentStatus,
-        notes,
-        date,
-      } as never);
+      await manager.update(
+        this.documents,
+        { id } as FindOptionsWhere<D>,
+        {
+          partyId: party.id,
+          warehouseId: warehouse.id,
+          discount,
+          paymentStatus,
+          fulfillmentStatus,
+          notes,
+          date,
+        } as never,
+      );
       await this.replaceLines(manager, id, parsed);
       return this.toView(
         {
@@ -406,12 +488,16 @@ export class TradeEngine<D extends TradeRecord, L extends TradeLineRecord> {
 
   remove(id: string) {
     return this.dataSource.transaction(async (manager) => {
-      const document = await this.loadOne(manager, id);
+      const document = await this.loadOne(manager, id, true);
       if (!document) throw new NotFoundException(this.missing());
       const undo = (this.stockSign() * -1) as 1 | -1;
       if (this.movesStock(document.fulfillmentStatus)) await applyStock(manager, document.warehouseId, document.lines, undo);
-      const payments = await manager.find(Transaction, { where: { source: this.kind, sourceId: id } });
-      await manager.delete(this.lines, { documentId: id } as FindOptionsWhere<L>);
+      const payments = await manager.find(Transaction, {
+        where: { source: this.kind, sourceId: id },
+      });
+      await manager.delete(this.lines, {
+        documentId: id,
+      } as FindOptionsWhere<L>);
       await manager.delete(this.documents, { id } as FindOptionsWhere<D>);
       await manager.delete(Transaction, { source: this.kind, sourceId: id });
       payments.forEach((payment) => removePayslip(payment.payslipUrl));
@@ -420,29 +506,33 @@ export class TradeEngine<D extends TradeRecord, L extends TradeLineRecord> {
   }
 
   payments(id: string) {
-    return this.read(async (manager, catalog) => {
-      const exists = await manager.findOne(this.documents, { where: { id } as FindOptionsWhere<D> });
+    return this.read(async (manager) => {
+      const exists = await manager.findOne(this.documents, {
+        where: { id } as FindOptionsWhere<D>,
+      });
       if (!exists) throw new NotFoundException(this.missing());
       const transactions = await manager.find(Transaction, {
         where: { source: this.kind, sourceId: id },
         order: { createdAt: 'ASC' },
       });
-      return transactions.map((transaction) => this.txView(transaction, catalog));
+      const banks = asMap(await manager.find(Bank));
+      return transactions.map((transaction) => this.txView(transaction, banks));
     });
   }
 
   addPayment(id: string, body: PaymentInput) {
     return this.dataSource.transaction(async (manager) => {
-      const catalog = await this.catalog(manager);
-      const document = await this.loadOne(manager, id);
+      const document = await this.loadOne(manager, id, true);
       if (!document) throw new NotFoundException(this.missing());
+      const catalog = await this.catalog(manager, [document]);
       const view = this.toView(document, catalog);
       if (view.due <= 0.001) throw new BadRequestException('This document is already paid');
       const method = body.paymentMethod;
       if (method !== 'cash' && method !== 'bank') throw new BadRequestException('Choose a payment method');
       let bankId: string | null = null;
       if (method === 'bank') {
-        if (!catalog.banks.some((bank) => bank.id === body.bankId && bank.kind !== 'cash')) {
+        const bank = catalog.banks.get(body.bankId ?? '');
+        if (!bank || bank.kind === 'cash') {
           throw new BadRequestException('Choose a bank');
         }
         bankId = body.bankId ?? null;
@@ -456,13 +546,17 @@ export class TradeEngine<D extends TradeRecord, L extends TradeLineRecord> {
       const slip = method === 'bank' ? payslipUrl(body.payslipUrl) : null;
       const paidAmount = round2(document.paidAmount + amount);
       const paymentStatus: PaymentStatus = paidAmount + 0.001 >= view.grandTotal ? 'paid' : 'partial';
-      await manager.update(this.documents, { id } as FindOptionsWhere<D>, {
-        paidAmount,
-        paymentStatus,
-        paymentMethod: method,
-        bankId,
-      } as never);
-      const party = catalog.people.find((person) => person.id === document.partyId);
+      await manager.update(
+        this.documents,
+        { id } as FindOptionsWhere<D>,
+        {
+          paidAmount,
+          paymentStatus,
+          paymentMethod: method,
+          bankId,
+        } as never,
+      );
+      const party = catalog.people.get(document.partyId);
       await manager.save(Transaction, {
         id: randomUUID(),
         source: this.kind,
@@ -478,19 +572,33 @@ export class TradeEngine<D extends TradeRecord, L extends TradeLineRecord> {
         createdById: document.createdById,
         createdAt: new Date(),
       });
-      return this.toView({ ...document, paidAmount, paymentStatus, paymentMethod: method, bankId }, catalog);
+      return this.toView(
+        {
+          ...document,
+          paidAmount,
+          paymentStatus,
+          paymentMethod: method,
+          bankId,
+        },
+        catalog,
+      );
     });
   }
 
   paymentList() {
-    return this.read(async (manager, catalog) => {
-      const views = new Map((await this.views(manager, catalog)).map((document) => [document.id, document]));
-      const transactions = await manager.find(Transaction, { where: { source: this.kind } });
+    return this.read(async (manager) => {
+      const [documents, transactions, bankRows] = await Promise.all([
+        manager.find(this.documents),
+        manager.find(Transaction, { where: { source: this.kind } }),
+        manager.find(Bank),
+      ]);
+      const views = asMap(await this.views(manager, documents));
+      const banks = asMap(bankRows);
       return transactions
         .map((transaction) => {
           const view = views.get(transaction.sourceId) ?? null;
           return {
-            ...this.txView(transaction, catalog),
+            ...this.txView(transaction, banks),
             partyId: view?.partyId ?? null,
             warehouseId: view?.warehouseId ?? null,
             createdById: view?.createdById ?? null,
@@ -504,42 +612,67 @@ export class TradeEngine<D extends TradeRecord, L extends TradeLineRecord> {
     });
   }
 
-  private async read<T>(work: (manager: EntityManager, catalog: Catalog) => Promise<T>) {
-    return this.dataSource.transaction(async (manager) => work(manager, await this.catalog(manager)));
+  /** Reads need no transaction. Each statement sees committed rows either way. */
+  private read<T>(work: (manager: EntityManager) => Promise<T>) {
+    return work(this.dataSource.manager);
   }
 
-  private async catalog(manager: EntityManager): Promise<Catalog> {
+  /** The names the given documents need, and no others. */
+  private catalog(manager: EntityManager, documents: LoadedTrade[]) {
+    return this.lookups(manager, {
+      people: documents.map((document) => document.partyId),
+      products: documents.flatMap((document) => document.lines.map((line) => line.productId)),
+      documents: documents.map((document) => document.id),
+    });
+  }
+
+  private catalogFor(manager: EntityManager, body: TradeInput, id?: string) {
+    const lines = Array.isArray(body.lines) ? body.lines : [];
+    return this.lookups(manager, {
+      people: body.partyId ? [body.partyId] : [],
+      products: lines.flatMap((line) => (line?.productId ? [line.productId] : [])),
+      documents: id ? [id] : [],
+    });
+  }
+
+  private async lookups(manager: EntityManager, ids: { people: string[]; products: string[]; documents: string[] }): Promise<Catalog> {
+    const only = (values: string[]) => {
+      const list = [...new Set(values)];
+      return list.length > NAMED_IDS ? Not(IsNull()) : In(list);
+    };
     const returnKind = this.kind === 'sale' ? 'sale' : 'purchase';
     const [people, warehouses, banks, products, returns] = await Promise.all([
-      manager.find(Person),
+      manager.find(Person, { where: { id: only(ids.people) } }),
       manager.find(Warehouse),
       manager.find(Bank),
-      manager.find(Product),
-      manager.find(StockReturn, { where: { kind: returnKind }, select: { id: true, sourceId: true } }),
+      manager.find(Product, { where: { id: only(ids.products) } }),
+      manager.find(StockReturn, {
+        where: { kind: returnKind, sourceId: only(ids.documents) },
+        select: { id: true, sourceId: true },
+      }),
     ]);
     return {
-      people,
-      warehouses,
-      banks,
-      products,
+      people: asMap(people),
+      warehouses: asMap(warehouses),
+      banks: asMap(banks),
+      products: asMap(products),
       returnedSourceIds: new Set(returns.map((row) => row.sourceId)),
     };
   }
 
-  private async views(manager: EntityManager, catalog: Catalog) {
-    const documents = await this.loadAll(manager);
-    return documents.map((document) => this.toView(document, catalog));
+  private async views(manager: EntityManager, documents: D[]) {
+    if (!documents.length) return [];
+    const loaded = await this.attach(manager, documents);
+    const catalog = await this.catalog(manager, loaded);
+    return loaded.map((document) => this.toView(document, catalog));
   }
 
-  private async loadAll(manager: EntityManager) {
-    const documents = await manager.find(this.documents, {
-      order: { createdAt: 'DESC' } as FindOptionsOrder<D>,
+  /** `lock` keeps a second change to the same document waiting until this one is saved. */
+  private async loadOne(manager: EntityManager, id: string, lock = false) {
+    const document = await manager.findOne(this.documents, {
+      where: { id } as FindOptionsWhere<D>,
+      ...(lock ? { lock: { mode: 'pessimistic_write' as const } } : {}),
     });
-    return this.attach(manager, documents);
-  }
-
-  private async loadOne(manager: EntityManager, id: string) {
-    const document = await manager.findOne(this.documents, { where: { id } as FindOptionsWhere<D> });
     if (!document) return null;
     const [loaded] = await this.attach(manager, [document]);
     return loaded;
@@ -548,10 +681,17 @@ export class TradeEngine<D extends TradeRecord, L extends TradeLineRecord> {
   private async attach(manager: EntityManager, documents: D[]): Promise<LoadedTrade[]> {
     if (!documents.length) return [];
     const ids = documents.map((document) => document.id);
-    const lines = await manager.find(this.lines, {
-      where: { documentId: In(ids) } as unknown as FindOptionsWhere<L>,
-      order: { sortOrder: 'ASC' } as FindOptionsOrder<L>,
-    });
+    const lines: L[] = [];
+    for (let start = 0; start < ids.length; start += 2000) {
+      lines.push(
+        ...(await manager.find(this.lines, {
+          where: {
+            documentId: In(ids.slice(start, start + 2000)),
+          } as unknown as FindOptionsWhere<L>,
+          order: { sortOrder: 'ASC' } as FindOptionsOrder<L>,
+        })),
+      );
+    }
     const grouped = new Map<string, StoredLine[]>();
     for (const line of lines) {
       const list = grouped.get(line.documentId) ?? [];
@@ -611,7 +751,7 @@ export class TradeEngine<D extends TradeRecord, L extends TradeLineRecord> {
 
   private toView(document: LoadedTrade, data: Catalog): TradeView {
     const lines = document.lines.map((line, index) => {
-      const product = data.products.find((item) => item.id === line.productId);
+      const product = data.products.get(line.productId);
       const gross = round2(line.qty * line.unitPrice);
       const lineDiscount = Math.min(Math.max(line.discount, 0), gross);
       const net = round2(gross - lineDiscount);
@@ -633,16 +773,17 @@ export class TradeEngine<D extends TradeRecord, L extends TradeLineRecord> {
     });
     const subtotal = round2(lines.reduce((sum, line) => sum + line.lineTotal, 0));
     const grandTotal = round2(subtotal - document.discount);
-    const party = data.people.find((person) => person.id === document.partyId && person.role === this.role());
+    const found = data.people.get(document.partyId);
+    const party = found?.role === this.role() ? found : undefined;
     return {
       id: document.id,
       reference: document.reference,
       partyId: document.partyId,
       partyName: party?.name ?? 'Unknown',
       warehouseId: document.warehouseId,
-      warehouseName: data.warehouses.find((warehouse) => warehouse.id === document.warehouseId)?.name ?? 'Unknown',
+      warehouseName: data.warehouses.get(document.warehouseId)?.name ?? 'Unknown',
       bankId: document.bankId,
-      bankName: data.banks.find((bank) => bank.id === document.bankId)?.name ?? null,
+      bankName: data.banks.get(document.bankId ?? '')?.name ?? null,
       lines,
       discount: document.discount,
       subtotal,
@@ -660,7 +801,7 @@ export class TradeEngine<D extends TradeRecord, L extends TradeLineRecord> {
     };
   }
 
-  private txView(transaction: Transaction, catalog: Catalog) {
+  private txView(transaction: Transaction, banks: Map<string, Bank>) {
     return {
       id: transaction.id,
       source: transaction.source,
@@ -669,7 +810,7 @@ export class TradeEngine<D extends TradeRecord, L extends TradeLineRecord> {
       partyName: transaction.partyName,
       method: transaction.method,
       bankId: transaction.bankId,
-      bankName: catalog.banks.find((bank) => bank.id === transaction.bankId)?.name ?? null,
+      bankName: banks.get(transaction.bankId ?? '')?.name ?? null,
       payslipUrl: transaction.payslipUrl,
       direction: transaction.direction,
       amount: Number(transaction.amount),
@@ -679,13 +820,13 @@ export class TradeEngine<D extends TradeRecord, L extends TradeLineRecord> {
     };
   }
 
-  private parseLines(input: TradeInput['lines'], products: Product[], charges = true): StoredLine[] {
+  private parseLines(input: TradeInput['lines'], products: Map<string, Product>, charges = true): StoredLine[] {
     if (!Array.isArray(input) || input.length === 0) {
       throw new BadRequestException('Add at least one product');
     }
     const lines: StoredLine[] = [];
     for (const line of input) {
-      const product = products.find((item) => item.id === line.productId);
+      const product = products.get(line.productId ?? '');
       if (!product) throw new BadRequestException('Choose a product');
       const qty = Number(line.qty);
       const unitPrice = Number(line.unitPrice);
@@ -738,14 +879,20 @@ export class TradeEngine<D extends TradeRecord, L extends TradeLineRecord> {
     return lines;
   }
 
-  private async resolveLegs(manager: EntityManager, body: TradeInput, grandTotal: number, banks: Bank[]) {
+  private async resolveLegs(manager: EntityManager, body: TradeInput, grandTotal: number, banks: Map<string, Bank>) {
     const status = body.paymentStatus;
     if (!status || !statuses.has(status as PaymentStatus)) {
       throw new BadRequestException('Choose a payment status');
     }
     const paymentStatus = status as PaymentStatus;
     if (paymentStatus === 'pending') {
-      return { status: paymentStatus, method: null as PaymentMethod | null, bankId: null as string | null, paidAmount: 0, legs: [] as PaymentLeg[] };
+      return {
+        status: paymentStatus,
+        method: null as PaymentMethod | null,
+        bankId: null as string | null,
+        paidAmount: 0,
+        legs: [] as PaymentLeg[],
+      };
     }
     const raw =
       Array.isArray(body.payments) && body.payments.length > 0
@@ -768,8 +915,8 @@ export class TradeEngine<D extends TradeRecord, L extends TradeLineRecord> {
       let bankId: string | null = null;
       if (method === 'cash') bankId = cash.id;
       else {
-        const bank = banks.find((row) => row.id === item.bankId && row.kind !== 'cash');
-        if (!bank) throw new BadRequestException('Choose a bank');
+        const bank = banks.get(item.bankId ?? '');
+        if (!bank || bank.kind === 'cash') throw new BadRequestException('Choose a bank');
         bankId = bank.id;
       }
       legs.push({
@@ -841,5 +988,7 @@ export class TradeEngine<D extends TradeRecord, L extends TradeLineRecord> {
 }
 
 function netSubtotal(lines: StoredLine[]) {
-  return round2(lines.reduce((sum, line) => sum + payableAmount(round2(line.qty * line.unitPrice - line.discount), line.tax, line.taxType), 0));
+  return round2(
+    lines.reduce((sum, line) => sum + payableAmount(round2(line.qty * line.unitPrice - line.discount), line.tax, line.taxType), 0),
+  );
 }

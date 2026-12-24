@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Person } from '../people/entities/person.entity.js';
 import { Warehouse } from '../warehouses/entities/warehouse.entity.js';
+import { optionalText } from '../common/text.js';
 import { currentTenantId } from '../tenancy/context.js';
 import { CompanySetting } from './company-setting.entity.js';
 
@@ -83,12 +84,10 @@ export class SettingsService {
   }
 
   private text(value: string | undefined, current: string | undefined) {
-    const source = value ?? current ?? '';
-    return source.trim().slice(0, 180);
+    return (optionalText(value ?? current) ?? '').slice(0, 180);
   }
 
   private optionalId(value: string | null | undefined) {
-    const id = (value ?? '').trim();
-    return id || null;
+    return typeof value === 'string' ? optionalText(value) : null;
   }
 }

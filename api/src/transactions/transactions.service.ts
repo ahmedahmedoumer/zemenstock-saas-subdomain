@@ -1,8 +1,9 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { type FindOptionsWhere, In, IsNull, Repository } from 'typeorm';
 import { Bank } from '../banks/entities/bank.entity.js';
 import { ListQueryDto } from '../common/dto/list-query.dto.js';
+import { asMap } from '../common/lookup.js';
 import { iso } from '../common/money.js';
 import { savePayslip, type PayslipFile } from '../common/payslip.js';
 import { Transaction } from './entities/transaction.entity.js';
@@ -17,41 +18,52 @@ export class TransactionsService {
   ) {}
 
   async findAll(query: ListQueryDto = {}) {
+    const banks = await this.banks.find();
+    const bankId = query.bankId?.trim();
+    const cash = banks.find((bank) => bank.kind === 'cash');
+    const where: FindOptionsWhere<Transaction>[] = bankId ? [{ bankId }] : [];
+    if (bankId && bankId === cash?.id) where.push({ bankId: IsNull(), method: 'cash' });
+    return this.present(await this.transactions.find({ where, order: { createdAt: 'DESC' } }), banks);
+  }
+
+  async findSome(ids: string[]) {
+    const [rows, banks] = await Promise.all([this.transactions.find({ where: { id: In(ids) } }), this.banks.find()]);
+    return this.present(rows, banks);
+  }
+
+  /** The payments of one sale, purchase, return or expense. */
+  async ofDocument(source: Transaction['source'], sourceId: string) {
     const [rows, banks] = await Promise.all([
-      this.transactions.find({ order: { createdAt: 'DESC' } }),
+      this.transactions.find({ where: { source, sourceId }, order: { createdAt: 'ASC' } }),
       this.banks.find(),
     ]);
-    const bankId = query.bankId?.trim();
-    const selected = bankId ? banks.find((bank) => bank.id === bankId) : undefined;
-    return rows
-      .filter((transaction) => {
-        if (!bankId) return true;
-        if (transaction.bankId === bankId) return true;
-        return selected?.kind === 'cash' && transaction.method === 'cash' && !transaction.bankId;
-      })
-      .map((transaction) => {
-        const bank =
-          banks.find((item) => item.id === transaction.bankId) ??
-          (transaction.method === 'cash' && !transaction.bankId ? banks.find((item) => item.kind === 'cash') : undefined);
-        return {
-          id: transaction.id,
-          source: transaction.source,
-          sourceId: transaction.sourceId,
-          reference: transaction.reference,
-          partyName: transaction.partyName,
-          method: transaction.method,
-          bankId: bank?.id ?? transaction.bankId,
-          bankName: bank?.name ?? null,
-          accountNumber: bank?.accountNumber ?? null,
-          accountKind: bank?.kind ?? null,
-          payslipUrl: transaction.payslipUrl,
-          direction: transaction.direction,
-          amount: Number(transaction.amount),
-          warehouseId: transaction.warehouseId,
-          createdById: transaction.createdById,
-          createdAt: iso(transaction.createdAt),
-        };
-      });
+    return this.present(rows, banks);
+  }
+
+  private present(rows: Transaction[], banks: Bank[]) {
+    const named = asMap(banks);
+    const cash = banks.find((bank) => bank.kind === 'cash');
+    return rows.map((transaction) => {
+      const bank = named.get(transaction.bankId ?? '') ?? (transaction.method === 'cash' && !transaction.bankId ? cash : undefined);
+      return {
+        id: transaction.id,
+        source: transaction.source,
+        sourceId: transaction.sourceId,
+        reference: transaction.reference,
+        partyName: transaction.partyName,
+        method: transaction.method,
+        bankId: bank?.id ?? transaction.bankId,
+        bankName: bank?.name ?? null,
+        accountNumber: bank?.accountNumber ?? null,
+        accountKind: bank?.kind ?? null,
+        payslipUrl: transaction.payslipUrl,
+        direction: transaction.direction,
+        amount: Number(transaction.amount),
+        warehouseId: transaction.warehouseId,
+        createdById: transaction.createdById,
+        createdAt: iso(transaction.createdAt),
+      };
+    });
   }
 
   uploadPayslip(file?: PayslipFile) {

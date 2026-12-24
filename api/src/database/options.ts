@@ -1,6 +1,5 @@
 import { Logger } from '@nestjs/common';
 import type { DataSourceOptions } from 'typeorm';
-import { SyncChangeSubscriber } from '../sync/sync.subscriber.js';
 import { TenantSubscriber } from '../tenancy/subscriber.js';
 import { entities } from './entities.js';
 import { migrations } from './migrations/index.js';
@@ -29,7 +28,7 @@ export function databaseOptions(read: Read) {
     migrationsTableName: 'migrations',
     // The release script runs them before the restart. This covers local development, and is a no-op after a release.
     migrationsRun: true,
-    subscribers: [TenantSubscriber, SyncChangeSubscriber],
+    subscribers: [TenantSubscriber],
     synchronize: schemaSyncEnabled(read),
     extra: { max: Number(read('DB_POOL_SIZE') ?? 10) },
   } satisfies DataSourceOptions;

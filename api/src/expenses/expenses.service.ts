@@ -9,7 +9,8 @@ import type { ExpenseSchedule, PaymentMethod } from '../common/enums.js';
 import { asDay, iso, round2 } from '../common/money.js';
 import { cashBank } from '../common/cash-account.js';
 import { payslipUrl, removePayslip } from '../common/payslip.js';
-import { nextReference } from '../common/reference.js';
+import { missingAsNull } from '../common/missing.js';
+import { takeReference } from '../common/reference.js';
 import { currentActor } from '../common/actor.js';
 import { optionalText } from '../common/text.js';
 import { ExpenseCategory } from '../expense-categories/entities/expense-category.entity.js';
@@ -63,13 +64,19 @@ export class ExpensesService {
       .map((expense) => this.present(expense, categories, warehouses, banks));
   }
 
+  findSome(ids: string[]) {
+    return Promise.all(ids.map((id) => this.findOne(id).catch(missingAsNull))).then((rows) => rows.filter((row) => row !== null));
+  }
+
+  async findOne(id: string) {
+    const expense = await this.expenses.findOne({ where: { id } });
+    if (!expense) throw new NotFoundException('Expense not found');
+    const [categories, warehouses, banks] = await Promise.all([this.categories.find(), this.warehouses.find(), this.banks.find()]);
+    return this.present(expense, categories, warehouses, banks);
+  }
+
   async create(body: CreateExpenseDto) {
-    const [categories, warehouses, banks, existing] = await Promise.all([
-      this.categories.find(),
-      this.warehouses.find(),
-      this.banks.find(),
-      this.expenses.find(),
-    ]);
+    const [categories, warehouses, banks] = await Promise.all([this.categories.find(), this.warehouses.find(), this.banks.find()]);
     const category = categories.find((item) => item.id === body.categoryId);
     if (!category) throw new BadRequestException('Choose a category');
     const warehouse = warehouses.find((item) => item.id === body.warehouseId);
@@ -107,36 +114,40 @@ export class ExpensesService {
     } else {
       throw new BadRequestException('Choose a fixed date or a date range');
     }
-    const expense = await this.expenses.save({
-      id: randomUUID(),
-      reference: nextReference(existing, 'EX'),
-      categoryId: category.id,
-      warehouseId: warehouse.id,
-      amount,
-      paymentMethod: method,
-      bankId,
-      details: optionalText(body.details),
-      schedule,
-      date,
-      startDate,
-      endDate,
-      createdAt: new Date(),
-      createdById: currentActor(),
-    });
-    await this.transactions.save({
-      id: randomUUID(),
-      source: 'expense',
-      sourceId: expense.id,
-      reference: expense.reference,
-      partyName: category.name,
-      method,
-      bankId,
-      payslipUrl: method === 'bank' ? payslipUrl(body.payslipUrl) : null,
-      direction: 'out',
-      amount,
-      warehouseId: warehouse.id,
-      createdById: currentActor(),
-      createdAt: new Date(`${paymentDate}T12:00:00.000Z`),
+    const slip = method === 'bank' ? payslipUrl(body.payslipUrl) : null;
+    const expense = await this.expenses.manager.transaction(async (manager) => {
+      const expense = await manager.save(Expense, {
+        id: randomUUID(),
+        reference: await takeReference(manager, Expense, 'EX'),
+        categoryId: category.id,
+        warehouseId: warehouse.id,
+        amount,
+        paymentMethod: method,
+        bankId,
+        details: optionalText(body.details),
+        schedule,
+        date,
+        startDate,
+        endDate,
+        createdAt: new Date(),
+        createdById: currentActor(),
+      });
+      await manager.save(Transaction, {
+        id: randomUUID(),
+        source: 'expense',
+        sourceId: expense.id,
+        reference: expense.reference,
+        partyName: category.name,
+        method,
+        bankId,
+        payslipUrl: slip,
+        direction: 'out',
+        amount,
+        warehouseId: warehouse.id,
+        createdById: currentActor(),
+        createdAt: new Date(`${paymentDate}T12:00:00.000Z`),
+      });
+      return expense;
     });
     return this.present(expense, categories, warehouses, banks);
   }
@@ -144,10 +155,14 @@ export class ExpensesService {
   async remove(id: string) {
     const expense = await this.expenses.findOne({ where: { id } });
     if (!expense) throw new NotFoundException('Expense not found');
-    const payments = await this.transactions.find({ where: { source: 'expense', sourceId: id } });
-    await this.transactions.delete({ source: 'expense', sourceId: id });
+    const payments = await this.transactions.find({
+      where: { source: 'expense', sourceId: id },
+    });
+    await this.expenses.manager.transaction(async (manager) => {
+      await manager.delete(Transaction, { source: 'expense', sourceId: id });
+      await manager.delete(Expense, { id });
+    });
     payments.forEach((payment) => removePayslip(payment.payslipUrl));
-    await this.expenses.delete({ id });
     return { deleted: true };
   }
 

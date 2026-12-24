@@ -63,7 +63,15 @@ describe('roles, over HTTP against Postgres', () => {
       .send('post', '/permission-groups', {
         id: 'role-manager',
         name: 'Branch manager',
-        permissions: { sales: on, people: on, 'user-role': on, 'view-others': { view: true }, 'sales-return': on, purchases: on, 'purchase-return': on },
+        permissions: {
+          sales: on,
+          people: on,
+          'user-role': on,
+          'view-others': { view: true },
+          'sales-return': on,
+          purchases: on,
+          'purchase-return': on,
+        },
       })
       .expect(201);
     ids.cashier = await addPerson(client, stock, { email: 'cashier@abebe.test', group: 'cashier', warehouses: [ids.north] });
@@ -156,16 +164,32 @@ describe('roles, over HTTP against Postgres', () => {
     const promote = { name: 'Me', email: 'manager@abebe.test', warehouseIds: [ids.north], permissionGroupId: 'admin' };
     await cashier.send('patch', `/people/${ids.cashier}`, promote).expect(403);
     await manager.send('patch', `/people/${ids.manager}`, promote).expect(403);
-    await manager.send('patch', `/people/${ids.manager}`, { ...promote, permissionGroupId: 'role-manager', allWarehouses: true }).expect(403);
     await manager
-      .send('post', '/people', { role: 'user', name: 'Admin friend', email: 'friend@abebe.test', permissionGroupId: 'admin', warehouseIds: [ids.north] })
+      .send('patch', `/people/${ids.manager}`, { ...promote, permissionGroupId: 'role-manager', allWarehouses: true })
+      .expect(403);
+    await manager
+      .send('post', '/people', {
+        role: 'user',
+        name: 'Admin friend',
+        email: 'friend@abebe.test',
+        permissionGroupId: 'admin',
+        warehouseIds: [ids.north],
+      })
       .expect(403);
     await manager.send('post', '/permission-groups', { name: 'More', permissions: { accounting: on } }).expect(403);
     await manager.send('patch', '/permission-groups/admin', { name: 'Admin', permissions: {} }).expect(400);
     await manager
-      .send('post', '/people/check', { role: 'user', name: 'New', email: 'new@abebe.test', permissionGroupId: 'cashier', warehouseIds: [ids.north] })
+      .send('post', '/people/check', {
+        role: 'user',
+        name: 'New',
+        email: 'new@abebe.test',
+        permissionGroupId: 'cashier',
+        warehouseIds: [ids.north],
+      })
       .expect(201);
-    const { rows } = await client.query('select "permissionGroupId" from people where id = any($1) order by "permissionGroupId"', [[ids.cashier, ids.manager]]);
+    const { rows } = await client.query('select "permissionGroupId" from people where id = any($1) order by "permissionGroupId"', [
+      [ids.cashier, ids.manager],
+    ]);
     expect(rows.map((row) => row.permissionGroupId)).toEqual(['cashier', 'role-manager']);
   });
 

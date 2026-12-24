@@ -5,6 +5,7 @@ import { resolveStaffAccess } from '../access/resolve.js';
 import { runWithActor } from '../common/actor.js';
 import { credentialFromRequest, verifySignedSession } from './session-token.js';
 import { runWithTenant } from '../tenancy/context.js';
+import { findTenant } from '../tenancy/lookup.js';
 import { internalApiToken, tokensMatch } from '../tenancy/internal-token.js';
 import { defaultTenantSlug, normalizeSlug, slugFromHost } from '../tenancy/slug.js';
 
@@ -63,11 +64,7 @@ async function bindRequest(dataSource: DataSource, req: Request, res: Response, 
     return;
   }
 
-  const tenants: Array<{ id: string; status: string }> = await dataSource.query(
-    'select id, status from tenants where slug = $1 limit 1',
-    [slug],
-  );
-  const tenant = tenants[0];
+  const tenant = await findTenant(dataSource, slug);
   if (!tenant) {
     if (isPublicProbe(path)) {
       runWithTenant(null, () => runWithActor(null, () => next()));

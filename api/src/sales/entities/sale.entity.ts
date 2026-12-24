@@ -3,6 +3,8 @@ import { numericColumn } from '../../common/column.js';
 import type { PaymentMethod, PaymentStatus } from '../../common/enums.js';
 
 @Index(['tenantId', 'reference'], { unique: true })
+@Index('IDX_sales_tenant_created', ['tenantId', 'createdAt'])
+@Index('IDX_sales_tenant_party', ['tenantId', 'partyId'])
 @Entity('sales')
 export class Sale {
   @PrimaryColumn()

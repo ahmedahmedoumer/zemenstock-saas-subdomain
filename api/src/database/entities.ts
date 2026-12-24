@@ -25,6 +25,8 @@ import { PurchaseLine } from '../purchases/entities/purchase-line.entity.js';
 import { Purchase } from '../purchases/entities/purchase.entity.js';
 import { StockReturnLine } from '../returns/entities/stock-return-line.entity.js';
 import { StockReturn } from '../returns/entities/stock-return.entity.js';
+import { SaleDraftLine } from '../sales/entities/sale-draft-line.entity.js';
+import { SaleDraft } from '../sales/entities/sale-draft.entity.js';
 import { SaleLine } from '../sales/entities/sale-line.entity.js';
 import { Sale } from '../sales/entities/sale.entity.js';
 import {
@@ -71,6 +73,8 @@ export const entities = [
   PurchaseLine,
   Sale,
   SaleLine,
+  SaleDraft,
+  SaleDraftLine,
   StockReturn,
   StockReturnLine,
   Transaction,

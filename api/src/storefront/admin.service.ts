@@ -537,7 +537,7 @@ export class AdminService {
     if (body.onlineWarehouseId !== undefined) {
       if (!body.onlineWarehouseId) settings.onlineWarehouseId = null;
       else {
-        const warehouse = await this.warehouses.findOne({ where: { id: body.onlineWarehouseId } });
+        const warehouse = await this.warehouses.findOne({ where: { id: body.onlineWarehouseId ?? '' } });
         if (!warehouse) throw new BadRequestException('Choose a warehouse');
         settings.onlineWarehouseId = warehouse.id;
       }

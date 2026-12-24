@@ -510,7 +510,7 @@ export class CatalogService implements OnModuleInit {
   private async ensureSettings() {
     const [current] = await this.settings.find({ take: 1 });
     if (current) return current;
-    return this.settings.save({
+    const first = {
       id: currentTenantId() ?? 'default',
       storeName: 'Store',
       currency: 'ETB',
@@ -518,7 +518,15 @@ export class CatalogService implements OnModuleInit {
       supportEmail: null,
       taxPercent: 0,
       onlineWarehouseId: null,
-    });
+    };
+    try {
+      return await this.settings.save(first);
+    } catch (error) {
+      // Two first visits at once: the other one has just saved these.
+      const [saved] = await this.settings.find({ take: 1 });
+      if (saved) return saved;
+      throw error;
+    }
   }
 
   private pickWarehouse(settings: StoreSetting, warehouses: Warehouse[]) {

@@ -2,6 +2,8 @@ import { Column, Entity, Index, PrimaryColumn } from 'typeorm';
 import { numericColumn } from '../../common/column.js';
 import type { MoneyDirection, PaymentMethod, TransactionSource } from '../../common/enums.js';
 
+@Index('IDX_transactions_tenant_created', ['tenantId', 'createdAt'])
+@Index('IDX_transactions_tenant_bank', ['tenantId', 'bankId'])
 @Entity('transactions')
 export class Transaction {
   @PrimaryColumn()
