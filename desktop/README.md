@@ -19,7 +19,7 @@ Locally (Linux can pack `win-unpacked`; NSIS/portable needs Wine or a Windows ru
 ```bash
 cd desktop
 npm install
-ZEMENSTOCK_URL=https://your-stock-host npm run dist
+npm run dist
 ```
 
 Artifacts land in `desktop/release/`:
@@ -28,10 +28,16 @@ Artifacts land in `desktop/release/`:
 - `ZemenStock-Windows-*-x64.zip` (zip of unpacked app)
 - `ZemenStock-Setup-1.0.0.exe` / `ZemenStock-Portable-1.0.0.exe` (from Windows CI)
 
-Point the shell at your stock host:
+The app opens `https://zemenstocks.com`, where each stock is a subdomain. To build it for another address, save that address first. The GitHub workflow takes it from the `ZEMENSTOCK_URL` repository variable.
+
+```bash
+npm pkg set zemenstockUrl=https://your-stock-host
+```
+
+While developing, an environment variable is enough:
 
 ```bash
 ZEMENSTOCK_URL=https://your-tenant.example.com npm start
 ```
 
-Security defaults: sandboxed renderer, no Node in the page, navigation limited to `ZEMENSTOCK_URL` host, external links open in the system browser.
+Security defaults: sandboxed renderer, no Node in the page, navigation limited to that host and its subdomains, external links open in the system browser.

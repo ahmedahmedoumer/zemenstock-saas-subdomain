@@ -3,7 +3,9 @@
 const { app, BrowserWindow, shell, session } = require("electron");
 const path = require("node:path");
 
-const APP_URL = (process.env.ZEMENSTOCK_URL || "https://app.zemenstock.com").replace(/\/$/, "");
+// An installed app has no ZEMENSTOCK_URL, so a build for another address saves it in package.json.
+const { zemenstockUrl } = require("./package.json");
+const APP_URL = (process.env.ZEMENSTOCK_URL || zemenstockUrl || "https://zemenstocks.com").replace(/\/$/, "");
 const ALLOWED_HOSTS = new Set(
   [new URL(APP_URL).hostname, "localhost", "127.0.0.1"]
     .concat((process.env.ZEMENSTOCK_ALLOWED_HOSTS || "").split(",").map((value) => value.trim()).filter(Boolean))

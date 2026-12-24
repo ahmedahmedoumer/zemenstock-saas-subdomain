@@ -44,7 +44,19 @@ $ npm run start:dev
 $ npm run start:prod
 ```
 
+## Database changes
+
+The schema changes only through migrations in `src/database/migrations`. The API applies new ones when it starts, and `deploy/release.sh` applies them before the restart. After changing an entity, write the migration, then add it to `src/database/migrations/index.ts`:
+
+```bash
+npm run migration:generate -- src/database/migrations/describe-the-change
+```
+
+`npm run migration:check` fails when an entity and the migrations disagree. Tests in CI run it too.
+
 ## Run tests
+
+The e2e tests need Postgres. They use the `DB_*` settings to create a database of their own and drop it afterwards.
 
 ```bash
 # unit tests

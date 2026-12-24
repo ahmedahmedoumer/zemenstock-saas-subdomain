@@ -107,11 +107,11 @@ DB_PASSWORD=replace-with-a-long-db-password
 DB_DATABASE=zemenstock_db
 ROOT_DOMAIN=zemenstocks.com
 DEFAULT_TENANT_SLUG=zemen
+ADMIN_EMAIL=you@yourdomain.com
 CORS_ORIGIN=https://zemenstocks.com,https://www.zemenstocks.com
 BETTER_AUTH_SECRET=paste-the-generated-secret
 INTERNAL_API_TOKEN=paste-the-generated-token
 STOREFRONT_ENABLED=false
-TYPEORM_SYNC=true
 SEED_DEMO_DATA=false
 TRUST_PROXY_HOPS=1
 ```
@@ -136,6 +136,8 @@ STOREFRONT_ENABLED=false
 INTERNAL_API_TOKEN=paste-the-same-generated-token
 ```
 
+`ADMIN_EMAIL` is the owner of the original stock and must be the same in both files.
+
 `NEXT_PUBLIC_*` values are baked in at build time. If you change them, rebuild the stock app.
 
 On the VPS, delete leftover local files before `npm run build`:
@@ -159,6 +161,8 @@ bash /zemenstock/deploy/release.sh stock
 pm2 startup
 pm2 save
 ```
+
+`check-env.sh` lists anything missing or different between the two `.env` files. For each app, `release.sh` installs, builds, restarts, and waits for an answer. If any of that fails it puts the previous build back and stops.
 
 If older Adewire process names are still running, remove them once:
 
@@ -256,21 +260,50 @@ bash /zemenstock/deploy/release.sh api
 bash /zemenstock/deploy/release.sh stock
 ```
 
+Pushing to `master` does the same from GitHub Actions, after the tests pass. When a change touches both apps, the stock site can go live a few minutes before the API. Run **Deploy API** by hand first if that matters.
+
+### Database changes
+
+The API no longer changes the database to match the code. Each change is a migration in `api/src/database/migrations`, and `release.sh api` saves a database backup and then applies the new ones. `TYPEORM_SYNC` is ignored in production, so remove it from an older `/api/.env`.
+
+The first release with migrations runs a baseline that only adds what is missing, so it is safe on the database you already have.
+
+See what has been applied, or undo the last migration:
+
+```bash
+cd /api && npm run migration:show
+```
+
+```bash
+cd /api && npm run migration:revert
+```
+
+Going back to the previous build does not undo migrations. If you need the data as it was before a release, stop the API and restore the backup that release saved:
+
+```bash
+pm2 stop zemen-api
+```
+
+```bash
+pg_restore --clean --if-exists --no-owner -h 127.0.0.1 -U zemen_user -d zemenstock_db /var/backups/zemenstock/database-<time>.dump
+```
+
 ## 10. Backups
 
 ```bash
 sudo mkdir -p /var/backups/zemenstock
+sudo chown "$USER" /var/backups/zemenstock
 sudo cp /zemenstock/deploy/backup.sh /usr/local/bin/zemenstock-backup
 sudo chmod +x /usr/local/bin/zemenstock-backup
 (crontab -l 2>/dev/null; echo "15 2 * * * /usr/local/bin/zemenstock-backup") | crontab -
 ```
 
-Keep a copy of `/api/uploads` and the Postgres dump off the VPS.
+Each run saves the database and `/api/uploads`, and removes copies older than 14 days. Set `KEEP_DAYS` to keep more. Copy the folder off the VPS as well.
 
 ## Checklist
 
 - DNS for `zemenstocks.com`, `www`, `api`, and `*.zemenstocks.com` resolves to the VPS
-- `/api/.env` and `/stock/.env` use the same database and the same `BETTER_AUTH_SECRET` and `INTERNAL_API_TOKEN`
+- `/api/.env` and `/stock/.env` use the same database, `ADMIN_EMAIL`, `BETTER_AUTH_SECRET`, and `INTERNAL_API_TOKEN`
 - `ROOT_DOMAIN` and `NEXT_PUBLIC_ROOT_DOMAIN` are `zemenstocks.com`
 - `STOREFRONT_ENABLED=false` and `NEXT_PUBLIC_STOREFRONT_ENABLED=false`
 - `/stock/.env.local` and `/stock/.env.production` are not present during the production build

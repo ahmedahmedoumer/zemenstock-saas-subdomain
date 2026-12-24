@@ -21,10 +21,14 @@ jobs:
           cache: npm
           cache-dependency-path: desktop/package-lock.json
       - run: npm ci
+      - name: Set the address the installed app opens
+        shell: bash
+        run: npm pkg set zemenstockUrl="$ZEMENSTOCK_URL"
+        env:
+          ZEMENSTOCK_URL: ${{ vars.ZEMENSTOCK_URL || 'https://zemenstocks.com' }}
       - run: npm run dist
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
-          ZEMENSTOCK_URL: ${{ vars.ZEMENSTOCK_URL || 'https://app.zemenstock.com' }}
       - uses: actions/upload-artifact@v4
         with:
           name: zemenstock-windows
