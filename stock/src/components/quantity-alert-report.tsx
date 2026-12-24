@@ -1,11 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { DataTable, FileIcon, ToolbarButton } from "@/components/data-table";
-import { FilterSelect } from "@/components/filter-select";
-import { Product, Warehouse } from "@/lib/api";
+import { useMemo } from "react";
+import { DataTable } from "@/components/data-table";
+import { ReportExports, ReportFilterBar } from "@/components/report-filters";
+import type { Product } from "@/lib/api";
 import { useAppearance } from "@/lib/appearance";
-import { downloadExcel, printTable } from "@/lib/export";
+import { useReportFilters } from "@/lib/report-range";
 
 type AlertRow = {
   id: string;
@@ -18,15 +18,13 @@ type AlertRow = {
 
 export function QuantityAlertReport({
   products,
-  warehouses,
   loading,
 }: {
   products: Product[];
-  warehouses: Warehouse[];
   loading: boolean;
 }) {
   const { t } = useAppearance();
-  const [warehouseId, setWarehouseId] = useState("");
+  const { warehouseId } = useReportFilters();
 
   const rows = useMemo(() => {
     const alerts: AlertRow[] = [];
@@ -71,15 +69,7 @@ export function QuantityAlertReport({
 
   return (
     <div className="space-y-3">
-      <FilterSelect
-        label={t("warehouse")}
-        value={warehouseId}
-        onValueChange={setWarehouseId}
-        emptyLabel={t("allWarehouses")}
-        placeholder={t("allWarehouses")}
-        className="mx-auto w-full max-w-sm"
-        options={warehouses.map((warehouse) => ({ value: warehouse.id, label: warehouse.name }))}
-      />
+      <ReportFilterBar dates={false} />
       <DataTable
         title={t("productQuantityAlerts")}
         rows={loading ? [] : rows}
@@ -102,14 +92,7 @@ export function QuantityAlertReport({
           { id: "alert", header: t("alert"), sortable: true, sortValue: (row) => row.alert, cell: (row) => row.alert.toFixed(2) },
         ]}
         toolbar={(visible) => (
-          <>
-            <ToolbarButton tone="green" onClick={() => printTable(t("productQuantityAlerts"), headers, exportRows(visible))}>
-              <FileIcon /> {t("pdf")}
-            </ToolbarButton>
-            <ToolbarButton tone="red" onClick={() => downloadExcel("product-quantity-alerts.xls", headers, exportRows(visible))}>
-              <FileIcon /> {t("excel")}
-            </ToolbarButton>
-          </>
+          <ReportExports title={t("productQuantityAlerts")} headers={headers} rows={() => exportRows(visible)} dates={false} />
         )}
       />
     </div>

@@ -4,12 +4,14 @@ import { useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import {
   DEFAULT_PAGE_SIZE,
   getAdjustments,
+  getAuditLogs,
   getBanks,
   getDashboard,
   getExpenseCategories,
   getExpenses,
   getPeople,
   getPermissionGroups,
+  getProduct,
   getProducts,
   getProductsPage,
   getPurchasePaymentList,
@@ -23,11 +25,14 @@ import {
   getSalePaymentList,
   getSales,
   getSalesPage,
+  getStockMovements,
+  getStockSummary,
   getTransactions,
   getTransfers,
   getWarehouses,
   type DashboardQuery,
   type PersonRole,
+  type RangeParams,
   type ListFilterParams,
   type ProductsListParams,
   type ReturnKind,
@@ -97,8 +102,12 @@ export function useWarehouses() {
   return useQuery({ queryKey: queryKeys.warehouses, queryFn: getWarehouses, staleTime: REFERENCE_STALE });
 }
 
-export function useProducts() {
-  return useQuery({ queryKey: queryKeys.products, queryFn: getProducts, staleTime: LIST_STALE });
+export function useProducts(enabled = true) {
+  return useQuery({ queryKey: queryKeys.products, queryFn: getProducts, enabled, staleTime: LIST_STALE });
+}
+
+export function useProduct(id: string) {
+  return useQuery({ queryKey: [...queryKeys.products, id], queryFn: () => getProduct(id), enabled: Boolean(id), staleTime: LIST_STALE });
 }
 
 export function useProductsPage(params: ProductsListParams) {
@@ -120,8 +129,8 @@ export function useProductsPage(params: ProductsListParams) {
   });
 }
 
-export function usePeople(role?: PersonRole) {
-  return useQuery({ queryKey: queryKeys.people(role), queryFn: () => getPeople(role), staleTime: REFERENCE_STALE });
+export function usePeople(role?: PersonRole, enabled = true) {
+  return useQuery({ queryKey: queryKeys.people(role), queryFn: () => getPeople(role), enabled, staleTime: REFERENCE_STALE });
 }
 
 export function usePermissionGroups() {
@@ -132,8 +141,8 @@ export function useBanks() {
   return useQuery({ queryKey: queryKeys.banks, queryFn: getBanks, staleTime: REFERENCE_STALE });
 }
 
-export function useSales(enabled = true) {
-  return useQuery({ queryKey: queryKeys.sales, queryFn: getSales, enabled, staleTime: LIST_STALE });
+export function useSales(enabled = true, params: RangeParams = {}) {
+  return useQuery({ queryKey: [...queryKeys.sales, params], queryFn: () => getSales(params), enabled, staleTime: LIST_STALE });
 }
 
 export function useSalesPage(params: TradesListParams, enabled = true) {
@@ -157,8 +166,8 @@ export function useSalesPage(params: TradesListParams, enabled = true) {
   });
 }
 
-export function usePurchases(enabled = true) {
-  return useQuery({ queryKey: queryKeys.purchases, queryFn: getPurchases, enabled, staleTime: LIST_STALE });
+export function usePurchases(enabled = true, params: RangeParams = {}) {
+  return useQuery({ queryKey: [...queryKeys.purchases, params], queryFn: () => getPurchases(params), enabled, staleTime: LIST_STALE });
 }
 
 export function usePurchasesPage(params: TradesListParams, enabled = true) {
@@ -182,12 +191,13 @@ export function usePurchasesPage(params: TradesListParams, enabled = true) {
   });
 }
 
-export function useReturns(kind: ReturnKind) {
-  return useQuery({ queryKey: queryKeys.returns(kind), queryFn: () => getReturns(kind), staleTime: LIST_STALE });
+export function useReturns(kind: ReturnKind, enabled = true, params: RangeParams = {}) {
+  return useQuery({ queryKey: [...queryKeys.returns(kind), params], queryFn: () => getReturns(kind, params), enabled, staleTime: LIST_STALE });
 }
 
-export function useExpenses(params: ListFilterParams = {}) {
+export function useExpenses(params: ListFilterParams = {}, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: queryKeys.expensesFiltered(params),
     queryFn: () => getExpenses(params),
     staleTime: LIST_STALE,
@@ -199,8 +209,9 @@ export function useExpenseCategories() {
   return useQuery({ queryKey: queryKeys.expenseCategories, queryFn: getExpenseCategories, staleTime: REFERENCE_STALE });
 }
 
-export function useQuotations(params: ListFilterParams = {}) {
+export function useQuotations(params: ListFilterParams = {}, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: queryKeys.quotationsFiltered(params),
     queryFn: () => getQuotations(params),
     staleTime: LIST_STALE,
@@ -208,8 +219,9 @@ export function useQuotations(params: ListFilterParams = {}) {
   });
 }
 
-export function useAdjustments(params: ListFilterParams = {}) {
+export function useAdjustments(params: ListFilterParams = {}, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: queryKeys.adjustmentsFiltered(params),
     queryFn: () => getAdjustments(params),
     staleTime: LIST_STALE,
@@ -250,8 +262,32 @@ export function useTransfers(enabled = true, params: ListFilterParams = {}) {
   });
 }
 
-export function useTransactions() {
-  return useQuery({ queryKey: queryKeys.transactions, queryFn: () => getTransactions(), staleTime: LIST_STALE });
+export function useTransactions(enabled = true, params: RangeParams = {}) {
+  return useQuery({ queryKey: [...queryKeys.transactions, params], queryFn: () => getTransactions(params), enabled, staleTime: LIST_STALE });
+}
+
+export function useStockMovements(enabled: boolean, params: RangeParams & { productId?: string }) {
+  return useQuery({ queryKey: ["stock-movements", params], queryFn: () => getStockMovements(params), enabled, staleTime: LIVE_STALE });
+}
+
+export function useStockSummary(enabled: boolean, params: RangeParams) {
+  return useQuery({
+    queryKey: ["stock-movements", "summary", params],
+    queryFn: () => getStockSummary(params),
+    enabled,
+    staleTime: LIVE_STALE,
+    placeholderData: (previous) => previous,
+  });
+}
+
+export function useAuditLogs(enabled: boolean, params: { page: number; limit: number }) {
+  return useQuery({
+    queryKey: ["audit-logs", params],
+    queryFn: () => getAuditLogs(params),
+    enabled,
+    staleTime: LIVE_STALE,
+    placeholderData: (previous) => previous,
+  });
 }
 
 export function useSalePayments(enabled = true) {

@@ -61,4 +61,16 @@ describe("the browser's way to the API", () => {
     expect(saved).toContain("Sara");
     expect(saved).not.toContain("first-password");
   });
+
+  it("turns away a switched-off account before anything reaches the API", async () => {
+    mocks.query.mockImplementation(async (sql: string) =>
+      sql.includes("from tenants")
+        ? { rows: [{ id: "tenant-1", status: "active" }], rowCount: 1 }
+        : { rows: [{ role: "member", disabled: true }], rowCount: 1 },
+    );
+    const response = await call("GET", "products");
+    expect(response.status).toBe(401);
+    expect(await response.json()).toMatchObject({ code: "account_disabled" });
+    expect(mocks.fetch).not.toHaveBeenCalled();
+  });
 });

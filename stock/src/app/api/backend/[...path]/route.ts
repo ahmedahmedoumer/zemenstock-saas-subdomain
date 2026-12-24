@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth, pool } from "@/lib/auth";
+import { membershipOf } from "@/lib/membership";
+import { accountDisabledMessage } from "@/lib/membership-rules";
 import { internalApiToken } from "@/lib/internal-token";
 import { backendBaseUrl } from "@/lib/production";
 import { ensureStaffLogin } from "@/lib/staff-accounts";
@@ -100,11 +102,11 @@ async function forward(request: NextRequest, context: { params: Promise<{ path: 
   const row = tenant.rows[0] as { id: string; status: string } | undefined;
   if (!row) return stockJson({ message: "This stock address does not exist." }, 404, slug);
   if (row.status !== "active") return stockJson({ message: "This stock is not active." }, 403, slug, row.id);
-  const member = await pool.query(`select role from memberships where "userId" = $1 and "tenantId" = $2 limit 1`, [
-    session.user.id,
-    row.id,
-  ]);
-  if (!member.rowCount) {
+  const member = await membershipOf(session.user.id, row.id);
+  if (member?.disabled) {
+    return stockJson({ code: "account_disabled", message: accountDisabledMessage }, 401, slug, row.id);
+  }
+  if (!member) {
     return stockJson({ message: "This account is not a member of this stock." }, 403, slug, row.id);
   }
 

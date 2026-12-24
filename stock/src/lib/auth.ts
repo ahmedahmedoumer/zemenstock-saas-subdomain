@@ -1,5 +1,7 @@
 import { expo } from "@better-auth/expo";
 import { betterAuth } from "better-auth";
+import { accountDisabledMessage, staffOfMembership } from "@/lib/membership-rules";
+import { APIError } from "better-auth/api";
 import { getMigrations } from "better-auth/db/migration";
 import { bearer } from "better-auth/plugins";
 import { Pool } from "pg";
@@ -36,6 +38,17 @@ function trustedAuthOrigins(request?: { headers: Headers } | null) {
   return extras.filter((value): value is string => Boolean(value));
 }
 
+/** True when the login belongs to at least one stock and is switched off in every one of them. */
+async function isSwitchedOff(userId: string) {
+  const found = await pool.query<{ off: boolean | null }>(
+    `select bool_and(p."disabledAt" is not null and m.role <> 'owner') as off
+     from memberships m join "user" u on u.id = m."userId" ${staffOfMembership}
+     where m."userId" = $1`,
+    [userId],
+  );
+  return found.rows[0]?.off === true;
+}
+
 export const auth = betterAuth({
   appName: "Zemen Stock",
   baseURL: process.env.BETTER_AUTH_URL ?? "http://localhost:3000",
@@ -44,6 +57,18 @@ export const auth = betterAuth({
   emailAndPassword: {
     enabled: true,
     minPasswordLength: 8,
+  },
+  databaseHooks: {
+    session: {
+      create: {
+        // The password is right by now, so saying why the login is refused tells nobody else anything.
+        before: async (session) => {
+          if (await isSwitchedOff(session.userId)) {
+            throw new APIError("FORBIDDEN", { code: "ACCOUNT_DISABLED", message: accountDisabledMessage });
+          }
+        },
+      },
+    },
   },
   trustedOrigins: (request) => trustedAuthOrigins(request),
   advanced: {

@@ -1,37 +1,21 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { DateRange } from "@/components/date-range";
+import { useMemo, type ReactNode } from "react";
+import { ReportExports, ReportFilterBar } from "@/components/report-filters";
 import { ExpenseIcon, ProfitIcon, PurchasesIcon, PurchasesReturnIcon, SalesIcon, SalesReturnIcon } from "@/components/icons";
 import {
   Expense,
   LedgerTransaction,
   Product,
-  StockReturn,
   Trade,
-  getExpenses,
-  getProducts,
-  getPurchases,
-  getReturns,
-  getSales,
-  getTransactions,
   money,
 } from "@/lib/api";
 import { useAccess } from "@/lib/access";
 import { useAppearance } from "@/lib/appearance";
+import { errorText, useExpenses, useProducts, usePurchases, useReturns, useSales, useTransactions } from "@/lib/queries";
+import { dayOf, documentDay, useReportFilters } from "@/lib/report-range";
 
-function isoDate(date: Date) {
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${date.getFullYear()}-${month}-${day}`;
-}
-
-function localDay(value: string) {
-  return value.slice(0, 10);
-}
-
-function inRange(value: string, from: string, to: string) {
-  const day = localDay(value);
+function inRange(day: string, from: string, to: string) {
   return day >= from && day <= to;
 }
 
@@ -53,7 +37,7 @@ function eachDay(start: string, end: string) {
 
 function expenseAmount(expense: Expense, from: string, to: string) {
   if (expense.schedule === "fixed") {
-    const day = expense.date ?? localDay(expense.createdAt);
+    const day = expense.date ?? dayOf(expense.createdAt);
     return day >= from && day <= to ? expense.amount : 0;
   }
   const days = eachDay(expense.startDate ?? "", expense.endDate ?? "");
@@ -69,12 +53,12 @@ function expenseAmount(expense: Expense, from: string, to: string) {
   return total;
 }
 
-function productCosts(products: Product[], purchases: Trade[], sales: Trade[], from: string, to: string) {
+function productCosts(products: Product[], purchases: Trade[], sales: Trade[], from: string, to: string, warehouseId: string) {
   const fallback = new Map(products.map((product) => [product.id, product.cost]));
   const events = [
-    ...purchases.map((document) => ({ at: document.createdAt, kind: "purchase" as const, document })),
-    ...sales.map((document) => ({ at: document.createdAt, kind: "sale" as const, document })),
-  ].sort((left, right) => left.at.localeCompare(right.at) || (left.kind === "purchase" ? -1 : 1));
+    ...purchases.map((document) => ({ at: documentDay(document), made: document.createdAt, kind: "purchase" as const, document })),
+    ...sales.map((document) => ({ at: documentDay(document), made: document.createdAt, kind: "sale" as const, document })),
+  ].sort((left, right) => left.at.localeCompare(right.at) || left.made.localeCompare(right.made) || (left.kind === "purchase" ? -1 : 1));
   const layers = new Map<string, { qty: number; unit: number }[]>();
   const bought = new Map<string, { qty: number; value: number }>();
   let fifo = 0;
@@ -92,7 +76,7 @@ function productCosts(products: Product[], purchases: Trade[], sales: Trade[], f
       }
       continue;
     }
-    const counted = inRange(event.document.createdAt, from, to);
+    const counted = inRange(event.at, from, to) && (!warehouseId || event.document.warehouseId === warehouseId);
     for (const line of event.document.lines) {
       const queue = layers.get(line.productId) ?? [];
       let need = line.qty;
@@ -125,34 +109,29 @@ function sumAmount(rows: { amount: number }[]) {
 export function ProfitLossReport() {
   const { t } = useAppearance();
   const access = useAccess();
-  const [sales, setSales] = useState<Trade[]>([]);
-  const [purchases, setPurchases] = useState<Trade[]>([]);
-  const [saleReturns, setSaleReturns] = useState<StockReturn[]>([]);
-  const [purchaseReturns, setPurchaseReturns] = useState<StockReturn[]>([]);
-  const [expenses, setExpenses] = useState<Expense[]>([]);
-  const [transactions, setTransactions] = useState<LedgerTransaction[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [from, setFrom] = useState("1970-01-01");
-  const [to, setTo] = useState("");
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setTo(isoDate(new Date()));
-    Promise.all([getSales(), getPurchases(), getReturns("sale"), getReturns("purchase"), getExpenses(), getTransactions(), getProducts()])
-      .then(([saleRows, purchaseRows, saleReturnRows, purchaseReturnRows, expenseRows, transactionRows, productRows]) => {
-        setSales(saleRows);
-        setPurchases(purchaseRows);
-        setSaleReturns(saleReturnRows);
-        setPurchaseReturns(purchaseReturnRows);
-        setExpenses(expenseRows);
-        setTransactions(transactionRows);
-        setProducts(productRows);
-        setError(null);
-      })
-      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : t("couldNotLoadProfitAndLoss")));
-  }, []);
+  const { from, to, warehouseId } = useReportFilters();
+  // The cost of what was sold depends on everything bought before it, so this report reads the whole
+  // history once and counts the chosen days and warehouse from it.
+  const salesQuery = useSales();
+  const purchasesQuery = usePurchases();
+  const saleReturnsQuery = useReturns("sale");
+  const purchaseReturnsQuery = useReturns("purchase");
+  const expensesQuery = useExpenses();
+  const transactionsQuery = useTransactions();
+  const productsQuery = useProducts();
+  const queries = [salesQuery, purchasesQuery, saleReturnsQuery, purchaseReturnsQuery, expensesQuery, transactionsQuery, productsQuery];
+  const loading = queries.some((query) => query.isPending);
+  const error = errorText(queries.find((query) => query.error)?.error ?? null, t("couldNotLoadProfitAndLoss"));
 
   const report = useMemo(() => {
+    const sales = salesQuery.data ?? [];
+    const purchases = purchasesQuery.data ?? [];
+    const saleReturns = saleReturnsQuery.data ?? [];
+    const purchaseReturns = purchaseReturnsQuery.data ?? [];
+    const expenses = expensesQuery.data ?? [];
+    const transactions = transactionsQuery.data ?? [];
+    const products = productsQuery.data ?? [];
+    const counts = (day: string, warehouse: string | null) => inRange(day, from, to) && (!warehouseId || warehouse === warehouseId);
     const ownSales = sales.filter((row) => access.canSeeRecord({ module: "sales", warehouseId: row.warehouseId, createdById: row.createdById }));
     const ownPurchases = purchases.filter((row) => access.canSeeRecord({ module: "purchases", warehouseId: row.warehouseId, createdById: row.createdById }));
     const ownSaleReturns = saleReturns.filter((row) => access.canSeeRecord({ module: "sales-return", warehouseId: row.warehouseId, createdById: row.createdById }));
@@ -167,18 +146,18 @@ export function ProfitLossReport() {
         createdById: row.createdById,
       }),
     );
-    const rangedSales = from > to ? [] : ownSales.filter((row) => inRange(row.createdAt, from, to));
-    const rangedPurchases = from > to ? [] : ownPurchases.filter((row) => inRange(row.createdAt, from, to));
-    const rangedSaleReturns = from > to ? [] : ownSaleReturns.filter((row) => inRange(row.createdAt, from, to));
-    const rangedPurchaseReturns = from > to ? [] : ownPurchaseReturns.filter((row) => inRange(row.createdAt, from, to));
+    const rangedSales = from > to ? [] : ownSales.filter((row) => counts(documentDay(row), row.warehouseId));
+    const rangedPurchases = from > to ? [] : ownPurchases.filter((row) => counts(documentDay(row), row.warehouseId));
+    const rangedSaleReturns = from > to ? [] : ownSaleReturns.filter((row) => counts(dayOf(row.createdAt), row.warehouseId));
+    const rangedPurchaseReturns = from > to ? [] : ownPurchaseReturns.filter((row) => counts(dayOf(row.createdAt), row.warehouseId));
     const salesTotal = round2(rangedSales.reduce((sum, row) => sum + row.grandTotal, 0));
     const purchasesTotal = round2(rangedPurchases.reduce((sum, row) => sum + row.grandTotal, 0));
     const salesReturnTotal = round2(rangedSaleReturns.reduce((sum, row) => sum + row.grandTotal, 0));
     const purchasesReturnTotal = round2(rangedPurchaseReturns.reduce((sum, row) => sum + row.grandTotal, 0));
-    const expenseTotal = from > to ? 0 : round2(ownExpenses.reduce((sum, expense) => sum + expenseAmount(expense, from, to), 0));
-    const costs = productCosts(products, ownPurchases, ownSales, from, to);
+    const expenseTotal = from > to ? 0 : round2(ownExpenses.filter((expense) => !warehouseId || expense.warehouseId === warehouseId).reduce((sum, expense) => sum + expenseAmount(expense, from, to), 0));
+    const costs = productCosts(products, ownPurchases, ownSales, from, to, warehouseId);
     const payments = (source: LedgerTransaction["source"]) =>
-      from > to ? [] : ownTransactions.filter((row) => row.source === source && inRange(row.createdAt, from, to));
+      from > to ? [] : ownTransactions.filter((row) => row.source === source && counts(dayOf(row.createdAt), row.warehouseId));
     const salesPaid = sumAmount(payments("sale"));
     const purchasesPaid = sumAmount(payments("purchase"));
     const salesReturnPaid = sumAmount(payments("sale-return"));
@@ -209,15 +188,30 @@ export function ProfitLossReport() {
       sent,
       net: round2(received - sent),
     };
-  }, [access, expenses, from, products, purchaseReturns, purchases, saleReturns, sales, to, transactions]);
+  }, [access, expensesQuery.data, from, productsQuery.data, purchaseReturnsQuery.data, purchasesQuery.data, saleReturnsQuery.data, salesQuery.data, to, transactionsQuery.data, warehouseId]);
+
+  const exportRows = () => [
+    [`${t("sales")} (${report.salesCount})`, money(report.salesTotal)],
+    [`${t("purchases")} (${report.purchasesCount})`, money(report.purchasesTotal)],
+    [`${t("salesReturn")} (${report.salesReturnCount})`, money(report.salesReturnTotal)],
+    [`${t("purchasesReturn")} (${report.purchasesReturnCount})`, money(report.purchasesReturnTotal)],
+    [t("expenses"), money(report.expenseTotal)],
+    [t("revenue"), money(report.revenue)],
+    [t("profitNetFifo"), money(report.fifo)],
+    [t("profitNetAverage"), money(report.average)],
+    [t("paymentsReceived"), money(report.received)],
+    [t("paymentsSentLabel"), money(report.sent)],
+    [t("paymentsNet"), money(report.net)],
+  ];
 
   return (
     <div className="space-y-4">
       {error ? <p className="text-sm text-rose-500">{error}</p> : null}
-      <div className="mx-auto w-full max-w-lg">
-        <DateRange from={from} to={to} onFrom={setFrom} onTo={setTo} />
+      <ReportFilterBar />
+      <div className="flex flex-wrap justify-end gap-2">
+        <ReportExports title={t("profitAndLoss")} headers={[t("item"), t("amount")]} rows={exportRows} />
       </div>
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      <div className={`grid gap-4 transition-opacity md:grid-cols-2 xl:grid-cols-3 ${loading ? "opacity-50" : ""}`} aria-busy={loading}>
         <StatCard icon={<SalesIcon />} label={`(${report.salesCount}) ${t("sales")}`} value={money(report.salesTotal)} />
         <StatCard icon={<PurchasesIcon />} label={`(${report.purchasesCount}) ${t("purchases")}`} value={money(report.purchasesTotal)} />
         <StatCard icon={<SalesReturnIcon />} label={`(${report.salesReturnCount}) ${t("salesReturn")}`} value={money(report.salesReturnTotal)} />

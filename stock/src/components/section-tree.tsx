@@ -38,7 +38,7 @@ export function SectionTree({
                 href={node.href ?? "#"}
                 onClick={onNavigate}
                 aria-current={active ? "page" : undefined}
-                className={`flex items-center gap-1.5 rounded-full px-3 py-2 text-[13px] whitespace-nowrap ${
+                className={`flex items-center gap-1.5 rounded-full px-3 py-2 text-[13px] whitespace-nowrap transition-colors ${
                   active
                     ? "bg-[var(--theme)] font-medium text-white"
                     : "border border-[#ececec] bg-white text-[#4a4a4a] dark:border-white/10 dark:bg-[#171a22] dark:text-zinc-100"
@@ -72,10 +72,10 @@ export function SectionTree({
                           ? "border-l-[var(--theme)] bg-[color-mix(in_srgb,var(--theme)_16%,transparent)] font-medium text-[var(--theme)]"
                           : "border-l-transparent text-[#4a4a4a] hover:bg-[#fafafa] dark:text-zinc-200 dark:hover:bg-white/10"
                       }`
-                    : `flex items-center gap-2 px-5 py-3 text-[13px] ${
+                    : `flex items-center gap-2 rounded-lg px-3 py-2 text-[13px] transition-colors ${
                         active
-                          ? "bg-[color-mix(in_srgb,var(--theme)_16%,transparent)] font-medium text-[var(--theme)]"
-                          : "text-[#4a4a4a] hover:bg-[#f4f4f5] hover:text-[var(--theme)] dark:text-zinc-200 dark:hover:bg-white/10 dark:hover:text-[var(--theme)]"
+                          ? "font-semibold text-[var(--theme)]"
+                          : "opacity-85 hover:bg-[color-mix(in_srgb,var(--theme)_7%,transparent)] hover:text-[var(--theme)] hover:opacity-100"
                       }`
                 }
               >
@@ -87,14 +87,14 @@ export function SectionTree({
                 className={
                   variant === "panel"
                     ? "px-4 pt-2 text-xs font-semibold uppercase tracking-wide text-zinc-400"
-                    : "px-5 pt-3 text-[13px] font-semibold text-[#332e38] dark:text-zinc-100"
+                    : "px-3 pt-3 pb-1 text-xs font-semibold opacity-60"
                 }
               >
                 {label}
               </p>
             )}
             {node.children?.length ? (
-              <div className={variant === "panel" ? "ml-3 border-l border-[#f0f0f0] dark:border-white/10" : "ml-3 border-l border-[#eee] dark:border-white/10"}>
+              <div className={variant === "panel" ? "ml-3 border-l border-[#f0f0f0] dark:border-white/10" : "ml-2"}>
                 <SectionTree nodes={node.children} onNavigate={onNavigate} variant={variant} />
               </div>
             ) : null}

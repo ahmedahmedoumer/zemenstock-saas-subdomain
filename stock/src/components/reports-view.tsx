@@ -1,28 +1,26 @@
 "use client";
 
 import { useParams, usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 import { DataTable, type DataColumn } from "@/components/data-table";
-import { DateRange } from "@/components/date-range";
 import { FilterSelect } from "@/components/filter-select";
-import { Button } from "@/components/ui/button";
 import { PaymentReport, paymentReports, type PaymentReportId } from "@/components/payment-report";
+import { ReportExports, ReportFilterBar } from "@/components/report-filters";
 import { ProfitLossReport } from "@/components/profit-loss-report";
 import { QuantityAlertReport } from "@/components/quantity-alert-report";
 import { StockReport } from "@/components/stock-report";
 import { WarehouseReport } from "@/components/warehouse-report";
 import {
-  DashboardReport,
   Person,
   Product,
   Trade,
-  Warehouse,
   money,
 } from "@/lib/api";
 import { NotAuthorized, useAccess } from "@/lib/access";
 import { useAppearance } from "@/lib/appearance";
 import { toAppPath } from "@/lib/telegram";
-import { errorText, useDashboard, usePeople, useProducts, usePurchases, useSales, useWarehouses } from "@/lib/queries";
+import { documentDay, useReportFilters } from "@/lib/report-range";
+import { errorText, usePeople, useProducts, usePurchases, useSales } from "@/lib/queries";
 
 const options = [
   { id: "profit", labelKey: "profitAndLoss" },
@@ -46,23 +44,6 @@ type ActiveReport = ReportId | PaymentReportId;
 
 type Row = Record<string, string | number>;
 
-function isoDate(date: Date) {
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${date.getFullYear()}-${month}-${day}`;
-}
-
-function localDay(value: string) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value.slice(0, 10);
-  return isoDate(date);
-}
-
-function defaultReportRange() {
-  const today = new Date();
-  return { from: `${today.getFullYear()}-01-01`, to: isoDate(today) };
-}
-
 const defaultReport: ActiveReport = "pay-purchase";
 
 function isReport(value: string): value is ActiveReport {
@@ -85,59 +66,49 @@ export function ReportsView() {
   function openReport(id: ActiveReport) {
     router.push(`/reports/${id}`);
   }
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  useEffect(() => {
-    const range = defaultReportRange();
-    setFrom(range.from);
-    setTo(range.to);
-  }, []);
-  const productsQuery = useProducts();
-  const salesQuery = useSales();
-  const purchasesQuery = usePurchases();
-  const peopleQuery = usePeople();
-  const warehousesQuery = useWarehouses();
-  const rangeError = from > to ? t("dateRangeFromInvalid") : null;
-  const scope = access.dashboardScope();
-  const dashboardQuery = useDashboard(
-    { from, to, actorId: scope.actorId, warehouseIds: scope.warehouseIds, includeProfit: scope.includeProfit },
-    access.ready && !rangeError && Boolean(from && to),
+  const filters = useReportFilters();
+  const range = { from: filters.from, to: filters.to, warehouseId: filters.warehouseId };
+  const needs = needsOf(active);
+  const productsQuery = useProducts(needs.includes("products"));
+  const salesQuery = useSales(needs.includes("sales") && filters.ready, range);
+  const purchasesQuery = usePurchases(needs.includes("purchases") && filters.ready, range);
+  const peopleQuery = usePeople(undefined, needs.includes("people"));
+  const products = useMemo(
+    () =>
+      (productsQuery.data ?? []).filter((product) =>
+        access.canSeeRecord({ module: "products", warehouseId: product.warehouseId, warehouseIds: product.stocks.map((stock) => stock.warehouseId), shared: true }),
+      ),
+    [access, productsQuery.data],
   );
-  const products = (productsQuery.data ?? []).filter((product) =>
-    access.canSeeRecord({ module: "products", warehouseId: product.warehouseId, warehouseIds: product.stocks.map((stock) => stock.warehouseId), shared: true }),
+  const sales = useMemo(
+    () => (salesQuery.data ?? []).filter((row) => access.canSeeRecord({ module: "sales", warehouseId: row.warehouseId, createdById: row.createdById })),
+    [access, salesQuery.data],
   );
-  const sales = (salesQuery.data ?? []).filter((document) =>
-    access.canSeeRecord({ module: "sales", warehouseId: document.warehouseId, createdById: document.createdById }),
+  const purchases = useMemo(
+    () => (purchasesQuery.data ?? []).filter((row) => access.canSeeRecord({ module: "purchases", warehouseId: row.warehouseId, createdById: row.createdById })),
+    [access, purchasesQuery.data],
   );
-  const purchases = (purchasesQuery.data ?? []).filter((document) =>
-    access.canSeeRecord({ module: "purchases", warehouseId: document.warehouseId, createdById: document.createdById }),
-  );
-  const people = peopleQuery.data ?? [];
-  const warehouses = (warehousesQuery.data ?? []).filter((warehouse) => access.allowsWarehouse(warehouse.id));
-  const dashboard = dashboardQuery.data ?? null;
-  const loading = productsQuery.isPending || salesQuery.isPending || purchasesQuery.isPending || peopleQuery.isPending || warehousesQuery.isPending;
+  const people = useMemo(() => peopleQuery.data ?? [], [peopleQuery.data]);
+  const loading = [
+    needs.includes("products") && productsQuery.isPending,
+    needs.includes("sales") && salesQuery.isPending,
+    needs.includes("purchases") && purchasesQuery.isPending,
+    needs.includes("people") && peopleQuery.isPending,
+  ].some(Boolean);
   const error =
-    rangeError ??
     errorText(productsQuery.error, t("couldNotLoadReports")) ??
     errorText(salesQuery.error, t("couldNotLoadReports")) ??
-    errorText(dashboardQuery.error, t("couldNotLoadProfitReport"));
+    errorText(purchasesQuery.error, t("couldNotLoadReports")) ??
+    errorText(peopleQuery.error, t("couldNotLoadReports"));
 
-  const rangedSales = useMemo(
-    () => (from > to ? [] : sales.filter((sale) => inRange(sale.createdAt, from, to))),
-    [sales, from, to],
-  );
-  const rangedPurchases = useMemo(
-    () => (from > to ? [] : purchases.filter((purchase) => inRange(purchase.createdAt, from, to))),
-    [purchases, from, to],
-  );
   const paymentActive = paymentReports.some((item) => item.id === active);
   const reportActive = active as ReportId;
   const table = useMemo(
     () =>
-      paymentActive
-        ? { rows: [], columns: [], empty: "" }
-        : buildReport(reportActive, { products, sales: rangedSales, purchases: rangedPurchases, people, warehouses, dashboard }, t),
-    [dashboard, paymentActive, people, products, purchases, rangedPurchases, rangedSales, reportActive, t, warehouses],
+      paymentActive || ownPage.has(active)
+        ? { rows: [], columns: [], empty: "", exportRows: () => [] }
+        : buildReport(reportActive, { products, sales, purchases, people, warehouseId: filters.warehouseId }, t),
+    [active, filters.warehouseId, paymentActive, people, products, purchases, reportActive, sales, t],
   );
   const activeReportOption = options.find((option) => option.id === active);
   const paymentReportOption = paymentReports.find((option) => option.id === active);
@@ -167,30 +138,14 @@ export function ReportsView() {
         ) : active === "profit" ? (
           <ProfitLossReport />
         ) : active === "alerts" ? (
-          <QuantityAlertReport products={products} warehouses={warehouses} loading={loading} />
+          <QuantityAlertReport products={products} loading={loading} />
         ) : active === "warehouse" ? (
           <WarehouseReport />
         ) : active === "stock" ? (
-          <StockReport products={products} warehouses={warehouses} loading={loading} />
+          <StockReport products={products} loading={loading} />
         ) : (
           <>
-        <div className="flex flex-col gap-3 rounded-lg border border-[#ececec] bg-white p-3 sm:flex-row sm:items-end">
-          <div className="min-w-0 flex-1">
-            <DateRange from={from} to={to} onFrom={setFrom} onTo={setTo} />
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            className="h-10 w-full sm:w-auto"
-            onClick={() => {
-              const range = defaultReportRange();
-              setFrom(range.from);
-              setTo(range.to);
-            }}
-          >
-            {t("resetDates")}
-          </Button>
-        </div>
+            <ReportFilterBar />
         <DataTable
           key={active}
           title={title}
@@ -201,6 +156,9 @@ export function ReportsView() {
           searchPlaceholder={t("searchTopic").replace("{topic}", title)}
           empty={loading ? t("loading") : table.empty}
           columns={table.columns}
+          toolbar={(rows) => (
+            <ReportExports title={title} headers={table.columns.map((column) => String(column.header))} rows={() => table.exportRows(rows)} />
+          )}
         />
           </>
         )}
@@ -209,9 +167,31 @@ export function ReportsView() {
   );
 }
 
-function inRange(createdAt: string, from: string, to: string) {
-  const day = localDay(createdAt);
-  return day >= from && day <= to;
+/** Reports that load and draw everything themselves. */
+const ownPage = new Set<ActiveReport>(["profit", "warehouse", "stock", "alerts"]);
+
+type Source = "products" | "sales" | "purchases" | "people";
+
+/** What each report reads, so opening one does not download the lists of all the others. */
+function needsOf(active: ActiveReport): Source[] {
+  if (active === "alerts" || active === "stock") return ["products"];
+  if (active === "product") return ["products", "sales", "purchases"];
+  if (active === "sale" || active === "product-sales" || active === "top-products" || active === "best-customers") return ["sales"];
+  if (active === "purchase" || active === "product-purchases") return ["purchases"];
+  if (active === "customer") return ["people", "sales"];
+  if (active === "supplier") return ["people", "purchases"];
+  return [];
+}
+
+function lineTotals(documents: Trade[]) {
+  const totals = new Map<string, { qty: number; amount: number }>();
+  for (const line of documents.flatMap((document) => document.lines)) {
+    const current = totals.get(line.productId) ?? { qty: 0, amount: 0 };
+    current.qty += line.qty;
+    current.amount += line.lineTotal;
+    totals.set(line.productId, current);
+  }
+  return totals;
 }
 
 function buildReport(
@@ -221,112 +201,42 @@ function buildReport(
     sales: Trade[];
     purchases: Trade[];
     people: Person[];
-    warehouses: Warehouse[];
-    dashboard: DashboardReport | null;
+    warehouseId: string;
   },
   t: (key: string) => string,
-): { rows: Row[]; columns: DataColumn<Row>[]; empty: string } {
-  if (active === "profit") {
-    const report = data.dashboard;
+): { rows: Row[]; columns: DataColumn<Row>[]; empty: string; exportRows: (rows: Row[]) => string[][] } {
+  if (active === "product") {
+    const sold = lineTotals(data.sales);
+    const bought = lineTotals(data.purchases);
     return textTable(
       t,
-      [
-        { id: "sales", label: t("sales"), amount: report?.sales ?? 0 },
-        { id: "purchases", label: t("purchases"), amount: report?.purchases ?? 0 },
-        { id: "expenses", label: t("expenses"), amount: report?.expenses ?? 0 },
-        { id: "profit", label: t("profit"), amount: report?.profit ?? 0 },
-      ].map((row) => ({ id: row.id, item: row.label, amount: money(row.amount) })),
-      [
-        ["item", "item"],
-        ["amount", "amount"],
-      ],
-      t("noProfitFigures"),
-    );
-  }
-  if (active === "alerts") {
-    return textTable(
-      t,
-      data.products.flatMap((product) => {
-        const lines = product.stocks.filter((stock) => stock.tracked && stock.stockAlert != null && stock.qty <= (stock.stockAlert ?? 0));
-        if (lines.length) {
-          return lines.map((stock) => ({
-            id: `${product.id}-${stock.warehouseId}`,
-            product: product.name,
-            code: product.code,
-            quantity: stock.qty.toFixed(2),
-            alert: (stock.stockAlert ?? 0).toFixed(2),
-          }));
-        }
-        if (product.stockAlert != null && product.totalQty <= product.stockAlert) {
-          return [{ id: product.id, product: product.name, code: product.code, quantity: product.totalQty.toFixed(2), alert: product.stockAlert.toFixed(2) }];
-        }
-        return [];
-      }),
-      [
-        ["product", "product"],
-        ["code", "code"],
-        ["quantity", "quantity"],
-        ["alert", "alert"],
-      ],
-      t("noProductsAtAlertQuantity"),
-    );
-  }
-  if (active === "warehouse") {
-    return textTable(
-      t,
-      data.warehouses.map((warehouse) => {
-        const stocks = data.products.flatMap((product) => product.stocks.filter((stock) => stock.warehouseId === warehouse.id));
-        const qty = stocks.reduce((sum, stock) => sum + stock.qty, 0);
-        return { id: warehouse.id, warehouse: warehouse.name, products: String(stocks.filter((stock) => stock.qty > 0).length), quantity: qty.toFixed(2) };
-      }),
-      [
-        ["warehouse", "warehouse"],
-        ["products", "products"],
-        ["quantity", "quantity"],
-      ],
-      t("noWarehousesYet"),
-    );
-  }
-  if (active === "stock") {
-    return textTable(
-      t,
-      data.products.flatMap((product) =>
-        product.stocks.map((stock) => ({
-          id: `${product.id}-${stock.warehouseId}`,
+      data.products
+        .filter((product) => !data.warehouseId || product.stocks.some((stock) => stock.warehouseId === data.warehouseId))
+        .map((product) => ({
+          id: product.id,
           product: product.name,
           code: product.code,
-          warehouse: stock.warehouseName,
-          quantity: stock.qty.toFixed(2),
+          category: product.category ?? "—",
+          brand: product.brand ?? "—",
+          price: money(product.price),
+          bought: (bought.get(product.id)?.qty ?? 0).toFixed(2),
+          sold: (sold.get(product.id)?.qty ?? 0).toFixed(2),
+          amount: money(sold.get(product.id)?.amount ?? 0),
+          quantity: (data.warehouseId
+            ? (product.stocks.find((stock) => stock.warehouseId === data.warehouseId)?.qty ?? 0)
+            : product.totalQty
+          ).toFixed(2),
         })),
-      ),
-      [
-        ["product", "product"],
-        ["code", "code"],
-        ["warehouse", "warehouse"],
-        ["quantity", "quantity"],
-      ],
-      t("noStockRecordsYet"),
-    );
-  }
-  if (active === "product") {
-    return textTable(
-      t,
-      data.products.map((product) => ({
-        id: product.id,
-        product: product.name,
-        code: product.code,
-        category: product.category ?? "—",
-        brand: product.brand ?? "—",
-        price: money(product.price),
-        quantity: product.totalQty.toFixed(2),
-      })),
       [
         ["product", "product"],
         ["code", "code"],
         ["category", "category"],
         ["brand", "brand"],
         ["price", "price"],
-        ["quantity", "quantity"],
+        ["bought", "purchasedQuantity"],
+        ["sold", "soldQuantity"],
+        ["amount", "soldAmount"],
+        ["quantity", "currentStock"],
       ],
       t("noProductsYet"),
     );
@@ -340,6 +250,13 @@ function buildReport(
   }
   if (active === "customer" || active === "supplier") {
     const role = active === "customer" ? "customer" : "supplier";
+    const totals = new Map<string, { count: number; amount: number }>();
+    for (const document of active === "customer" ? data.sales : data.purchases) {
+      const current = totals.get(document.partyId) ?? { count: 0, amount: 0 };
+      current.count += 1;
+      current.amount += document.grandTotal;
+      totals.set(document.partyId, current);
+    }
     return textTable(
       t,
       data.people
@@ -349,13 +266,17 @@ function buildReport(
           name: person.name,
           phone: person.phone ?? "—",
           email: person.email ?? "—",
+          count: totals.get(person.id)?.count ?? 0,
+          amount: money(totals.get(person.id)?.amount ?? 0),
           due: money(person.due),
         })),
       [
         ["name", "name"],
         ["phone", "phone"],
         ["email", "email"],
-        ["due", "due"],
+        ["count", "documentsCount"],
+        ["amount", "total"],
+        ["due", "currentDue"],
       ],
       active === "customer" ? t("noCustomersYet") : t("noSuppliersYet"),
     );
@@ -407,7 +328,7 @@ function tradeTable(t: (key: string) => string, rows: Trade[], party: "customer"
     t,
     rows.map((row) => ({
       id: row.id,
-      date: row.createdAt.slice(0, 10),
+      date: documentDay(row),
       reference: row.reference,
       party: row.partyName,
       warehouse: row.warehouseName,
@@ -432,7 +353,7 @@ function lineTable(t: (key: string) => string, rows: Trade[], empty: string) {
     rows.flatMap((row) =>
       row.lines.map((line) => ({
         id: `${row.id}-${line.key}`,
-        date: row.createdAt.slice(0, 10),
+        date: documentDay(row),
         reference: row.reference,
         product: line.productName,
         quantity: line.qty.toFixed(2),
@@ -456,12 +377,20 @@ function textTable(t: (key: string) => string, rows: Row[], columns: [string, st
   return {
     rows,
     empty,
+    exportRows: (shown: Row[]) => shown.map((row) => columns.map(([id]) => String(row[id] ?? ""))),
     columns: columns.map(([id, headerKey]) => ({
       id,
       header: t(headerKey),
       sortable: true,
-      sortValue: (row: Row) => row[id] ?? "",
+      sortValue: (row: Row) => sortable(row[id] ?? ""),
       cell: (row: Row) => row[id],
     })),
   };
+}
+
+/** Money and quantities are shown as text, and still have to sort as numbers. */
+function sortable(value: string | number) {
+  if (typeof value === "number") return value;
+  const plain = value.replace(/[$,]/g, "");
+  return plain && !Number.isNaN(Number(plain)) ? Number(plain) : value;
 }

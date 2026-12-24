@@ -1,17 +1,24 @@
+"use client";
+
+import { BrandMark } from "@/components/brand-mark";
 import { CreateStockForm } from "@/components/create-stock-form";
+import { LanguageToggle } from "@/components/language-toggle";
+import { useAppearance } from "@/lib/appearance";
 
 export default function RegisterPage() {
+  const { t } = useAppearance();
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#f4f6fb] px-4 py-10">
-      <section className="w-full max-w-md rounded-2xl border border-[#eef0f6] bg-white p-6 shadow-[0_8px_24px_rgba(15,23,42,0.04)] sm:p-8">
-        <div className="mb-6">
-          <h1 className="text-xl font-semibold text-zinc-800">Register a stock</h1>
-          <p className="mt-1 text-sm text-zinc-400">The business name becomes the subdomain. Sign-in opens there, not on this host.</p>
+    <main className="auth-page">
+      <section className="rise w-full max-w-md rounded-3xl border border-border bg-card p-6 shadow-[0_30px_70px_-40px_rgba(15,23,42,0.45)] sm:p-8">
+        <div className="mb-6 flex items-start justify-between gap-3">
+          <a href="/" aria-label={t("home")}>
+            <BrandMark className="size-11" />
+          </a>
+          <LanguageToggle />
         </div>
+        <h1 className="text-2xl font-bold tracking-tight text-foreground">{t("landFormTitle")}</h1>
+        <p className="mt-1.5 mb-6 text-sm text-muted-foreground">{t("landFormText")}</p>
         <CreateStockForm />
-        <a href="/" className="mt-4 inline-block text-sm text-[var(--theme)] hover:underline">
-          Back to the landing page
-        </a>
       </section>
     </main>
   );

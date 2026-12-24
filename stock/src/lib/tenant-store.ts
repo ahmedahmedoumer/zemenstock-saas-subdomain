@@ -67,44 +67,14 @@ export async function createStockRecords(input: {
       `insert into memberships (id, "userId", "tenantId", role, "createdAt") values ($1, $2, $3, 'owner', now())`,
       [randomUUID(), input.userId, tenantId],
     );
-    await client.query(`alter table banks add column if not exists kind varchar not null default 'bank'`);
-    await client.query(`
-      create table if not exists units (
-        id varchar primary key,
-        "tenantId" varchar,
-        name varchar not null,
-        "shortName" varchar not null,
-        "createdAt" timestamptz not null default now()
-      )
-    `);
-    const warehouseId = randomUUID();
-    await client.query(
-      `insert into warehouses (id, name, phone, email, "tenantId", "createdAt") values ($1, 'Main warehouse', $2, $3, $4, now())`,
-      [warehouseId, input.phone, input.email, tenantId],
-    );
-    await client.query(
-      `insert into banks (id, name, "accountNumber", "openingBalance", kind, "tenantId", "createdAt")
-       values ($1, 'Cash', null, 0, 'cash', $2, now())`,
-      [randomUUID(), tenantId],
-    );
+    // Main Warehouse, the pcs unit, General Category, General Brand, English and the rest. The API's
+    // migrations define what a stock starts with, and this runs in the same transaction as the lines above.
+    await client.query(`select create_tenant_defaults($1, $2, $3)`, [tenantId, input.phone, input.email]);
     await client.query(
       `insert into people (id, role, name, phone, email, "warehouseId", "allWarehouses", owner, "tenantId", "createdAt")
-       values ($1, 'user', $2, $3, $4, $5, true, true, $6, now())`,
-      [randomUUID(), input.stockName, input.phone, input.ownerEmail, warehouseId, tenantId],
-    );
-    await client.query(
-      `insert into people (id, role, name, phone, email, "warehouseId", "allWarehouses", owner, "tenantId", "createdAt")
-       values ($1, 'customer', 'Walk-in customer', null, null, null, false, false, $2, now())`,
-      [randomUUID(), tenantId],
-    );
-    await client.query(
-      `insert into people (id, role, name, phone, email, "warehouseId", "allWarehouses", owner, "tenantId", "createdAt")
-       values ($1, 'supplier', 'General supplier', null, null, null, false, false, $2, now())`,
-      [randomUUID(), tenantId],
-    );
-    await client.query(
-      `insert into units (id, name, "shortName", "tenantId", "createdAt") values ($1, 'Piece', 'pc', $2, now())`,
-      [randomUUID(), tenantId],
+       select $1, 'user', $2, $3, $4, w.id, true, true, w."tenantId", now()
+       from warehouses w where w."tenantId" = $5 order by w."createdAt" limit 1`,
+      [randomUUID(), input.stockName, input.phone, input.ownerEmail, tenantId],
     );
     await client.query("COMMIT");
   } catch (error) {

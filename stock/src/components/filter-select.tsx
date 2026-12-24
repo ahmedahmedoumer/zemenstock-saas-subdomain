@@ -27,7 +27,9 @@ export function FilterSelect({
         onValueChange={(next) => onValueChange(!next || next === "all" ? "" : next)}
       >
         <SelectTrigger className="h-10 w-full max-w-full min-w-0" aria-label={label ?? placeholder}>
-          <SelectValue placeholder={placeholder} />
+          <SelectValue placeholder={placeholder}>
+            {(chosen: string) => (chosen === "all" && emptyLabel ? emptyLabel : (options.find((option) => option.value === chosen)?.label ?? placeholder))}
+          </SelectValue>
         </SelectTrigger>
         <SelectContent>
           {emptyLabel ? <SelectItem value="all">{emptyLabel}</SelectItem> : null}

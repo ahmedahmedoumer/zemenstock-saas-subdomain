@@ -4,6 +4,10 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Component, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { AppAlerts } from "@/components/app-alerts";
+import { ChevronDown, PanelLeft, ScanLine } from "lucide-react";
+import { LanguageToggle } from "@/components/language-toggle";
+import { BrandMark } from "@/components/brand-mark";
+import { PortalSkeleton } from "@/components/portal-skeleton";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -26,8 +30,10 @@ import { navLabel } from "@/lib/i18n";
 import { scopeTelegramHref } from "@/lib/telegram";
 import { isNavActive, mobileTabs, visiblePrimaryNav, type NavItem } from "@/lib/navigation";
 import { childNav } from "@/lib/section-nav";
-import { money } from "@/lib/api";
-import { useAdjustments, useProductions, useProducts, usePurchases, useSales, useTransfers } from "@/lib/queries";
+import { useQuery } from "@tanstack/react-query";
+import { getCompanySettings, money } from "@/lib/api";
+import { useAdjustments, useProductions, useProducts, usePurchasesPage, useSalesPage, useTransfers } from "@/lib/queries";
+import { presetRange } from "@/lib/report-range";
 import type { SystemSettings } from "@/lib/preferences";
 
 type BoundaryProps = { children: ReactNode; fallback: ReactNode };
@@ -57,124 +63,148 @@ export function Renderer({ children }: { children: ReactNode }) {
   const visibleNav = visiblePrimaryNav().filter((item) => access.canOpenAny(item.modules));
   const [attempt, setAttempt] = useState(0);
   const [hoveredNav, setHoveredNav] = useState<string | null>(null);
+  const [opened, setOpened] = useState<string | null | undefined>(undefined);
   const [hydrated, setHydrated] = useState(false);
-  const hoveredItem = visibleNav.find((item) => item.href === hoveredNav);
+  const hoveredItem = sidebarOpen ? undefined : visibleNav.find((item) => item.href === hoveredNav);
   const hoveredChildren = hoveredItem ? childNav(hoveredItem.href) : undefined;
+  const activeHref = visibleNav.find((item) => isNavActive(item.href, pathname))?.href ?? null;
+  // The section of the open page is unfolded until the person folds it or opens another one.
+  const unfolded = opened === undefined ? activeHref : opened;
+
+  const { offerLanguage } = useAppearance();
+  const companySettings = useQuery({ queryKey: ["company-settings"], queryFn: getCompanySettings, staleTime: 10 * 60_000, enabled: access.ready }).data;
+  const companyLanguage = companySettings?.language;
+  useEffect(() => {
+    if (companyLanguage) offerLanguage(companyLanguage);
+  }, [companyLanguage, offerLanguage]);
 
   useEffect(() => setHydrated(true), []);
-  if (!hydrated) {
-    return (
-      <div className="flex h-screen items-center justify-center bg-background" suppressHydrationWarning>
-        <p className="text-sm text-zinc-400" suppressHydrationWarning>
-          Loading...
-        </p>
-      </div>
-    );
-  }
+  useEffect(() => setOpened(undefined), [activeHref]);
+  if (!hydrated) return <PortalSkeleton />;
 
   return (
-    <div className="flex h-screen overflow-hidden bg-background text-foreground">
+    <div className="flex h-dvh overflow-hidden bg-background text-foreground">
       <NavigationProgress />
       <AppAlerts />
       <div
-        className={`${sidebarOpen ? "md:block" : ""} relative z-30 hidden h-full w-[148px] shrink-0`}
+        className={`relative z-30 hidden h-full shrink-0 transition-[width] duration-200 ease-out md:block ${sidebarOpen ? "w-60" : "w-[4.5rem]"}`}
         onMouseLeave={() => setHoveredNav(null)}
       >
-      <aside
-        className="flex h-full w-full flex-col border-r border-[#e8e8e8] dark:border-white/10"
-        style={{ backgroundColor: "var(--sidebar-bg)", color: "var(--sidebar-text)" }}
-      >
-        <div className="flex h-16 shrink-0 items-center justify-center border-b border-[#e8e8e8] px-3 dark:border-white/10">
-          <BrandLogo settings={settings} label={t("home")} />
-        </div>
-        <nav className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
-          {visibleNav.map((item) => {
-            const active = isNavActive(item.href, pathname);
-            const children = childNav(item.href);
-            const open = hoveredNav === item.href;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                aria-current={active ? "page" : undefined}
-                aria-expanded={children ? open : undefined}
-                onMouseEnter={() => setHoveredNav(children ? item.href : null)}
-                className={`relative flex min-h-[108px] flex-col items-center justify-center gap-2.5 border-b border-black/5 border-l-4 px-2 py-4 text-center text-[13px] font-normal leading-snug transition duration-150 hover:bg-[color-mix(in_srgb,var(--theme)_16%,transparent)] hover:text-[var(--theme)] ${
-                  active || open ? "border-l-[var(--theme)] bg-[color-mix(in_srgb,var(--theme)_16%,var(--sidebar-bg))] text-[var(--theme)]" : "border-l-transparent"
-                }`}
-              >
-                <i className={`nav-icon ${item.icon}`} aria-hidden="true" />
-                {navLabel(language, item.href, item.label, strings)}
-                {children ? (
-                  <span
-                    aria-hidden="true"
-                    className={`pointer-events-none absolute right-0 bottom-0 h-0 w-0 border-b-[18px] border-l-[18px] border-b-[var(--theme)] border-l-transparent ${open ? "opacity-100" : "opacity-0"}`}
-                  />
-                ) : null}
-              </Link>
-            );
-          })}
-        </nav>
-      </aside>
-      {hoveredItem && hoveredChildren ? (
-        <div className="absolute inset-y-0 left-full flex w-56 flex-col border-r border-[#e8e8e8] bg-white text-[#4a4a4a] shadow-[8px_0_24px_rgba(15,23,42,0.06)] dark:border-white/10 dark:bg-[#171a22] dark:text-zinc-100">
-          <div className="flex h-16 shrink-0 items-center border-b border-[#e8e8e8] px-5 text-[15px] font-semibold text-[#332e38] dark:border-white/10 dark:text-zinc-100">
-            {navLabel(language, hoveredItem.href, hoveredItem.label, strings)}
+        <aside
+          className="flex h-full w-full flex-col overflow-hidden border-r border-border"
+          style={{ backgroundColor: "var(--sidebar-bg)", color: "var(--sidebar-text)" }}
+        >
+          <div className={`flex h-16 shrink-0 items-center gap-2.5 ${sidebarOpen ? "px-4" : "justify-center px-2"}`}>
+            <BrandLogo settings={settings} label={t("home")} />
+            {sidebarOpen && !settings.logo ? <span className="truncate text-[15px] font-bold">{companySettings?.company || settings.company || "Zemen Stock"}</span> : null}
           </div>
-          <nav className="min-h-0 flex-1 overflow-y-auto py-2" aria-label={navLabel(language, hoveredItem.href, hoveredItem.label, strings)}>
-            <Suspense fallback={null}>
-              <SectionTree nodes={hoveredChildren} variant="menu" onNavigate={() => setHoveredNav(null)} />
-            </Suspense>
+          <nav aria-label={t("apps")} className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain px-2.5 pt-1 pb-4">
+            {visibleNav.map((item) => {
+              const active = item.href === activeHref;
+              const children = childNav(item.href);
+              const open = sidebarOpen && Boolean(children) && unfolded === item.href;
+              const label = navLabel(language, item.href, item.label, strings);
+              return (
+                <div key={item.href}>
+                  <div
+                    className={`group/nav relative flex items-center rounded-xl transition-colors duration-150 ${
+                      active
+                        ? "bg-[color-mix(in_srgb,var(--theme)_13%,transparent)] font-semibold text-[var(--theme)]"
+                        : "hover:bg-[color-mix(in_srgb,var(--theme)_7%,transparent)] hover:text-[var(--theme)]"
+                    }`}
+                  >
+                    <Link
+                      href={item.href}
+                      title={sidebarOpen ? undefined : label}
+                      aria-label={sidebarOpen ? undefined : label}
+                      aria-current={active ? "page" : undefined}
+                      onMouseEnter={() => setHoveredNav(children ? item.href : null)}
+                      onClick={() => setHoveredNav(null)}
+                      className={`flex min-w-0 flex-1 items-center gap-3 py-2 text-[13px] leading-snug ${sidebarOpen ? "pl-3" : "justify-center"}`}
+                    >
+                      <i className={`tab-icon shrink-0 ${item.icon}`} aria-hidden="true" />
+                      {sidebarOpen ? <span className="truncate">{label}</span> : null}
+                    </Link>
+                    {sidebarOpen && children ? (
+                      <button
+                        type="button"
+                        aria-label={label}
+                        aria-expanded={open}
+                        onClick={() => setOpened(open ? null : item.href)}
+                        className="flex size-9 shrink-0 items-center justify-center rounded-xl opacity-60 transition hover:opacity-100"
+                      >
+                        <ChevronDown className={`size-4 transition-transform duration-200 ${open ? "rotate-180" : ""}`} aria-hidden="true" />
+                      </button>
+                    ) : null}
+                  </div>
+                  {open && children ? (
+                    <div className="unfold ml-5 border-l border-border pl-1.5">
+                      <Suspense fallback={null}>
+                        <SectionTree nodes={children} variant="menu" />
+                      </Suspense>
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
           </nav>
-        </div>
-      ) : null}
+        </aside>
+        {hoveredItem && hoveredChildren ? (
+          <div className="absolute inset-y-0 left-full flex w-60 flex-col border-r border-border bg-card text-foreground shadow-[12px_0_30px_-12px_rgba(15,23,42,0.18)]">
+            <div className="flex h-16 shrink-0 items-center px-5 text-[15px] font-semibold">
+              {navLabel(language, hoveredItem.href, hoveredItem.label, strings)}
+            </div>
+            <nav className="min-h-0 flex-1 overflow-y-auto px-2 pb-4" aria-label={navLabel(language, hoveredItem.href, hoveredItem.label, strings)}>
+              <Suspense fallback={null}>
+                <SectionTree nodes={hoveredChildren} variant="menu" onNavigate={() => setHoveredNav(null)} />
+              </Suspense>
+            </nav>
+          </div>
+        ) : null}
       </div>
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="z-40 flex h-16 shrink-0 items-center justify-between border-b border-[#eef0f6] bg-white px-4 dark:border-white/10 dark:bg-[#12151c]">
-          <div className="flex items-center gap-3">
+        <header className="z-20 flex h-16 shrink-0 items-center justify-between gap-3 border-b border-border bg-card px-4 md:px-6">
+          <div className="flex min-w-0 items-center gap-3">
             <Button
               type="button"
               variant="ghost"
-              size="icon"
-              className="hidden text-zinc-500 md:inline-flex"
+              size="icon-lg"
+              className="-ml-2 hidden text-muted-foreground md:inline-flex"
               aria-label={sidebarOpen ? t("hideSidebar") : t("showSidebar")}
+              aria-expanded={sidebarOpen}
               onClick={() => setSidebarOpen((value) => !value)}
             >
-              <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8">
-                <path d="M4 7h16M4 12h16M4 17h16" />
-              </svg>
+              <PanelLeft className="size-5" />
             </Button>
-            <span className={sidebarOpen ? "md:hidden" : ""}>
+            <span className="md:hidden">
               <BrandLogo settings={settings} label={t("home")} />
             </span>
+            {activeHref ? (
+              <p className="truncate text-[15px] font-semibold max-md:hidden">
+                {navLabel(language, activeHref, visibleNav.find((item) => item.href === activeHref)?.label ?? "", strings)}
+              </p>
+            ) : null}
           </div>
-          <div className="flex items-center gap-3 text-[color-mix(in_srgb,var(--theme)_45%,white)]">
+          <div className="flex shrink-0 items-center gap-1.5 text-muted-foreground sm:gap-2">
             {access.canOpen("sales") ? (
               <Link
                 href="/pos"
-                className="rounded-full border border-[var(--theme)] px-4 py-1.5 text-sm font-semibold text-[var(--theme)] hover:bg-[color-mix(in_srgb,var(--theme)_10%,white)]"
+                className="mr-1 inline-flex h-9 items-center gap-2 rounded-xl bg-[var(--theme)] px-3.5 text-sm font-semibold text-white transition hover:bg-[color-mix(in_srgb,var(--theme)_86%,black)]"
               >
-                {t("pos")}
+                <ScanLine className="size-4" aria-hidden="true" /> {t("pos")}
               </Link>
             ) : null}
             <NotificationsMenu title={t("notifications")} empty={t("noNotifications")} />
-            <HeaderGlyph label={t("apps")}>
-              <path d="M5 5h4v4H5zM15 5h4v4h-4zM5 15h4v4H5zM15 15h4v4h-4z" />
-            </HeaderGlyph>
             <FullscreenButton enterLabel={t("fullscreen")} exitLabel={t("exitFullscreen")} />
             <ThemeMenu />
             <LanguageMenu />
             <ProfileMenu />
-            <span className="hidden h-8 w-8 items-center justify-center rounded-full bg-[var(--theme)] text-white sm:flex">
-              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor" aria-hidden="true">
-                <path d="M12 2l1.6 5.2L19 9l-5.4 1.8L12 16l-1.6-5.2L5 9l5.4-1.8L12 2z" />
-              </svg>
-            </span>
           </div>
         </header>
         <main className="page-frame min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-4 pb-24 md:p-6 md:pb-6">
           <PageGuard>
             <ResponsiveTables>
+            <div key={pathname} className="page-enter">
             <ContentBoundary
               key={`${pathname}:${attempt}`}
               fallback={
@@ -189,24 +219,13 @@ export function Renderer({ children }: { children: ReactNode }) {
             >
               {children}
             </ContentBoundary>
+            {settings.footer ? (
+              <p className="mt-8 text-center text-xs text-muted-foreground max-md:hidden">{settings.footer}</p>
+            ) : null}
+            </div>
             </ResponsiveTables>
           </PageGuard>
         </main>
-        <footer className="hidden shrink-0 items-center gap-3 border-t border-[#e4e6ee] bg-[#e7e9ee] px-4 py-3 text-sm text-zinc-600 md:flex dark:border-white/10 dark:bg-[#12151c] dark:text-zinc-300">
-          {settings.logo ? (
-            <img src={settings.logo} alt="" className="max-h-9 max-w-[120px] object-contain" />
-          ) : (
-            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--theme)] text-white">
-              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor" aria-hidden="true">
-                <path d="M12 3l2.2 6.2L21 12l-6.8 2.8L12 21l-2.2-6.2L3 12l6.8-2.8L12 3z" />
-              </svg>
-            </span>
-          )}
-          <div>
-            <p className="font-medium text-zinc-700 dark:text-zinc-100" suppressHydrationWarning>{settings.company || "ZemenStock"}</p>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400" suppressHydrationWarning>{settings.footer || "© 2026 Developed by ZemenStock. All rights reserved"}</p>
-          </div>
-        </footer>
       </div>
       {access.ready && access.inPackage("ai") ? <AssistantButton /> : null}
       <MobileTabs pathname={pathname} items={visibleNav} />
@@ -225,13 +244,15 @@ export function NotificationsMenu({ title, empty }: { title: string; empty: stri
   const canAdjustment = access.canOpen("adjustment");
   const canProduction = access.canOpen("production");
   const canProducts = access.canOpen("products");
-  const products = useProducts();
-  // A module the package leaves out has nothing to follow up on.
-  const sales = useSales(canSales);
-  const purchases = usePurchases(canPurchases);
-  const transfers = useTransfers(canTransfer);
-  const adjustments = useAdjustments();
-  const productions = useProductions(canProduction);
+  const products = useProducts(canProducts);
+  // The bell shows what is new, so it reads one short page of each list and not the whole history.
+  const newest = { page: 1, limit: 20 };
+  const sales = useSalesPage(newest, canSales);
+  const purchases = usePurchasesPage(newest, canPurchases);
+  const recent = { from: presetRange("month").from };
+  const transfers = useTransfers(canTransfer, recent);
+  const adjustments = useAdjustments(recent, canAdjustment);
+  const productions = useProductions(canProduction, recent);
 
   useEffect(() => {
     if (!open) return;
@@ -273,7 +294,7 @@ export function NotificationsMenu({ title, empty }: { title: string; empty: stri
     }
   }
   if (canSales) {
-    for (const sale of sales.data ?? []) {
+    for (const sale of sales.data?.items ?? []) {
       items.push({
         href: `/sales/${sale.id}`,
         title: sale.reference,
@@ -283,7 +304,7 @@ export function NotificationsMenu({ title, empty }: { title: string; empty: stri
     }
   }
   if (canPurchases) {
-    for (const purchase of purchases.data ?? []) {
+    for (const purchase of purchases.data?.items ?? []) {
       items.push({
         href: `/purchases/${purchase.id}`,
         title: purchase.reference,
@@ -331,7 +352,7 @@ export function NotificationsMenu({ title, empty }: { title: string; empty: stri
         aria-label={title}
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
-        className="relative inline-flex h-9 w-9 items-center justify-center rounded-full text-zinc-500 hover:bg-zinc-100"
+        className="relative inline-flex size-9 items-center justify-center rounded-xl transition-colors hover:bg-muted hover:text-foreground"
       >
         <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
           <path d="M6 16V10a6 6 0 1 1 12 0v6l1.5 2H4.5L6 16z" />
@@ -344,13 +365,13 @@ export function NotificationsMenu({ title, empty }: { title: string; empty: stri
         ) : null}
       </button>
       {open ? (
-        <div className="absolute right-0 z-50 mt-2 w-80 overflow-hidden rounded-xl border border-zinc-200 bg-white text-left text-zinc-700 shadow-lg">
+        <div className="absolute right-0 z-50 pop-in mt-2 w-[min(20rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-border bg-popover text-left text-popover-foreground shadow-xl">
           <p className="border-b border-zinc-100 px-3 py-2 text-sm font-medium">{title}</p>
           {items.length ? (
             <ul className="max-h-80 overflow-auto">
               {items.slice(0, 20).map((item, index) => (
                 <li key={`${item.href}-${item.title}-${index}`}>
-                  <Link href={item.href} onClick={() => setOpen(false)} className="block px-3 py-2 hover:bg-zinc-50">
+                  <Link href={item.href} onClick={() => setOpen(false)} className="block px-3 py-2.5 transition-colors hover:bg-muted">
                     <p className="text-sm font-medium">{item.title}</p>
                     <p className="text-xs text-zinc-500">{item.detail}</p>
                   </Link>
@@ -368,15 +389,11 @@ export function NotificationsMenu({ title, empty }: { title: string; empty: stri
 
 function BrandLogo({ settings, label }: { settings: SystemSettings; label: string }) {
   return (
-    <Link href="/" className="flex h-12 max-w-[124px] items-center justify-center" aria-label={label}>
+    <Link href="/" className="flex h-12 max-w-[150px] items-center justify-center" aria-label={label}>
       {settings.logo ? (
-        <img src={settings.logo} alt={settings.company || label} className="max-h-12 max-w-[124px] object-contain" />
+        <img src={settings.logo} alt={settings.company || label} className="max-h-11 max-w-[150px] object-contain" />
       ) : (
-        <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--theme)] text-white shadow-sm">
-          <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor" aria-hidden="true">
-            <path d="M12 3l2.2 6.2L21 12l-6.8 2.8L12 21l-2.2-6.2L3 12l6.8-2.8L12 3z" />
-          </svg>
-        </span>
+        <BrandMark />
       )}
     </Link>
   );
@@ -393,7 +410,7 @@ function MobileTabs({ pathname, items }: { pathname: string; items: NavItem[] })
     <>
       <nav
         aria-label="Primary"
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-[#e8e8e8] bg-white pb-[env(safe-area-inset-bottom)] md:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
       >
         <div className="grid h-16" style={{ gridTemplateColumns: `repeat(${Math.max(visibleTabs.length + 1, 1)}, minmax(0, 1fr))` }}>
           {visibleTabs.map((item) => {
@@ -403,7 +420,7 @@ function MobileTabs({ pathname, items }: { pathname: string; items: NavItem[] })
                 key={item.href}
                 href={item.href}
                 aria-current={active ? "page" : undefined}
-                className="flex min-w-0 flex-col items-center justify-center gap-1 px-1 text-[13px] leading-none"
+                className="flex min-w-0 flex-col items-center justify-center gap-1 px-1 text-[12px] leading-none transition-colors"
                 style={{ color: active ? "var(--theme)" : "var(--muted-foreground)" }}
               >
                 <i className={`tab-icon ${item.icon}`} aria-hidden="true" />
@@ -434,6 +451,9 @@ function MobileTabs({ pathname, items }: { pathname: string; items: NavItem[] })
           </SheetHeader>
           <ScrollArea className="max-h-[62vh] px-4 pb-4">
             <div className="space-y-1">
+              <div className="mb-2 flex items-center justify-between rounded-lg bg-muted px-3 py-2.5 text-[13px]">
+                {t("language")} <LanguageToggle />
+              </div>
               {moreItems.map((item) => {
                 const active = isNavActive(item.href, pathname);
                 return (
@@ -479,7 +499,7 @@ function FullscreenButton({ enterLabel, exitLabel }: { enterLabel: string; exitL
       type="button"
       aria-label={label}
       title={label}
-      className="hidden h-8 w-8 items-center justify-center sm:flex"
+      className="hidden size-9 items-center justify-center rounded-xl transition-colors hover:bg-muted hover:text-foreground sm:flex"
       onClick={() => {
         if (!document.fullscreenEnabled) return;
         if (document.fullscreenElement) void document.exitFullscreen();
@@ -511,7 +531,7 @@ function ThemeMenu() {
       type="button"
       aria-label={t("theme")}
       title={title}
-      className="hidden h-8 w-8 items-center justify-center sm:flex"
+      className="hidden size-9 items-center justify-center rounded-xl transition-colors hover:bg-muted hover:text-foreground sm:flex"
       onClick={() => setColorMode(next.id)}
     >
       <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.6">
@@ -555,7 +575,7 @@ function LanguageMenu() {
 
   return (
     <div className="relative">
-      <button type="button" aria-label={t("language")} className="hidden h-8 w-8 items-center justify-center sm:flex" onClick={() => setOpen((value) => !value)}>
+      <button type="button" aria-label={t("language")} className="hidden size-9 items-center justify-center rounded-xl transition-colors hover:bg-muted hover:text-foreground sm:flex" onClick={() => setOpen((value) => !value)}>
         <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.6">
           <circle cx="12" cy="12" r="8" />
           <path d="M4 12h16M12 4c2.2 2.4 2.2 13.6 0 16M12 4c-2.2 2.4-2.2 13.6 0 16" />
@@ -629,7 +649,7 @@ export function ProfileMenu() {
       <DropdownMenu open={open} onOpenChange={setOpen}>
         <DropdownMenuTrigger
           aria-label={t("profile")}
-          className="flex h-8 w-8 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--theme)_14%,white)] text-xs font-semibold text-[var(--theme)] outline-none"
+          className="flex size-9 items-center justify-center rounded-xl bg-[color-mix(in_srgb,var(--theme)_14%,var(--card))] text-xs font-semibold text-[var(--theme)] outline-none"
         >
           {ready ? initials(name) : "ZS"}
         </DropdownMenuTrigger>
@@ -884,15 +904,5 @@ export function NavigationProgress() {
     <div className="pointer-events-none fixed inset-x-0 top-0 z-[80] h-[3px] bg-[color-mix(in_srgb,var(--theme)_14%,white)]">
       <div className="h-full bg-[var(--theme)] transition-[width] duration-200 ease-out" style={{ width: `${width}%` }} />
     </div>
-  );
-}
-
-function HeaderGlyph({ children, label }: { children: ReactNode; label: string }) {
-  return (
-    <span className="hidden h-8 w-8 items-center justify-center sm:flex" title={label}>
-      <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.6">
-        {children}
-      </svg>
-    </span>
   );
 }

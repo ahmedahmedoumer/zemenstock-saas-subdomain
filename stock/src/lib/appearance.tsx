@@ -9,6 +9,8 @@ import { defaultSystemSettings, readSystemSettings, settingsEvent, type SystemSe
 const languageKey = "zemen-language";
 const colorModeKey = "zemen-color-mode";
 const languageCookie = "zemen-language";
+/** Set once a person picks a language here. Until then the language of the stock is used. */
+const languageChosenKey = "zemen-language-chosen";
 
 export type ColorMode = "light" | "dark" | "system";
 
@@ -16,6 +18,8 @@ type Appearance = {
   settings: SystemSettings;
   language: Language;
   setLanguage: (next: Language) => void;
+  /** The language the stock is set to. It never replaces one the person picked. */
+  offerLanguage: (next: Language) => void;
   colorMode: ColorMode;
   setColorMode: (next: ColorMode) => void;
   resolvedTheme: "light" | "dark";
@@ -62,6 +66,8 @@ export function AppearanceProvider({
 
   useEffect(() => {
     const storedLanguage = normalizeLanguage(localStorage.getItem(languageKey) || startLanguage);
+    // Before the stock had a language of its own, only a choice could have made it something else.
+    if (storedLanguage !== "en") localStorage.setItem(languageChosenKey, "1");
     localStorage.setItem(languageKey, storedLanguage);
     writeLanguageCookie(storedLanguage);
     if (storedLanguage !== language) setLanguageState(storedLanguage);
@@ -103,11 +109,11 @@ export function AppearanceProvider({
     root.lang = language === "am" ? "am" : language;
     root.dataset.lang = language;
     if (resolvedTheme === "dark") {
-      root.style.setProperty("--background", "#0f1218");
+      root.style.setProperty("--background", "#0e1016");
       root.style.setProperty("--foreground", "#e8ecf4");
     } else {
-      root.style.setProperty("--background", "#f4f6fb");
-      root.style.setProperty("--foreground", "#4a4a4a");
+      root.style.setProperty("--background", "#f6f7fb");
+      root.style.setProperty("--foreground", "#30323d");
     }
   }, [language, resolvedTheme, settings]);
 
@@ -135,6 +141,15 @@ export function AppearanceProvider({
   const setLanguage = useCallback((next: Language) => {
     const code = normalizeLanguage(next);
     localStorage.setItem(languageKey, code);
+    localStorage.setItem(languageChosenKey, "1");
+    writeLanguageCookie(code);
+    setLanguageState(code);
+  }, []);
+
+  const offerLanguage = useCallback((next: Language) => {
+    if (localStorage.getItem(languageChosenKey) === "1") return;
+    const code = normalizeLanguage(next);
+    localStorage.setItem(languageKey, code);
     writeLanguageCookie(code);
     setLanguageState(code);
   }, []);
@@ -149,6 +164,7 @@ export function AppearanceProvider({
       settings,
       language,
       setLanguage,
+      offerLanguage,
       colorMode,
       setColorMode,
       resolvedTheme,
@@ -165,7 +181,7 @@ export function AppearanceProvider({
         return translated;
       },
     }),
-    [colorMode, language, resolvedTheme, setColorMode, setLanguage, settings, sidebarOpen, strings],
+    [colorMode, language, resolvedTheme, setColorMode, setLanguage, offerLanguage, settings, sidebarOpen, strings],
   );
 
   return <AppearanceContext.Provider value={value}>{children}</AppearanceContext.Provider>;

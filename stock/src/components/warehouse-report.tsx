@@ -1,31 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Pie, PieChart, Sector, type PieSectorShapeProps } from "recharts";
-import { DataTable, FileIcon, ToolbarButton } from "@/components/data-table";
-import { FilterSelect } from "@/components/filter-select";
+import { DataTable } from "@/components/data-table";
+import { ReportExports, ReportFilterBar } from "@/components/report-filters";
 import { ChartContainer, ChartTooltip, type ChartConfig } from "@/components/ui/chart";
 import { PurchasesIcon, PurchasesReturnIcon, SalesIcon, SalesReturnIcon } from "@/components/icons";
 import {
-  Expense,
   Quotation,
   StockReturn,
   Trade,
   Warehouse,
-  getExpenses,
-  getProducts,
-  getPurchases,
-  getQuotations,
-  getReturns,
-  getSales,
-  getWarehouses,
   money,
   type Product,
 } from "@/lib/api";
 import { useAccess } from "@/lib/access";
 import { useAppearance } from "@/lib/appearance";
-import { printTable } from "@/lib/export";
+import { errorText, useExpenses, useProducts, usePurchases, useQuotations, useReturns, useSales, useWarehouses } from "@/lib/queries";
+import { dayOf, documentDay, useReportFilters } from "@/lib/report-range";
 
 const tabs = [
   { id: "quotations", labelKey: "quotations" },
@@ -53,72 +46,58 @@ const pieColors = ["#7c5cfc", "#c4b5fd", "#5b2cdb", "#ddd6fe", "#a78bfa"];
 export function WarehouseReport() {
   const { t } = useAppearance();
   const access = useAccess();
-  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [sales, setSales] = useState<Trade[]>([]);
-  const [purchases, setPurchases] = useState<Trade[]>([]);
-  const [saleReturns, setSaleReturns] = useState<StockReturn[]>([]);
-  const [purchaseReturns, setPurchaseReturns] = useState<StockReturn[]>([]);
-  const [quotations, setQuotations] = useState<Quotation[]>([]);
-  const [expenses, setExpenses] = useState<Expense[]>([]);
-  const [warehouseId, setWarehouseId] = useState("");
   const [tab, setTab] = useState<TabId>("quotations");
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    Promise.all([
-      getWarehouses(),
-      getProducts(),
-      getSales(),
-      getPurchases(),
-      getReturns("sale"),
-      getReturns("purchase"),
-      getQuotations(),
-      getExpenses(),
-    ])
-      .then(([warehouseRows, productRows, saleRows, purchaseRows, saleReturnRows, purchaseReturnRows, quotationRows, expenseRows]) => {
-        setWarehouses(warehouseRows);
-        setProducts(productRows);
-        setSales(saleRows);
-        setPurchases(purchaseRows);
-        setSaleReturns(saleReturnRows);
-        setPurchaseReturns(purchaseReturnRows);
-        setQuotations(quotationRows);
-        setExpenses(expenseRows);
-        setError(null);
-      })
-      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : t("couldNotLoadWarehouseReport")))
-      .finally(() => setLoading(false));
-  }, []);
-
-  const matches = (id: string) => !warehouseId || id === warehouseId;
+  const { from, to, warehouseId, ready } = useReportFilters();
+  const range = { from, to, warehouseId };
+  const warehousesQuery = useWarehouses();
+  const productsQuery = useProducts();
+  const salesQuery = useSales(ready, range);
+  const purchasesQuery = usePurchases(ready, range);
+  const saleReturnsQuery = useReturns("sale", ready, range);
+  const purchaseReturnsQuery = useReturns("purchase", ready, range);
+  const quotationsQuery = useQuotations(range, ready);
+  const expensesQuery = useExpenses(range, ready);
+  const listQuery = {
+    quotations: quotationsQuery,
+    sales: salesQuery,
+    "sale-returns": saleReturnsQuery,
+    "purchase-returns": purchaseReturnsQuery,
+    expenses: expensesQuery,
+  }[tab];
+  const loading = listQuery.isPending;
+  const queries = [warehousesQuery, productsQuery, salesQuery, purchasesQuery, saleReturnsQuery, purchaseReturnsQuery, quotationsQuery, expensesQuery];
+  const error = errorText(queries.find((query) => query.error)?.error ?? null, t("couldNotLoadWarehouseReport"));
+  const warehouses = warehousesQuery.data ?? [];
+  const products = productsQuery.data ?? [];
+  const quotations = quotationsQuery.data ?? [];
+  const expenses = expensesQuery.data ?? [];
   const allowedWarehouses = warehouses.filter((warehouse) => access.allowsWarehouse(warehouse.id));
-  const scopedSales = sales.filter((row) => matches(row.warehouseId) && access.canSeeRecord({ module: "sales", warehouseId: row.warehouseId, createdById: row.createdById }));
-  const scopedPurchases = purchases.filter(
-    (row) => matches(row.warehouseId) && access.canSeeRecord({ module: "purchases", warehouseId: row.warehouseId, createdById: row.createdById }),
+  const scopedSales = (salesQuery.data ?? []).filter((row) => access.canSeeRecord({ module: "sales", warehouseId: row.warehouseId, createdById: row.createdById }));
+  const scopedPurchases = (purchasesQuery.data ?? []).filter(
+    (row) => access.canSeeRecord({ module: "purchases", warehouseId: row.warehouseId, createdById: row.createdById }),
   );
-  const scopedSaleReturns = saleReturns.filter(
-    (row) => matches(row.warehouseId) && access.canSeeRecord({ module: "sales-return", warehouseId: row.warehouseId, createdById: row.createdById }),
+  const scopedSaleReturns = (saleReturnsQuery.data ?? []).filter(
+    (row) => access.canSeeRecord({ module: "sales-return", warehouseId: row.warehouseId, createdById: row.createdById }),
   );
-  const scopedPurchaseReturns = purchaseReturns.filter(
-    (row) => matches(row.warehouseId) && access.canSeeRecord({ module: "purchase-return", warehouseId: row.warehouseId, createdById: row.createdById }),
+  const scopedPurchaseReturns = (purchaseReturnsQuery.data ?? []).filter(
+    (row) => access.canSeeRecord({ module: "purchase-return", warehouseId: row.warehouseId, createdById: row.createdById }),
   );
 
-  const rows = useMemo(() => {
+  const rows = listRows();
+  function listRows(): ActivityRow[] {
     if (tab === "quotations") {
       return quotations
-        .filter((row) => matches(row.warehouseId) && access.canSeeRecord({ module: "quotations", warehouseId: row.warehouseId, createdById: row.createdById }))
+        .filter((row) => access.canSeeRecord({ module: "quotations", warehouseId: row.warehouseId, createdById: row.createdById }))
         .map(quotationRow);
     }
     if (tab === "sales") return scopedSales.map((row) => tradeRow(row, "sale", t));
     if (tab === "sale-returns") return scopedSaleReturns.map((row) => returnRow(row, "sale", t));
     if (tab === "purchase-returns") return scopedPurchaseReturns.map((row) => returnRow(row, "purchase", t));
     return expenses
-      .filter((row) => matches(row.warehouseId) && access.canSeeRecord({ module: "expenses", warehouseId: row.warehouseId, createdById: row.createdById }))
+      .filter((row) => access.canSeeRecord({ module: "expenses", warehouseId: row.warehouseId, createdById: row.createdById }))
       .map((row) => ({
         id: row.id,
-        date: (row.date ?? row.createdAt).slice(0, 10),
+        date: row.date ?? dayOf(row.createdAt),
         reference: row.reference,
         href: "/expenses",
         party: row.categoryName,
@@ -126,25 +105,17 @@ export function WarehouseReport() {
         total: row.amount,
         status: row.paymentMethod === "bank" ? row.bankName ?? t("bank") : t("cash"),
       }));
-  }, [access, expenses, quotations, scopedPurchaseReturns, scopedSaleReturns, scopedSales, t, tab, warehouseId]);
+  }
 
   const partyHeader = tab === "purchase-returns" ? t("supplier") : tab === "expenses" ? t("category") : t("customer");
   const totalHeader = tab === "expenses" ? t("amount") : t("grandTotal");
   const headers = [t("date"), t("reference"), partyHeader, t("warehouse"), totalHeader, t("status")];
-  const shares = useMemo(() => warehouseShares(allowedWarehouses, products), [allowedWarehouses, products]);
+  const shares = warehouseShares(allowedWarehouses.filter((warehouse) => !warehouseId || warehouse.id === warehouseId), products);
 
   return (
     <div className="space-y-4">
       {error ? <p className="text-sm text-rose-500">{error}</p> : null}
-      <FilterSelect
-        label={t("warehouse")}
-        value={warehouseId}
-        onValueChange={setWarehouseId}
-        emptyLabel={t("allWarehousesTitle")}
-        placeholder={t("allWarehousesTitle")}
-        className="mx-auto w-full max-w-xl"
-        options={allowedWarehouses.map((warehouse) => ({ value: warehouse.id, label: warehouse.name }))}
-      />
+      <ReportFilterBar />
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <CountCard icon={<SalesIcon />} label={t("sales")} value={scopedSales.length} />
         <CountCard icon={<PurchasesIcon />} label={t("purchases")} value={scopedPurchases.length} />
@@ -207,18 +178,11 @@ export function WarehouseReport() {
             },
           ]}
           toolbar={(visible) => (
-            <ToolbarButton
-              tone="green"
-              onClick={() =>
-                printTable(
-                  t("warehouseReport"),
-                  headers,
-                  visible.map((row) => [row.date, row.reference, row.party, row.warehouse, row.total.toFixed(2), row.status]),
-                )
-              }
-            >
-              <FileIcon /> {t("pdf")}
-            </ToolbarButton>
+            <ReportExports
+              title={`${t("warehouseReport")} - ${t(tabs.find((item) => item.id === tab)?.labelKey ?? "sales")}`}
+              headers={headers}
+              rows={() => visible.map((row) => [row.date, row.reference, row.party, row.warehouse, row.total.toFixed(2), row.status])}
+            />
           )}
         />
       </section>
@@ -249,7 +213,7 @@ export function WarehouseReport() {
 function tradeRow(row: Trade, kind: "sale" | "purchase", t: (key: string) => string): ActivityRow {
   return {
     id: row.id,
-    date: row.createdAt.slice(0, 10),
+    date: documentDay(row),
     reference: row.reference,
     href: kind === "sale" ? `/sales/${row.id}` : `/purchases/${row.id}`,
     party: row.partyName,
@@ -262,7 +226,7 @@ function tradeRow(row: Trade, kind: "sale" | "purchase", t: (key: string) => str
 function returnRow(row: StockReturn, kind: "sale" | "purchase", t: (key: string) => string): ActivityRow {
   return {
     id: row.id,
-    date: row.createdAt.slice(0, 10),
+    date: dayOf(row.createdAt),
     reference: row.reference,
     href: kind === "sale" ? `/sales-return/${row.id}` : `/purchases-return/${row.id}`,
     party: row.partyName,
@@ -275,7 +239,7 @@ function returnRow(row: StockReturn, kind: "sale" | "purchase", t: (key: string)
 function quotationRow(row: Quotation): ActivityRow {
   return {
     id: row.id,
-    date: row.createdAt.slice(0, 10),
+    date: dayOf(row.createdAt),
     reference: row.reference,
     href: `/quotations/${row.id}`,
     party: row.partyName,

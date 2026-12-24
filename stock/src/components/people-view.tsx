@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
 import { BankPaymentFields } from "@/components/bank-payment-fields";
 import { CloseIcon, DataTable, FileIcon, FilterIcon, RowAction, ToolbarButton } from "@/components/data-table";
@@ -18,12 +19,15 @@ import {
   money,
   payDue,
   payReturnDue,
+  setPersonActive,
   updatePerson,
   withPayslip,
 } from "@/lib/api";
 import { downloadExcel, printTable } from "@/lib/export";
 import { useAccess } from "@/lib/access";
 import { useAppearance } from "@/lib/appearance";
+import { Switch } from "@/components/ui/switch";
+import { AccountHistory } from "@/components/account-history";
 import { confirmAction } from "@/components/confirm-dialog";
 import { errorText, queryKeys, useBanks, useInvalidate, usePeople, usePermissionGroups, useWarehouses } from "@/lib/queries";
 
@@ -39,6 +43,7 @@ function mayManagePeople(access: ReturnType<typeof useAccess>, role: PersonRole,
 
 export function PeopleView() {
   const access = useAccess();
+  const client = useQueryClient();
   const { t } = useAppearance();
   const router = useRouter();
   const params = useSearchParams();
@@ -173,6 +178,27 @@ export function PeopleView() {
       await refresh();
     } catch (cause) {
       setActionError(cause instanceof Error ? cause.message : t("somethingWrong"));
+    }
+  }
+
+  const [switching, setSwitching] = useState<string | null>(null);
+
+  async function onToggle(person: Person) {
+    const active = person.active === false;
+    const sure = await confirmAction(t(active ? "enableAccountBody" : "disableAccountBody").replace("{name}", person.name), {
+      title: t(active ? "enableAccountTitle" : "disableAccountTitle"),
+      confirmLabel: t(active ? "enableAccountConfirm" : "disableAccountConfirm"),
+    });
+    if (!sure) return;
+    setSwitching(person.id);
+    setActionError(null);
+    try {
+      await setPersonActive(person.id, active);
+      await Promise.all([refresh(), client.invalidateQueries({ queryKey: ["audit-logs"] })]);
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : t("somethingWrong"));
+    } finally {
+      setSwitching(null);
     }
   }
 
@@ -390,6 +416,27 @@ export function PeopleView() {
                   sortValue: (person: Person) => groups.find((group) => group.id === person.permissionGroupId)?.name ?? "",
                   cell: (person: Person) => groups.find((group) => group.id === person.permissionGroupId)?.name ?? "—",
                 },
+                {
+                  id: "account",
+                  header: t("accountStatus"),
+                  sortable: true,
+                  sortValue: (person: Person) => (person.active === false ? 0 : 1),
+                  cell: (person: Person) => (
+                    <span className="inline-flex items-center gap-2">
+                      {person.owner || person.id === access.actorId || !access.can("user-role", "edit") ? null : (
+                        <Switch
+                          checked={person.active !== false}
+                          disabled={switching === person.id}
+                          onCheckedChange={() => void onToggle(person)}
+                          aria-label={t("toggleAccount").replace("{name}", person.name)}
+                        />
+                      )}
+                      <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${person.active === false ? "bg-rose-500/10 text-rose-600" : "bg-emerald-500/10 text-emerald-600"}`}>
+                        {t(person.active === false ? "accountDisabled" : "accountActive")}
+                      </span>
+                    </span>
+                  ),
+                },
               ]
             : [
                 {
@@ -493,6 +540,7 @@ export function PeopleView() {
           </>
         )}
       />
+      {role === "user" && access.can("user-role", "view") ? <AccountHistory /> : null}
       {role !== "user" ? (
         <ImportModal
           open={importOpen}

@@ -8,6 +8,9 @@ import { scopeTelegramHref } from "@/lib/telegram";
 import { apexOrigin, defaultTenantSlug, slugFromHost, stockOrigin, stockRootDomain } from "@/lib/tenant";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { BrandMark } from "@/components/brand-mark";
+import { LanguageToggle } from "@/components/language-toggle";
+import { Eye, EyeOff } from "lucide-react";
 
 function safeNext(value: string | null) {
   if (!value || !value.startsWith("/") || value.startsWith("//") || value.startsWith("/login")) {
@@ -24,6 +27,7 @@ function signInMessage(
   error: { message?: string; status?: number; code?: string | undefined },
   showSeededAccount: boolean,
 ) {
+  if (error.code === "ACCOUNT_DISABLED") return t("accountIsDisabled");
   if (error.status === 401 || error.code === "INVALID_EMAIL_OR_PASSWORD") {
     return showSeededAccount ? t("seededLoginHint") : t("incorrectCredentials");
   }
@@ -36,8 +40,9 @@ function LoginForm() {
   const searchParams = useSearchParams();
   const next = safeNext(searchParams.get("next"));
   const { data: session, isPending: sessionPending } = authClient.useSession();
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() => (searchParams.get("off") ? t("accountIsDisabled") : null));
   const [pending, setPending] = useState(false);
+  const [visible, setVisible] = useState(false);
   const [hostStock, setHostStock] = useState<string | null>(null);
   const [checkedHost, setCheckedHost] = useState(false);
   const showSeededAccount = process.env.NODE_ENV === "development" && hostStock === defaultTenantSlug();
@@ -83,38 +88,45 @@ function LoginForm() {
     router.refresh();
   }
 
-  if (!checkedHost || !hostStock) return <main className="min-h-screen bg-[#f4f6fb]" />;
+  if (!checkedHost || !hostStock) return <main className="auth-page" />;
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#f4f6fb] px-4 py-10">
-      <section className="w-full max-w-md rounded-2xl border border-[#eef0f6] bg-white p-6 shadow-[0_8px_24px_rgba(15,23,42,0.04)] sm:p-8">
-        <div className="mb-6 flex items-center gap-3">
-          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--theme)] text-white">
-            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor" aria-hidden="true">
-              <path d="M12 3l2.2 6.2L21 12l-6.8 2.8L12 21l-2.2-6.2L3 12l6.8-2.8L12 3z" />
-            </svg>
-          </span>
+    <main className="auth-page">
+      <section className="rise w-full max-w-md rounded-3xl border border-border bg-card p-6 shadow-[0_30px_70px_-40px_rgba(15,23,42,0.45)] sm:p-8">
+        <div className="mb-7 flex items-start justify-between gap-3">
           <div>
-            <h1 className="text-xl font-semibold text-zinc-800">{t("signIn")}</h1>
-            <p className="text-sm text-zinc-400">{hostStock}</p>
+            <BrandMark className="size-11" />
+            <h1 className="mt-5 text-2xl font-bold tracking-tight text-foreground">{t("loginWelcome")}</h1>
+            <p className="mt-1.5 text-sm text-muted-foreground">{t("loginLead").replace("{stock}", hostStock)}</p>
           </div>
+          <LanguageToggle />
         </div>
         <form onSubmit={onSubmit} className="space-y-4">
-          <label className="block text-sm text-zinc-600">
+          <label className="block text-sm font-medium text-foreground">
             {t("email")}
-            <Input name="email" type="email" required autoComplete="email" defaultValue={presetEmail} className="mt-1.5 h-10" />
+            <Input name="email" type="email" required autoComplete="email" defaultValue={presetEmail} className="mt-1.5 h-11" />
           </label>
-          <label className="block text-sm text-zinc-600">
+          <label className="block text-sm font-medium text-foreground">
             {t("password")}
-            <Input
-              name="password"
-              type="password"
-              required
-              minLength={8}
-              autoComplete="current-password"
-              defaultValue={showSeededAccount && !searchParams.get("email") ? seededPassword : undefined}
-              className="mt-1.5 h-10"
-            />
+            <span className="relative mt-1.5 block">
+              <Input
+                name="password"
+                type={visible ? "text" : "password"}
+                required
+                minLength={8}
+                autoComplete="current-password"
+                defaultValue={showSeededAccount && !searchParams.get("email") ? seededPassword : undefined}
+                className="h-11 pr-11"
+              />
+              <button
+                type="button"
+                aria-label={t(visible ? "hidePassword" : "showPassword")}
+                onClick={() => setVisible(!visible)}
+                className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
+              >
+                {visible ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+              </button>
+            </span>
           </label>
           {error ? (
             <p className="rounded-xl bg-[#fff6f6] px-3 py-2 text-sm text-[#ef5350]" role="alert">
@@ -124,7 +136,7 @@ function LoginForm() {
           <Button
             type="submit"
             disabled={pending}
-            className="h-10 w-full bg-[var(--theme)] text-white hover:bg-[color-mix(in_srgb,var(--theme)_85%,black)]"
+            className="h-11 w-full bg-[var(--theme)] text-white hover:bg-[color-mix(in_srgb,var(--theme)_85%,black)]"
           >
             {pending ? t("pleaseWait") : t("signIn")}
           </Button>
@@ -159,7 +171,7 @@ function LoginForm() {
 
 export default function LoginPage() {
   return (
-    <Suspense fallback={<main className="min-h-screen bg-[#f4f6fb]" />}>
+    <Suspense fallback={<main className="auth-page" />}>
       <LoginForm />
     </Suspense>
   );

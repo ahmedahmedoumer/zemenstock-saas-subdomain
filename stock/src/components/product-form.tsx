@@ -23,6 +23,10 @@ type ImageSlot =
 
 const imageLimit = 3;
 
+/** What the API uses for a product that names none. */
+const generalCategory = "General Category";
+const generalBrand = "General Brand";
+
 const fieldClass =
   "w-full rounded-xl border border-zinc-200 bg-white px-3 py-2.5 text-sm text-zinc-800 outline-none focus:border-[var(--theme)]";
 
@@ -55,11 +59,11 @@ export function ProductForm({
   const [units, setUnits] = useState<StockUnit[]>(() => readUnits());
   const [categories, setCategories] = useState<string[]>([]);
   const [brands, setBrands] = useState<string[]>([]);
-  const [category, setCategory] = useState(product?.category ?? "");
-  const [brand, setBrand] = useState(product?.brand ?? "");
-  const [unit, setUnit] = useState(product?.unit ?? "pc");
-  const [purchaseUnit, setPurchaseUnit] = useState(product?.purchaseUnit ?? product?.unit ?? "pc");
-  const [salesUnit, setSalesUnit] = useState(product?.salesUnit ?? product?.unit ?? "pc");
+  const [category, setCategory] = useState(product?.category ?? generalCategory);
+  const [brand, setBrand] = useState(product?.brand ?? generalBrand);
+  const [unit, setUnit] = useState(product?.unit ?? "pcs");
+  const [purchaseUnit, setPurchaseUnit] = useState(product?.purchaseUnit ?? product?.unit ?? "pcs");
+  const [salesUnit, setSalesUnit] = useState(product?.salesUnit ?? product?.unit ?? "pcs");
   const [taxType, setTaxType] = useState<"inclusive" | "exclusive">(product?.taxType === "inclusive" ? "inclusive" : "exclusive");
   const [charges, setCharges] = useState(true);
   useEffect(() => {
@@ -69,7 +73,22 @@ export function ProductForm({
   const [hasCommission, setHasCommission] = useState(product?.hasCommission ?? false);
   const [commissionType, setCommissionType] = useState<"percent" | "fixed">(product?.commissionType === "fixed" ? "fixed" : "percent");
   const [openings, setOpenings] = useState<WarehouseAmount[]>([]);
+  const openingsSet = useRef(false);
   const [alerts, setAlerts] = useState<WarehouseAmount[]>(() => initialAlerts(product));
+
+  useEffect(() => {
+    if (product || openingsSet.current || !warehouses.length) return;
+    openingsSet.current = true;
+    // The first warehouse is the main one unless the settings name another.
+    setOpenings([{ warehouseId: warehouses[0].id, qty: "" }]);
+    getCompanySettings()
+      .then((settings) => {
+        const wanted = settings.defaultWarehouseId;
+        if (!wanted || !warehouses.some((row) => row.id === wanted)) return;
+        setOpenings((rows) => (rows.length === 1 && !rows[0].qty ? [{ warehouseId: wanted, qty: "" }] : rows));
+      })
+      .catch(() => undefined);
+  }, [product, warehouses]);
 
   useEffect(() => {
     const stored = readUnits();
@@ -78,6 +97,14 @@ export function ProductForm({
       const known = current ? matchUnit(source, current) : undefined;
       setUnits(current && !known ? [{ name: current, shortName: current }, ...source] : source);
       if (known) setUnit(known.shortName);
+      if (!product) {
+        // Older stocks named their piece "pc", and some have neither.
+        const piece = (matchUnit(source, "pcs") ?? matchUnit(source, "pc") ?? source[0])?.shortName ?? "pcs";
+        const keep = (chosen: string) => (matchUnit(source, chosen) ? chosen : piece);
+        setUnit(keep);
+        setPurchaseUnit(keep);
+        setSalesUnit(keep);
+      }
     };
     apply(stored);
     getUnits()
@@ -87,8 +114,8 @@ export function ProductForm({
       .catch(() => undefined);
     getProducts()
       .then((rows) => {
-        setCategories(uniqueNames(rows.map((item) => item.category)));
-        setBrands(uniqueNames(rows.map((item) => item.brand)));
+        setCategories(uniqueNames([generalCategory, ...rows.map((item) => item.category)]));
+        setBrands(uniqueNames([generalBrand, ...rows.map((item) => item.brand)]));
       })
       .catch(() => {
         setCategories(product?.category ? [product.category] : []);
@@ -154,10 +181,6 @@ export function ProductForm({
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!product && openings.length === 0) {
-      setError(t("addOpeningWarehouseQty"));
-      return;
-    }
     const form = new FormData(event.currentTarget);
     form.delete("images");
     const order = slots.map((slot) => {
@@ -314,15 +337,7 @@ export function ProductForm({
               <p className="mt-2 text-xs text-zinc-400">{t("openingQtyFooter")}</p>
             </div>
           ) : (
-            <WarehouseLines
-              label={t("openingQuantity")}
-              hint={t("openingQuantityHint")}
-              amountLabel={t("quantity")}
-              warehouses={warehouses}
-              rows={openings}
-              onChange={setOpenings}
-              name="openings"
-            />
+            <InitialStock warehouses={warehouses} rows={openings} unit={unit} onChange={setOpenings} />
           )}
         </div>
         <div className="sm:col-span-2">
@@ -580,6 +595,80 @@ function initialAlerts(product?: Product): WarehouseAmount[] {
   if (rows.length) return rows;
   if (product.stockAlert != null) return [{ warehouseId: product.warehouseId, qty: String(product.stockAlert) }];
   return [];
+}
+
+/** The quantity on hand per warehouse. Every row is live, so a typed amount cannot be left out by mistake. */
+function InitialStock({
+  warehouses,
+  rows,
+  unit,
+  onChange,
+}: {
+  warehouses: Warehouse[];
+  rows: WarehouseAmount[];
+  unit: string;
+  onChange: (rows: WarehouseAmount[]) => void;
+}) {
+  const { t } = useAppearance();
+  const free = warehouses.filter((warehouse) => !rows.some((row) => row.warehouseId === warehouse.id));
+  const change = (index: number, next: Partial<WarehouseAmount>) => onChange(rows.map((row, at) => (at === index ? { ...row, ...next } : row)));
+  return (
+    <fieldset className="rounded-xl border border-zinc-200 px-3 py-3">
+      <legend className="px-1 text-sm text-zinc-500">{t("initialStock")}</legend>
+      <p className="text-xs text-zinc-400">{t("initialStockHint")}</p>
+      <div className="mt-3 space-y-2">
+        {rows.map((row, index) => (
+          <div key={index} className="flex items-end gap-2">
+            <label className="min-w-0 flex-1 text-sm text-zinc-500">
+              {t("warehouse")}
+              <select value={row.warehouseId} onChange={(event) => change(index, { warehouseId: event.target.value })} className={`${fieldClass} mt-1`}>
+                {warehouses
+                  .filter((warehouse) => warehouse.id === row.warehouseId || free.includes(warehouse))
+                  .map((warehouse) => (
+                    <option key={warehouse.id} value={warehouse.id}>
+                      {warehouse.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <label className="w-28 shrink-0 text-sm text-zinc-500 sm:w-40">
+              {t("quantity")} ({unit})
+              <input
+                type="number"
+                inputMode="decimal"
+                min="0"
+                step="any"
+                value={row.qty}
+                placeholder="0"
+                onChange={(event) => change(index, { qty: event.target.value })}
+                className={`${fieldClass} mt-1`}
+              />
+            </label>
+            {rows.length > 1 ? (
+              <button
+                type="button"
+                aria-label={t("remove")}
+                onClick={() => onChange(rows.filter((_, at) => at !== index))}
+                className="flex h-11 w-9 shrink-0 items-center justify-center rounded-xl text-rose-500 hover:bg-zinc-100"
+              >
+                <X className="size-4" />
+              </button>
+            ) : null}
+          </div>
+        ))}
+      </div>
+      {free.length ? (
+        <button
+          type="button"
+          onClick={() => onChange([...rows, { warehouseId: free[0].id, qty: "" }])}
+          className="mt-3 inline-flex items-center gap-1.5 text-sm font-medium text-[var(--theme)] hover:underline"
+        >
+          <Plus className="size-4" /> {t("addWarehouse")}
+        </button>
+      ) : null}
+      <input type="hidden" name="openings" value={JSON.stringify(rows.map((row) => ({ warehouseId: row.warehouseId, qty: Number(row.qty) || 0 })))} />
+    </fieldset>
+  );
 }
 
 function WarehouseLines({

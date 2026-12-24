@@ -113,7 +113,7 @@ const telegramKey = "zemen-telegram";
 export type StockUnit = { name: string; shortName: string };
 
 const defaultUnits: StockUnit[] = [
-  { name: "Piece", shortName: "pc" },
+  { name: "Piece", shortName: "pcs" },
   { name: "Box", shortName: "box" },
   { name: "Strip", shortName: "strip" },
   { name: "Bottle", shortName: "btl" },
