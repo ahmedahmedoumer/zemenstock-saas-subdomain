@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Checks /api/.env and /stock/.env before a release: what each app needs, and the values they must share.
+# Checks /var/www/zemenstocks/api/.env and /var/www/zemenstocks/stock/.env before a release: what each app needs, and the values they must share.
 # It only prints the names of settings, never their values.
 set -euo pipefail
 
-export API_DIR="${API_DIR:-/api}"
-export STOCK_DIR="${STOCK_DIR:-/stock}"
+export API_DIR="${API_DIR:-/var/www/zemenstocks/api}"
+export STOCK_DIR="${STOCK_DIR:-/var/www/zemenstocks/stock}"
 
 node - <<'JS'
 const { existsSync, readFileSync } = require("node:fs");

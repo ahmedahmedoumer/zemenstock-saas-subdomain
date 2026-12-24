@@ -6,7 +6,7 @@ const RELEASE_FILE = /^(latest\.yml|ZemenStock-Setup-\d+\.\d+\.\d+\.exe(\.blockm
 
 /** Where the server keeps the installer. It stays outside the web app, so a new web version does not remove it. */
 export function releaseFolder() {
-  return process.env.DESKTOP_RELEASE_DIR?.trim() || "/zemenstock/desktop";
+  return process.env.DESKTOP_RELEASE_DIR?.trim() || "/var/www/zemenstocks/zemenstock/desktop";
 }
 
 export async function releaseFile(name: string, folder = releaseFolder()) {

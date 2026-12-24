@@ -3,9 +3,9 @@
 # The previous build goes back in place when the new one does not build or does not answer.
 set -euo pipefail
 
-export API_DIR="${API_DIR:-/api}"
-export STOCK_DIR="${STOCK_DIR:-/stock}"
-OPS_DIR="${OPS_DIR:-/zemenstock}"
+export API_DIR="${API_DIR:-/var/www/zemenstocks/api}"
+export STOCK_DIR="${STOCK_DIR:-/var/www/zemenstocks/stock}"
+OPS_DIR="${OPS_DIR:-/var/www/zemenstocks/zemenstock}"
 API_HEALTH_URL="${API_HEALTH_URL:-http://127.0.0.1:4000/health}"
 STOCK_HEALTH_URL="${STOCK_HEALTH_URL:-http://127.0.0.1:3001/}"
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -70,6 +70,10 @@ release() {
     stock) dir=$STOCK_DIR output=.next url=$STOCK_HEALTH_URL ;;
   esac
   echo "== Releasing $app"
+  if [ "$app" = stock ] && [ ! -d "$API_DIR/dist" ]; then
+    echo "Release the API first: it creates the tables the site needs." >&2
+    return 1
+  fi
   cd "$dir"
 
   rm -rf "$OPS_DIR/previous/$app"

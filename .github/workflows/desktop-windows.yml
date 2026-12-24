@@ -111,10 +111,10 @@ jobs:
           ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts
           export RSYNC_RSH="ssh -i $HOME/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
           target="$SSH_USER@$VPS_HOST"
-          $RSYNC_RSH "$target" "mkdir -p /zemenstock/desktop"
-          rsync -t release/ZemenStock-Setup-*.exe release/ZemenStock-Setup-*.blockmap "$target:/zemenstock/desktop/"
-          rsync -t release/latest.yml "$target:/zemenstock/desktop/"
+          $RSYNC_RSH "$target" "mkdir -p /var/www/zemenstocks/zemenstock/desktop"
+          rsync -t release/ZemenStock-Setup-*.exe release/ZemenStock-Setup-*.blockmap "$target:/var/www/zemenstocks/zemenstock/desktop/"
+          rsync -t release/latest.yml "$target:/var/www/zemenstocks/zemenstock/desktop/"
           # The last three installers stay, for downloads that are still running.
-          $RSYNC_RSH "$target" 'cd /zemenstock/desktop && ls -t ZemenStock-Setup-*.exe | tail -n +4 | while read -r old; do rm -f -- "$old" "$old.blockmap"; done'
+          $RSYNC_RSH "$target" 'cd /var/www/zemenstocks/zemenstock/desktop && ls -t ZemenStock-Setup-*.exe | tail -n +4 | while read -r old; do rm -f -- "$old" "$old.blockmap"; done'
       - if: always()
         run: rm -f ~/.ssh/deploy_key
