@@ -34,6 +34,7 @@ import {
   saveTelegramSettings,
 } from "@/lib/settings-store";
 import { createRole, deleteRole, readPermissionGroups, updateRole } from "@/lib/roles";
+import { desktop } from "@/lib/desktop/bridge";
 import { useScanPref } from "@/lib/scan-pref";
 import { useTheme, type ColorMode } from "@/lib/theme";
 
@@ -177,22 +178,24 @@ function SystemPanel() {
             </Pressable>
           ))}
         </View>
-        <View className="flex-row items-center justify-between gap-3 rounded-xl border px-3 py-3" style={{ borderColor: colors.line }}>
-          <View className="min-w-0 flex-1">
-            <Text style={{ color: colors.ink }} className="text-sm font-semibold">
-              {t("hideScanQr")}
-            </Text>
-            <Text style={{ color: colors.muted }} className="mt-1 text-xs">
-              {hideScanQr ? t("scanQrHidden") : t("scanQrShown")} · {t("hideScanQrHint")}
-            </Text>
+        {desktop() ? null : (
+          <View className="flex-row items-center justify-between gap-3 rounded-xl border px-3 py-3" style={{ borderColor: colors.line }}>
+            <View className="min-w-0 flex-1">
+              <Text style={{ color: colors.ink }} className="text-sm font-semibold">
+                {t("hideScanQr")}
+              </Text>
+              <Text style={{ color: colors.muted }} className="mt-1 text-xs">
+                {hideScanQr ? t("scanQrHidden") : t("scanQrShown")} · {t("hideScanQrHint")}
+              </Text>
+            </View>
+            <Switch
+              value={hideScanQr}
+              onValueChange={(hidden) => void setHideScanQr(hidden)}
+              trackColor={{ false: colors.line, true: colors.brand }}
+              thumbColor="#ffffff"
+            />
           </View>
-          <Switch
-            value={hideScanQr}
-            onValueChange={(hidden) => void setHideScanQr(hidden)}
-            trackColor={{ false: colors.line, true: colors.brand }}
-            thumbColor="#ffffff"
-          />
-        </View>
+        )}
       </View>
       {profile ? (
         <View style={[shadow, { backgroundColor: colors.card }]} className="gap-3 rounded-2xl p-4">

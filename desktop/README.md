@@ -49,6 +49,6 @@ See "Windows app" in `DEPLOY.md` for how people get it.
 
 ## Where a computer keeps its data
 
-`%APPDATA%\Zemen Stock\stock`. Signing out deletes the stock's records there. Uninstalling leaves the folder, so
+`%APPDATA%\zemenstock-desktop\stock`. Signing out deletes the stock's records there. Uninstalling leaves the folder, so
 unsent sales survive a reinstall. If the Windows account that made the key is gone, the file is put aside as
 `*.locked-*` and the stock is read from the server again.

@@ -13,6 +13,7 @@ import { day, money } from "@/lib/format";
 import { tr } from "@/lib/i18n-text";
 import { warehouseQty } from "@/lib/stock";
 import { queryKeys, useProducts, useWarehouses } from "@/lib/queries";
+import { playScanSuccessBeep } from "@/lib/scan-beep";
 import { useScanPref } from "@/lib/scan-pref";
 
 type Kind = "sale" | "purchase";
@@ -236,6 +237,17 @@ export function TradeEditor({
     return limited ? { ok: false, text: limited } : { ok: true, text: tr("Added {name}", { name: product.name }) };
   }
 
+  function enterCode() {
+    const code = productQuery.trim();
+    if (!code) return;
+    const result = scanProduct(code);
+    setError(result.ok ? null : result.text);
+    if (result.ok) {
+      setProductQuery("");
+      void playScanSuccessBeep();
+    }
+  }
+
   async function submit() {
     setError(null);
     if (!partyId || !warehouseId) {
@@ -383,6 +395,9 @@ export function TradeEditor({
           <TextInput
             value={productQuery}
             onChangeText={setProductQuery}
+            // A USB or Bluetooth scanner types the code and presses Enter, then the next one may follow.
+            submitBehavior="submit"
+            onSubmitEditing={enterCode}
             placeholder={tr("Scan or search by code or name")}
             placeholderTextColor="#9aa3b5"
             className="rounded-xl border border-line bg-card px-3 py-3 text-base text-ink"
