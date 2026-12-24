@@ -1,103 +1,49 @@
-name: Deploy one app
+name: Deploy
 
+# Tests the commit, then the server pulls it from GitHub and releases it: the API first, then the stock site.
 on:
-  workflow_call:
-    inputs:
-      app:
-        description: "api or stock"
-        required: true
-        type: string
+  push:
+    branches: [master]
+    paths:
+      - "api/**"
+      - "stock/**"
+      - "deploy/**"
+      - ".github/workflows/deploy.yml"
+      - ".github/workflows/tests.yml"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: deploy-zemenstock
+  cancel-in-progress: false
+
 jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
+
   deploy:
+    needs: tests
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      APP: ${{ inputs.app }}
-      API_DIR: /var/www/zemenstocks/api
-      STOCK_DIR: /var/www/zemenstocks/stock
-      OPS_DIR: /var/www/zemenstocks/zemenstock
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup SSH
+      - name: Pull and release on the server
         env:
           SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           VPS_HOST: ${{ secrets.VPS_HOST }}
           SSH_USER: ${{ secrets.SSH_USER }}
         run: |
           set -euo pipefail
-          case "$APP" in
-            api|stock) ;;
-            *) echo "::error::Unknown app: $APP"; exit 1 ;;
-          esac
-          for v in SSH_KEY VPS_HOST SSH_USER; do
-            if [ -z "${!v}" ]; then
-              name=$v; [ "$v" = SSH_KEY ] && name=VPS_SSH_KEY
-              echo "::error::Secret $name is missing. Expected repository secrets VPS_HOST, SSH_USER, and VPS_SSH_KEY."
-              exit 1
-            fi
-          done
-
+          [ -n "$SSH_KEY" ] || { echo "::error::Repository secret VPS_SSH_KEY is missing."; exit 1; }
+          [ -n "$VPS_HOST" ] || { echo "::error::Repository secret VPS_HOST is missing."; exit 1; }
+          [ -n "$SSH_USER" ] || { echo "::error::Repository secret SSH_USER is missing."; exit 1; }
           install -d -m 700 ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
           ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts
-
-          cat > ~/.ssh/config <<EOF
-          Host vps
-            HostName $VPS_HOST
-            User $SSH_USER
-            IdentityFile ~/.ssh/deploy_key
-            IdentitiesOnly yes
-            StrictHostKeyChecking yes
-            ServerAliveInterval 30
-          EOF
-          chmod 600 ~/.ssh/config
-          ssh -o BatchMode=yes vps "echo SSH OK"
-
-      - name: Sync code
-        run: |
-          set -euo pipefail
-          ssh vps "mkdir -p /var/www/zemenstocks/api/uploads /var/www/zemenstocks/stock /var/www/zemenstocks/zemenstock"
-          rsync -az --delete \
-            --exclude '.git/' \
-            --exclude 'node_modules/' \
-            --exclude '.next/' \
-            --exclude 'dist/' \
-            --exclude 'uploads/' \
-            --exclude '.env' \
-            --exclude '.env.*' \
-            --exclude '*.tsbuildinfo' \
-            -e ssh \
-            "./${APP}/" "vps:/var/www/zemenstocks/${APP}/"
-          rsync -az --delete -e ssh ./deploy/ "vps:${OPS_DIR}/deploy/"
-
-      - name: Build and restart
-        run: |
-          ssh vps bash -s -- "$APP" <<'EOF'
-            set -euo pipefail
-            APP=$1
-            export API_DIR=/var/www/zemenstocks/api
-            export STOCK_DIR=/var/www/zemenstocks/stock
-            export OPS_DIR=/var/www/zemenstocks/zemenstock
-
-            export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
-            if [ -s "$NVM_DIR/nvm.sh" ]; then
-              # shellcheck disable=SC1091
-              . "$NVM_DIR/nvm.sh"
-            fi
-            command -v node >/dev/null
-            command -v npm >/dev/null
-            command -v pm2 >/dev/null
-            echo "node $(node -v) npm $(npm -v)"
-
-            bash "$OPS_DIR/deploy/release.sh" "$APP"
-          EOF
-
-      - name: Remove SSH key
-        if: always()
-        run: rm -f ~/.ssh/deploy_key ~/.ssh/config
+          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 \
+            "$SSH_USER@$VPS_HOST" "bash /var/www/zemenstocks/zemenstock/deploy/update.sh $GITHUB_SHA"
+      - if: always()
+        run: rm -f ~/.ssh/deploy_key

@@ -44,3 +44,11 @@ Thumbs.db
 !.vscode/extensions.json
 .idea/
 desktop/app/
+
+# On the server, where this repository is cloned in /var/www/zemenstocks/zemenstock
+/previous/
+/backups/
+/update.lock
+/release.lock
+/desktop/latest.yml
+/desktop/*.blockmap
