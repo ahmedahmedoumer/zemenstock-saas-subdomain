@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'node:crypto';
 import { In, Repository } from 'typeorm';
+import { assertWarehouse } from '../access/policy.js';
 import { asDay, iso, round2 } from '../common/money.js';
 import { nextReference } from '../common/reference.js';
 import { currentActor } from '../common/actor.js';
@@ -80,6 +81,7 @@ export class QuotationsService {
     if (!customer) throw new BadRequestException('Choose a customer');
     const warehouse = await this.warehouses.findOne({ where: { id: body.warehouseId } });
     if (!warehouse) throw new BadRequestException('Choose a warehouse');
+    assertWarehouse(warehouse.id);
     const charges = await chargesEnabled(this.quotations.manager);
     const parsed = await this.parseLines(body.lines, charges);
     const subtotal = round2(parsed.reduce((sum, line) => sum + line.qty * line.unitPrice - line.discount, 0));
@@ -122,6 +124,7 @@ export class QuotationsService {
     if (!customer) throw new BadRequestException('Choose a customer');
     const warehouse = await this.warehouses.findOne({ where: { id: body.warehouseId } });
     if (!warehouse) throw new BadRequestException('Choose a warehouse');
+    assertWarehouse(warehouse.id);
     const charges = await chargesEnabled(this.quotations.manager);
     const parsed = await this.parseLines(body.lines, charges);
     const subtotal = round2(parsed.reduce((sum, line) => sum + line.qty * line.unitPrice - line.discount, 0));

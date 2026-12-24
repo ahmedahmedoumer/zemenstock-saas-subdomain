@@ -4,8 +4,10 @@ import { AccountService } from './account.service.js';
 import { AdewireService } from './adewire.service.js';
 import { StoreCustomerGuard, type StoreRequest } from './guards.js';
 import { RequiresModule } from '../entitlements/entitlement.decorators.js';
+import { AnyMember } from '../access/access.decorators.js';
 
 @RequiresModule('store')
+@AnyMember()
 @Controller('api/storefront')
 export class AdewireController {
   constructor(

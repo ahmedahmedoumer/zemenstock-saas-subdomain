@@ -2,6 +2,8 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'node:crypto';
 import { DataSource, Repository } from 'typeorm';
+import { limitedAccess } from '../access/context.js';
+import { assertWarehouse } from '../access/policy.js';
 import type { TransferStatus } from '../common/enums.js';
 import { instantOnDay } from '../common/dates.js';
 import { asDay, iso, round2 } from '../common/money.js';
@@ -77,6 +79,7 @@ export class TransfersService {
     const from = warehouses.find((warehouse) => warehouse.id === body.fromWarehouseId);
     const to = warehouses.find((warehouse) => warehouse.id === body.toWarehouseId);
     if (!from || !to) throw new BadRequestException('Choose the source and destination warehouses');
+    assertWarehouse(from.id);
     if (from.id === to.id) throw new BadRequestException('Choose two different warehouses');
     const receiver = people.find((person) => person.id === body.receiverId) ?? null;
     if (!receiver || !this.assigned(receiver, to.id)) {
@@ -114,12 +117,15 @@ export class TransfersService {
     return this.present(transfer, lines, warehouses, people, products);
   }
 
-  async decide(id: string, userId: string | undefined, status: 'approved' | 'rejected') {
+  async decide(id: string, chosenUserId: string | undefined, status: 'approved' | 'rejected') {
+    // The owner records who decided. Anyone else can only decide as themselves.
+    const access = limitedAccess();
+    const userId = access ? (access.personId ?? undefined) : chosenUserId;
     return this.dataSource.transaction(async (manager) => {
       const transfer = await manager.findOne(Transfer, { where: { id } });
       if (!transfer) throw new NotFoundException('Transfer not found');
       if (transfer.status !== 'pending') throw new BadRequestException('This transfer is already decided');
-      const user = await manager.findOne(Person, { where: { id: userId, role: 'user' } });
+      const user = await manager.findOne(Person, { where: { id: userId ?? '', role: 'user' } });
       if (!user || !this.assigned(user, transfer.toWarehouseId)) {
         throw new BadRequestException('Only a user assigned to the destination warehouse can decide this transfer');
       }

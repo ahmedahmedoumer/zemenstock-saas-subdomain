@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, Param, Post } from '@nestjs/common';
 import { Allow } from 'class-validator';
 import { UnitsService } from './units.service.js';
 import { RequiresModule } from '../entitlements/entitlement.decorators.js';
+import { RequiresPermission } from '../access/access.decorators.js';
 
 class UnitDto {
   @Allow()
@@ -12,6 +13,7 @@ class UnitDto {
 }
 
 @RequiresModule('products', { readable: true })
+@RequiresPermission(['products', 'unit'], { readable: true })
 @Controller('units')
 export class UnitsController {
   constructor(private readonly units: UnitsService) {}

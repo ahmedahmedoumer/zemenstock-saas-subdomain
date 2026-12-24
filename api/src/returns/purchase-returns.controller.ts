@@ -3,18 +3,22 @@ import { PaymentDto } from '../sales/dto/payment.dto.js';
 import { SaveReturnDto } from './dto/save-return.dto.js';
 import { ReturnsService } from './returns.service.js';
 import { RequiresModule } from '../entitlements/entitlement.decorators.js';
+import { RequiresPermission } from '../access/access.decorators.js';
+import { visibleRows } from '../access/policy.js';
 
 @RequiresModule('purchase-return', { readable: true })
+@RequiresPermission('purchase-return', { record: 'stock_returns', readable: true })
 @Controller('purchase-returns')
 export class PurchaseReturnsController {
   constructor(private readonly returns: ReturnsService) {}
 
   @Get()
-  findAll() {
-    return this.returns.list('purchase');
+  async findAll() {
+    return visibleRows('purchase-return', await this.returns.list('purchase'));
   }
 
   @Get('source/:id')
+  @RequiresPermission('purchase-return', { record: 'purchases', warehouseOnly: true })
   source(@Param('id') id: string) {
     return this.returns.source('purchase', id);
   }
@@ -25,6 +29,7 @@ export class PurchaseReturnsController {
   }
 
   @Post(':id/payments')
+  @RequiresPermission('purchase-return', { action: 'edit', record: 'stock_returns' })
   addPayment(@Param('id') id: string, @Body() body: PaymentDto) {
     return this.returns.addPayment('purchase', id, body);
   }

@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { basename, extname, join } from 'node:path';
 import { Repository } from 'typeorm';
+import { assertWarehouse } from '../access/policy.js';
 import { iso, round2 } from '../common/money.js';
 import { headerKey, readTabular } from '../common/sheet.js';
 import { stockTotal } from '../common/stock.js';
@@ -86,6 +87,7 @@ export class ProductsService {
   async create(body: ProductFormDto, files?: UploadedImage[]) {
     const warehouses = await this.warehouses.find();
     const input = this.parse(body, warehouses, true);
+    for (const line of input.lines) if (line.qty > 0) assertWarehouse(line.warehouseId);
     const products = await this.products.find();
     this.assertUniqueCode(products, input.catalog.code);
     await this.entitlements.assertRoom('products', products.length);

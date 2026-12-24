@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'node:crypto';
 import { DataSource, In, Repository } from 'typeorm';
+import { assertWarehouse } from '../access/policy.js';
 import { instantOnDay } from '../common/dates.js';
 import { asDay, iso, round2 } from '../common/money.js';
 import { nextReference } from '../common/reference.js';
@@ -73,6 +74,7 @@ export class AdjustmentsService {
     return this.dataSource.transaction(async (manager) => {
       const warehouse = await manager.findOne(Warehouse, { where: { id: body.warehouseId } });
       if (!warehouse) throw new BadRequestException('Choose a warehouse');
+      assertWarehouse(warehouse.id);
       const prepared = await this.prepare(manager, warehouse.id, body.lines);
       const changed = prepared.filter((line) => Math.abs(line.difference) > 0.001);
       if (!changed.length) throw new BadRequestException('Change at least one quantity so stock matches the count');
@@ -127,6 +129,7 @@ export class AdjustmentsService {
       }
       const warehouse = await manager.findOne(Warehouse, { where: { id: body.warehouseId } });
       if (!warehouse) throw new BadRequestException('Choose a warehouse');
+      assertWarehouse(warehouse.id);
       const prepared = await this.prepare(manager, warehouse.id, body.lines);
       const changed = prepared.filter((line) => Math.abs(line.difference) > 0.001);
       if (!changed.length) throw new BadRequestException('Change at least one quantity so stock matches the count');

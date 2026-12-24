@@ -2,8 +2,10 @@ import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/commo
 import { RequiresModule } from '../entitlements/entitlement.decorators.js';
 import { SaveRecipeDto } from './dto/save-recipe.dto.js';
 import { ProductionService } from './production.service.js';
+import { RequiresPermission } from '../access/access.decorators.js';
 
 @RequiresModule('production')
+@RequiresPermission('production')
 @Controller('recipes')
 export class RecipesController {
   constructor(private readonly production: ProductionService) {}

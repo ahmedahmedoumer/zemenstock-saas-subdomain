@@ -2,8 +2,10 @@ import { Body, Controller, Delete, Get, Header, Param, Post } from '@nestjs/comm
 import { BanksService } from './banks.service.js';
 import { CreateBankDto } from './dto/create-bank.dto.js';
 import { RequiresModule } from '../entitlements/entitlement.decorators.js';
+import { RequiresPermission } from '../access/access.decorators.js';
 
 @RequiresModule('accounting', { readable: true })
+@RequiresPermission('accounting', { readable: true })
 @Controller('banks')
 export class BanksController {
   constructor(private readonly banks: BanksService) {}

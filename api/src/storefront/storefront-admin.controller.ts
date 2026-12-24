@@ -17,8 +17,10 @@ import {
 } from './dto.js';
 import { StoreAdminGuard } from './guards.js';
 import { RequiresModule } from '../entitlements/entitlement.decorators.js';
+import { RequiresPermission } from '../access/access.decorators.js';
 
 @RequiresModule('store')
+@RequiresPermission('store')
 @Controller('store/admin')
 @UseGuards(StoreAdminGuard)
 export class StorefrontAdminController {
@@ -33,6 +35,7 @@ export class StorefrontAdminController {
   }
 
   @Post('sync')
+  @RequiresPermission('store', { action: 'edit' })
   sync() {
     return this.admin.sync();
   }
@@ -48,41 +51,49 @@ export class StorefrontAdminController {
   }
 
   @Get('categories')
+  @RequiresPermission(['store', 'products'])
   categories() {
     return this.admin.listCategories();
   }
 
   @Post('categories')
+  @RequiresPermission(['store', 'products'])
   createCategory(@Body() body: CategoryDto) {
     return this.admin.createCategory(body);
   }
 
   @Patch('categories/:id')
+  @RequiresPermission(['store', 'products'])
   updateCategory(@Param('id') id: string, @Body() body: CategoryDto) {
     return this.admin.updateCategory(id, body);
   }
 
   @Delete('categories/:id')
+  @RequiresPermission(['store', 'products'])
   removeCategory(@Param('id') id: string) {
     return this.admin.removeCategory(id);
   }
 
   @Get('brands')
+  @RequiresPermission(['store', 'products'])
   brands() {
     return this.admin.listBrands();
   }
 
   @Post('brands')
+  @RequiresPermission(['store', 'products'])
   createBrand(@Body() body: BrandDto) {
     return this.admin.createBrand(body);
   }
 
   @Patch('brands/:id')
+  @RequiresPermission(['store', 'products'])
   updateBrand(@Param('id') id: string, @Body() body: BrandDto) {
     return this.admin.updateBrand(id, body);
   }
 
   @Delete('brands/:id')
+  @RequiresPermission(['store', 'products'])
   removeBrand(@Param('id') id: string) {
     return this.admin.removeBrand(id);
   }
@@ -113,21 +124,25 @@ export class StorefrontAdminController {
   }
 
   @Get('discounts')
+  @RequiresPermission(['store', 'products'])
   discounts() {
     return this.admin.listDiscounts();
   }
 
   @Post('discounts')
+  @RequiresPermission(['store', 'products'])
   createDiscount(@Body() body: DiscountDto) {
     return this.admin.createDiscount(body);
   }
 
   @Patch('discounts/:id')
+  @RequiresPermission(['store', 'products'])
   updateDiscount(@Param('id') id: string, @Body() body: DiscountDto) {
     return this.admin.updateDiscount(id, body);
   }
 
   @Delete('discounts/:id')
+  @RequiresPermission(['store', 'products'])
   removeDiscount(@Param('id') id: string) {
     return this.admin.removeDiscount(id);
   }
@@ -208,6 +223,7 @@ export class StorefrontAdminController {
   }
 
   @Get('orders/:id')
+  @RequiresPermission(['store', 'sales'])
   order(@Param('id') id: string) {
     return this.checkout.adminOrder(id);
   }

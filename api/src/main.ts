@@ -58,6 +58,7 @@ async function bootstrap() {
       'Authorization',
       'x-tenant-slug',
       'x-store-key',
+      // Older phone builds still send this. It is accepted from the browser check and then ignored.
       'x-actor-id',
       'x-internal-token',
     ],

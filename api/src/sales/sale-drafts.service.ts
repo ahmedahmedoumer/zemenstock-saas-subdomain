@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'node:crypto';
 import { In, Repository } from 'typeorm';
+import { assertWarehouse } from '../access/policy.js';
 import { currentActor } from '../common/actor.js';
 import type { PaymentMethod, PaymentStatus } from '../common/enums.js';
 import { payableAmount, resolveLineTax, taxTypeOf, tradeUnit } from '../common/line-tax.js';
@@ -138,6 +139,7 @@ export class SaleDraftsService {
     if (!customer) throw new BadRequestException('Choose a customer');
     const warehouse = await this.warehouses.findOne({ where: { id: body.warehouseId } });
     if (!warehouse) throw new BadRequestException('Choose a warehouse');
+    assertWarehouse(warehouse.id);
     const parsed = await this.parseLines(body.lines);
     const subtotal = round2(parsed.reduce((sum, line) => sum + line.payable, 0));
     const discount = round2(Number(body.discount ?? 0));

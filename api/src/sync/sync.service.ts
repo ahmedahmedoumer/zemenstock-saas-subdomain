@@ -1,7 +1,9 @@
-import { BadRequestException, ConflictException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'node:crypto';
-import { MoreThan, Repository } from 'typeorm';
+import { DataSource, MoreThan, Repository } from 'typeorm';
+import { assertCan, assertRecord, canSeePayment, canSeeRow, denied, visibleRows, type RecordTable } from '../access/policy.js';
+import type { PermissionModule } from '../access/catalog.js';
 import { AdjustmentsService } from '../adjustments/adjustments.service.js';
 import { BanksService } from '../banks/banks.service.js';
 import { PeopleService } from '../people/people.service.js';
@@ -32,6 +34,32 @@ export type SyncResult = {
   details?: unknown;
 };
 
+const SYNC_RULES: Record<string, { module: PermissionModule; table?: RecordTable }> = {
+  product: { module: 'products' },
+  warehouse: { module: 'setting' },
+  person: { module: 'people' },
+  sale: { module: 'sales', table: 'sales' },
+  purchase: { module: 'purchases', table: 'purchases' },
+  stock_adjustment: { module: 'adjustment', table: 'adjustments' },
+  stock_withdrawal: { module: 'adjustment', table: 'adjustments' },
+  stock_transfer: { module: 'transfer', table: 'transfers' },
+  sale_return: { module: 'sales-return', table: 'stock_returns' },
+  purchase_return: { module: 'purchase-return', table: 'stock_returns' },
+  bank: { module: 'accounting' },
+  settings: { module: 'setting' },
+};
+
+/** Products, people, warehouses, units, banks and settings go to every phone, as their lists do on the web. */
+function maySync(entityType: string, record: object) {
+  if (entityType === 'payment') return canSeePayment(record as { source: string });
+  const rule = SYNC_RULES[entityType];
+  return !rule?.table || canSeeRow(rule.module, record);
+}
+
+function asId(value: unknown) {
+  return typeof value === 'string' ? value : '';
+}
+
 @Injectable()
 export class SyncService {
   constructor(
@@ -39,6 +67,7 @@ export class SyncService {
     @InjectRepository(SyncChange) private readonly changes: Repository<SyncChange>,
     @InjectRepository(SyncIdMap) private readonly maps: Repository<SyncIdMap>,
     @InjectRepository(Stock) private readonly stocks: Repository<Stock>,
+    private readonly dataSource: DataSource,
     private readonly products: ProductsService,
     private readonly warehouses: WarehousesService,
     private readonly people: PeopleService,
@@ -87,7 +116,8 @@ export class SyncService {
         continue;
       }
       const record = await this.loadRecord(row.entityType, row.entityId);
-      if (!record) {
+      // A record this person may not see is taken off the phone, in case it was visible before.
+      if (!record || !maySync(row.entityType, record)) {
         changes.push({ entityType: row.entityType, entityId: row.entityId, operation: 'delete' as const });
       } else {
         changes.push({ entityType: row.entityType, entityId: row.entityId, operation: 'upsert' as const, record });
@@ -111,6 +141,7 @@ export class SyncService {
       return existing.result as SyncResult;
     }
     try {
+      await this.authorize(tenantId, operation);
       const applied = await this.dispatch(tenantId, operation);
       const result: SyncResult = { operationId, status: 'synced', ...applied };
       await this.operations.save({
@@ -134,6 +165,28 @@ export class SyncService {
         details: error instanceof HttpException ? error.getResponse() : undefined,
       };
       return result;
+    }
+  }
+
+  /** The phone queues changes offline, so each one gets the check its own route would have made. */
+  private async authorize(tenantId: string, operation: SyncOperationDto) {
+    const type = operation.entityType ?? '';
+    const payload = (operation.payload ?? {}) as Record<string, unknown>;
+    if (type === 'payment') {
+      const kind = payload.kind === 'purchase' ? 'purchase' : 'sale';
+      const { module, table } = SYNC_RULES[kind];
+      assertCan(module, 'edit');
+      await assertRecord(this.dataSource, module, table!, await this.resolve(tenantId, kind, asId(payload.documentId)));
+      return;
+    }
+    const rule = SYNC_RULES[type];
+    if (!rule) throw denied();
+    const operationType = operation.operationType ?? 'create';
+    const action = operationType === 'delete' ? 'delete' : operationType === 'update' || type === 'settings' ? 'edit' : 'create';
+    assertCan(rule.module, action);
+    if (action !== 'create' && rule.table) {
+      const id = await this.resolve(tenantId, type, asId(payload.id ?? operation.entityId));
+      await assertRecord(this.dataSource, rule.module, rule.table, id);
     }
   }
 
@@ -278,13 +331,13 @@ export class SyncService {
       people,
       units,
       banks,
-      sales,
-      purchases,
-      payments,
-      adjustments,
-      transfers,
-      saleReturns,
-      purchaseReturns,
+      sales: visibleRows('sales', sales),
+      purchases: visibleRows('purchases', purchases),
+      payments: payments.filter(canSeePayment),
+      adjustments: visibleRows('adjustment', adjustments),
+      transfers: visibleRows('transfer', transfers),
+      saleReturns: visibleRows('sales-return', saleReturns),
+      purchaseReturns: visibleRows('purchase-return', purchaseReturns),
       settings,
       entitlements,
     };
@@ -403,6 +456,8 @@ export class SyncService {
 
   private asConflict(error: unknown) {
     const message = error instanceof Error ? error.message : '';
+    // Trying again cannot help, so the phone should show it instead of retrying.
+    if (error instanceof ForbiddenException) return 'not_allowed';
     if (/enough stock|already exists|already paid|already decided|already has a return/i.test(message)) return 'stock_conflict';
     if (error instanceof ConflictException) return 'conflict';
     return null;

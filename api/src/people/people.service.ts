@@ -1,7 +1,11 @@
 import { BadRequestException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'node:crypto';
-import { Repository } from 'typeorm';
+import { IsNull, Repository } from 'typeorm';
+import { coversPermissions, permissionsForGroup } from '../access/catalog.js';
+import { limitedAccess } from '../access/context.js';
+import { PermissionGroupsService } from '../access/permission-groups.service.js';
+import { assertCan, denied } from '../access/policy.js';
 import { Bank } from '../banks/entities/bank.entity.js';
 import type { PersonRole } from '../common/enums.js';
 import { round2 } from '../common/money.js';
@@ -12,6 +16,9 @@ import { PurchasesService } from '../purchases/purchases.service.js';
 import type { ReturnView } from '../returns/returns.service.js';
 import { ReturnsService } from '../returns/returns.service.js';
 import { SalesService } from '../sales/sales.service.js';
+import { DEFAULT_TENANT_ID } from '../tenancy/constants.js';
+import { defaultTenantSlug } from '../tenancy/slug.js';
+import { Tenant } from '../tenancy/tenant.entity.js';
 import { Warehouse } from '../warehouses/entities/warehouse.entity.js';
 import { CreatePersonDto } from './dto/create-person.dto.js';
 import { PayDueDto } from './dto/pay-due.dto.js';
@@ -19,6 +26,8 @@ import { UpdatePersonDto } from './dto/update-person.dto.js';
 import { Person } from './entities/person.entity.js';
 
 const ownerGroupId = 'admin';
+
+type StaffAssignment = Pick<Person, 'permissionGroupId' | 'allWarehouses' | 'warehouseId' | 'warehouseIds'>;
 
 @Injectable()
 export class PeopleService implements OnModuleInit {
@@ -32,6 +41,7 @@ export class PeopleService implements OnModuleInit {
     private readonly purchases: PurchasesService,
     private readonly sales: SalesService,
     private readonly returns: ReturnsService,
+    private readonly groups: PermissionGroupsService,
   ) {}
 
   async onModuleInit() {
@@ -55,6 +65,7 @@ export class PeopleService implements OnModuleInit {
   async create(body: CreatePersonDto) {
     const warehouses = await this.warehouses.find();
     const parsed = this.parse(body, warehouses);
+    if (parsed.role === 'user') await this.assertMayManageStaff('create', null, parsed);
     const person = await this.people.save({ id: randomUUID(), ...parsed });
     return this.presentOne(person);
   }
@@ -65,6 +76,8 @@ export class PeopleService implements OnModuleInit {
     if (current.owner) throw new BadRequestException('The owner account cannot be changed');
     const warehouses = await this.warehouses.find();
     const parsed = this.parse({ ...body, role: current.role }, warehouses);
+    if (body.permissionGroupId === undefined) parsed.permissionGroupId = current.permissionGroupId;
+    if (current.role === 'user') await this.assertMayManageStaff('edit', current, parsed);
     current.name = parsed.name;
     current.phone = parsed.phone;
     current.email = parsed.email;
@@ -72,15 +85,35 @@ export class PeopleService implements OnModuleInit {
     current.warehouseId = parsed.warehouseId;
     current.warehouseIds = parsed.warehouseIds;
     current.allWarehouses = parsed.allWarehouses;
-    if (body.permissionGroupId !== undefined) current.permissionGroupId = parsed.permissionGroupId;
+    current.permissionGroupId = parsed.permissionGroupId;
     await this.people.save(current);
     return this.presentOne(current);
+  }
+
+  /**
+   * Answers whether a save would be accepted, without saving. The web app asks this before it
+   * creates or changes the login that goes with a staff record.
+   */
+  async checkSave(id: string | null, body: CreatePersonDto) {
+    if (!id) {
+      const parsed = this.parse(body, await this.warehouses.find());
+      if (parsed.role === 'user') await this.assertMayManageStaff('create', null, parsed);
+      return { role: parsed.role, name: parsed.name, email: parsed.email, previousEmail: null };
+    }
+    const current = await this.people.findOne({ where: { id } });
+    if (!current) throw new NotFoundException('Person not found');
+    if (current.owner) throw new BadRequestException('The owner account cannot be changed');
+    const parsed = this.parse({ ...body, role: current.role }, await this.warehouses.find());
+    if (body.permissionGroupId === undefined) parsed.permissionGroupId = current.permissionGroupId;
+    if (current.role === 'user') await this.assertMayManageStaff('edit', current, parsed);
+    return { role: current.role, name: parsed.name, email: parsed.email, previousEmail: current.email };
   }
 
   async remove(id: string) {
     const person = await this.people.findOne({ where: { id } });
     if (!person) throw new NotFoundException('Person not found');
     if (person.owner) throw new BadRequestException('The owner account cannot be changed');
+    if (person.role === 'user') await this.assertMayManageStaff('delete', person, null);
     const [usedPurchase, usedSale, usedReturn] = await Promise.all([
       this.purchases.partyUsed(id),
       this.sales.partyUsed(id),
@@ -233,6 +266,29 @@ export class PeopleService implements OnModuleInit {
     };
   }
 
+  /**
+   * Staff records carry a login, a role and warehouses, so they need the user-role permission as
+   * well. Nobody can manage someone with more access than they have, or hand out more than that.
+   */
+  private async assertMayManageStaff(action: 'create' | 'edit' | 'delete', current: Person | null, next: StaffAssignment | null) {
+    if (next?.permissionGroupId && !(await this.groups.permissionsOf(next.permissionGroupId))) {
+      throw new BadRequestException('Choose a role');
+    }
+    const access = limitedAccess();
+    if (!access) return;
+    assertCan('user-role', action);
+    for (const staff of [current, next]) {
+      if (!staff) continue;
+      const permissions =
+        (staff.permissionGroupId ? await this.groups.permissionsOf(staff.permissionGroupId) : null) ?? permissionsForGroup(null, null);
+      const warehouseIds = staff.warehouseIds?.length ? staff.warehouseIds : staff.warehouseId ? [staff.warehouseId] : [];
+      const withinWarehouses = access.allWarehouses || (!staff.allWarehouses && warehouseIds.every((id) => access.warehouseIds.includes(id)));
+      if (!coversPermissions(access.permissions, permissions) || !withinWarehouses) {
+        throw denied('You can only manage users who have no more access than you.');
+      }
+    }
+  }
+
   private parsePaymentMethod(body: PayDueDto, banks: Bank[]) {
     const method = body.paymentMethod;
     if (method !== 'cash' && method !== 'bank') throw new BadRequestException('Choose a payment method');
@@ -297,12 +353,17 @@ export class PeopleService implements OnModuleInit {
 
   private async ensureOwner() {
     const email = this.ownerEmail();
-    const people = await this.people.find();
+    const tenant = await this.people.manager.findOne(Tenant, { where: { slug: defaultTenantSlug() } });
+    const tenantId = tenant?.id ?? DEFAULT_TENANT_ID;
+    // This runs at start-up, outside any request, so the query sees every stock. ADMIN_EMAIL owns the
+    // default stock only. Rows without a stock are older data that prepareTenants gives to it.
+    const people = await this.people.find({ where: [{ tenantId }, { tenantId: IsNull() }] });
     let owner = people.find((person) => (person.email ?? '').trim().toLowerCase() === email);
     const created = !owner;
     if (!owner) {
       owner = this.people.create({
-        id: people.some((person) => person.id === 'usr-admin') ? randomUUID() : 'usr-admin',
+        id: (await this.people.exists({ where: { id: 'usr-admin' } })) ? randomUUID() : 'usr-admin',
+        tenantId: tenant?.id ?? null,
         role: 'user',
         name: 'Owner',
         phone: null,

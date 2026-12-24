@@ -6,8 +6,10 @@ import { PeopleQueryDto } from './dto/people-query.dto.js';
 import { UpdatePersonDto } from './dto/update-person.dto.js';
 import { PeopleService } from './people.service.js';
 import { RequiresModule } from '../entitlements/entitlement.decorators.js';
+import { RequiresPermission } from '../access/access.decorators.js';
 
 @RequiresModule('people', { readable: true })
+@RequiresPermission('people', { readable: true })
 @Controller('people')
 export class PeopleController {
   constructor(private readonly people: PeopleService) {}
@@ -29,12 +31,26 @@ export class PeopleController {
     return this.people.create(body);
   }
 
+  @Post('check')
+  @RequiresPermission('people', { action: 'create' })
+  checkCreate(@Body() body: CreatePersonDto) {
+    return this.people.checkSave(null, body);
+  }
+
+  @Post(':id/check')
+  @RequiresPermission('people', { action: 'edit' })
+  checkUpdate(@Param('id') id: string, @Body() body: UpdatePersonDto) {
+    return this.people.checkSave(id, body);
+  }
+
   @Post(':id/pay-due')
+  @RequiresPermission('people', { action: 'edit' })
   payDue(@Param('id') id: string, @Body() body: PayDueDto) {
     return this.people.payDue(id, body);
   }
 
   @Post(':id/pay-return-due')
+  @RequiresPermission('people', { action: 'edit' })
   payReturnDue(@Param('id') id: string, @Body() body: PayDueDto) {
     return this.people.payReturnDue(id, body);
   }

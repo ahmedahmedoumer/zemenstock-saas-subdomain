@@ -2,6 +2,8 @@ import { createHmac } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import type { DataSource } from 'typeorm';
 import { describe, expect, it, vi } from 'vitest';
+import { currentAccess } from '../access/context.js';
+import { currentActor } from '../common/actor.js';
 import { currentTenantId } from '../tenancy/context.js';
 import { bindActor, isOpenPath } from './actor-context.js';
 
@@ -33,14 +35,14 @@ function response() {
   return res;
 }
 
-function source(options: { tenant?: boolean; userId?: string | null; member?: boolean }) {
+function source(options: { tenant?: boolean; userId?: string | null; member?: boolean; role?: string; personId?: string }) {
   return {
     query: vi.fn(async (sql: string) => {
       if (sql.includes('from tenants')) {
         return options.tenant === false ? [] : [{ id: 'tenant-1', status: 'active' }];
       }
       if (sql.includes('"session"')) return options.userId ? [{ userId: options.userId }] : [];
-      if (sql.includes('from memberships')) return options.member === false ? [] : [{ role: 'owner' }];
+      if (sql.includes('from memberships')) return options.member === false ? [] : [{ role: options.role ?? 'owner', personId: options.personId ?? null }];
       return [];
     }),
   } as unknown as DataSource;
@@ -169,5 +171,43 @@ describe('bindActor', () => {
     );
     expect(res.statusCode).toBe(403);
     expect(next).not.toHaveBeenCalled();
+  });
+
+  async function actorFor(options: Parameters<typeof source>[0], headers: Record<string, string>) {
+    process.env.BETTER_AUTH_SECRET = secret;
+    process.env.INTERNAL_API_TOKEN = 'test-internal';
+    const res = response();
+    let seen: { actor: string | null; owner: boolean | null } | null = null;
+    const next = (() => {
+      seen = { actor: currentActor(), owner: currentAccess()?.owner ?? null };
+    }) as NextFunction;
+    await bindActor(
+      source(options),
+      { path: '/sales', url: '/sales', headers: { 'x-tenant-slug': 'zemen', ...headers } } as unknown as Request,
+      res as unknown as Response,
+      next,
+    );
+    delete process.env.INTERNAL_API_TOKEN;
+    return { seen: seen as { actor: string | null; owner: boolean | null } | null, status: res.statusCode };
+  }
+
+  it('signs records with the person behind the session, whatever id the caller sends', async () => {
+    const { seen } = await actorFor(
+      { userId: 'user-1', role: 'member', personId: 'person-1' },
+      { authorization: `Bearer ${sign('session-1')}`, 'x-actor-id': 'someone-else', 'x-auth-user-id': 'someone-else' },
+    );
+    expect(seen).toEqual({ actor: 'person-1', owner: false });
+  });
+
+  it('believes the signed-in id only when the web app sends it with its token', async () => {
+    const trusted = await actorFor({ role: 'member', personId: 'person-1' }, { 'x-internal-token': 'test-internal', 'x-auth-user-id': 'user-1' });
+    expect(trusted.seen).toEqual({ actor: 'person-1', owner: false });
+    const forged = await actorFor({ role: 'member', personId: 'person-1' }, { 'x-internal-token': 'wrong', 'x-auth-user-id': 'user-1' });
+    expect(forged).toEqual({ seen: null, status: 401 });
+  });
+
+  it('refuses a proxied login that is not a member of the stock', async () => {
+    const result = await actorFor({ member: false }, { 'x-internal-token': 'test-internal', 'x-auth-user-id': 'user-1' });
+    expect(result).toEqual({ seen: null, status: 403 });
   });
 });

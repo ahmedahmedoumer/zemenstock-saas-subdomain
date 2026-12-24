@@ -2,7 +2,9 @@ import { Body, Controller, Delete, Get, Header, Param, Patch, Post } from '@nest
 import { CreateWarehouseDto } from './dto/create-warehouse.dto.js';
 import { UpdateWarehouseDto } from './dto/update-warehouse.dto.js';
 import { WarehousesService } from './warehouses.service.js';
+import { RequiresPermission } from '../access/access.decorators.js';
 
+@RequiresPermission('setting', { readable: true })
 @Controller('warehouses')
 export class WarehousesController {
   constructor(private readonly warehouses: WarehousesService) {}

@@ -2,8 +2,10 @@ import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query } from '@
 import { RequiresModule } from '../entitlements/entitlement.decorators.js';
 import { SaveAttendanceDto, SaveHolidayDto, SaveLeaveDto, SaveLeaveTypeDto, SavePayrollDto, SaveSalariesDto } from './dto/hrm.dto.js';
 import { HrmService } from './hrm.service.js';
+import { RequiresPermission } from '../access/access.decorators.js';
 
 @RequiresModule('hrm')
+@RequiresPermission('hrm')
 @Controller('hrm')
 export class HrmController {
   constructor(private readonly hrm: HrmService) {}
@@ -24,6 +26,7 @@ export class HrmController {
   }
 
   @Put('attendance')
+  @RequiresPermission('hrm', { action: ['create', 'edit'] })
   saveAttendance(@Body() body: SaveAttendanceDto) {
     return this.hrm.saveAttendance(body);
   }
@@ -99,6 +102,7 @@ export class HrmController {
   }
 
   @Put('salaries')
+  @RequiresPermission('hrm', { action: ['create', 'edit'] })
   saveSalaries(@Body() body: SaveSalariesDto) {
     return this.hrm.saveSalaries(body);
   }
@@ -129,6 +133,7 @@ export class HrmController {
   }
 
   @Post('payroll/:id/pay')
+  @RequiresPermission('hrm', { action: 'edit' })
   pay(@Param('id') id: string) {
     return this.hrm.payPayroll(id);
   }

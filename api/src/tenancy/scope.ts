@@ -45,14 +45,18 @@ export function installTenantScope() {
   };
 }
 
-function hasTenantColumn(columns: TenantColumn[] | undefined) {
-  return (columns ?? []).some((column) => column.propertyName === 'tenantId');
+type ScopedAlias = { hasMetadata?: boolean; metadata?: { columns?: TenantColumn[] } };
+
+/** TypeORM's own tables, such as `migrations`, have no entity, and asking for its metadata throws. */
+function hasTenantColumn(alias: ScopedAlias | undefined) {
+  if (!alias || alias.hasMetadata === false) return false;
+  return (alias.metadata?.columns ?? []).some((column) => column.propertyName === 'tenantId');
 }
 
 export function stampTenant(builder: StampTarget) {
   const map = builder.expressionMap;
   const alias = map.mainAlias;
-  if (!hasTenantColumn(alias?.metadata?.columns)) return;
+  if (!hasTenantColumn(alias)) return;
   if (!insideTenantContext()) return;
   const tenantId = currentTenantId();
   if (!tenantId) {
@@ -66,7 +70,7 @@ export function stampTenant(builder: StampTarget) {
 }
 
 export function stampInsert(builder: InsertTarget) {
-  if (!hasTenantColumn(builder.expressionMap.mainAlias?.metadata?.columns)) return;
+  if (!hasTenantColumn(builder.expressionMap.mainAlias)) return;
   if (!insideTenantContext()) return;
   const tenantId = currentTenantId();
   if (!tenantId) throw new Error('This request is not tied to a stock.');

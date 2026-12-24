@@ -1,5 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import type { DataSource } from 'typeorm';
+import { runWithAccess, type StaffAccess } from '../access/context.js';
+import { resolveStaffAccess } from '../access/resolve.js';
 import { runWithActor } from '../common/actor.js';
 import { credentialFromRequest, verifySignedSession } from './session-token.js';
 import { runWithTenant } from '../tenancy/context.js';
@@ -51,7 +53,6 @@ export async function bindActor(dataSource: DataSource, req: Request, res: Respo
 async function bindRequest(dataSource: DataSource, req: Request, res: Response, next: NextFunction) {
   const path = req.path || req.url || '/';
   const open = isOpenPath(path);
-  const headerActor = typeof req.headers['x-actor-id'] === 'string' ? req.headers['x-actor-id'].trim() : '';
   const slug = requestedSlug(req) ?? (isOpenPath(path) && !isPublicProbe(path) ? defaultTenantSlug() : null);
   if (!slug) {
     if (isPublicProbe(path)) {
@@ -90,52 +91,57 @@ async function bindRequest(dataSource: DataSource, req: Request, res: Response, 
   const internal = tokensMatch(presentedInternal, internalApiToken());
   const credential = credentialFromRequest(req.headers);
 
+  // The web app has already checked the session. It says whose it was, and only its token makes that count.
+  const proxiedUserId = internal ? headerValue(req.headers['x-auth-user-id']) : '';
+  if (proxiedUserId) {
+    const access = await resolveStaffAccess(dataSource, tenant.id, proxiedUserId);
+    if (!access) {
+      res.status(403).json({ message: 'This account is not a member of this stock.' });
+      return;
+    }
+    runAsStaff(tenant.id, access, next);
+    return;
+  }
+
   if (!credential) {
     if (internal || open) {
-      runWithTenant(tenant.id, () => runWithActor(headerActor || null, () => next()));
+      runAnonymously(tenant.id, next);
       return;
     }
     res.status(401).json({ message: 'Your session is not authorized. Sign in again.' });
     return;
   }
 
-  const secret = authSecret();
-  const sessionToken = verifySignedSession(credential, secret);
-  if (!sessionToken) {
+  const sessionToken = verifySignedSession(credential, authSecret());
+  const rows: Array<{ userId: string }> = sessionToken
+    ? await dataSource.query('select "userId" from "session" where token = $1 and "expiresAt" > now() limit 1', [sessionToken])
+    : [];
+  const userId = rows[0]?.userId;
+  if (!userId) {
     if (open) {
-      runWithTenant(tenant.id, () => runWithActor(null, () => next()));
+      runAnonymously(tenant.id, next);
       return;
     }
     res.status(401).json({ message: 'Your session is not authorized. Sign in again.' });
     return;
   }
-
-  try {
-    const rows: Array<{ userId: string }> = await dataSource.query(
-      'select "userId" from "session" where token = $1 and "expiresAt" > now() limit 1',
-      [sessionToken],
-    );
-    const userId = rows[0]?.userId;
-    if (!userId) {
-      if (open) {
-        runWithTenant(tenant.id, () => runWithActor(null, () => next()));
-        return;
-      }
-      res.status(401).json({ message: 'Your session is not authorized. Sign in again.' });
-      return;
-    }
-    if (!open) {
-      const members: Array<{ role: string }> = await dataSource.query(
-        'select role from memberships where "userId" = $1 and "tenantId" = $2 limit 1',
-        [userId, tenant.id],
-      );
-      if (!members[0]) {
-        res.status(403).json({ message: 'This account is not a member of this stock.' });
-        return;
-      }
-    }
-    runWithTenant(tenant.id, () => runWithActor(headerActor || userId, () => next()));
-  } catch (error) {
-    next(error);
+  const access = await resolveStaffAccess(dataSource, tenant.id, userId);
+  if (access) {
+    runAsStaff(tenant.id, access, next);
+    return;
   }
+  if (open) {
+    runAnonymously(tenant.id, next);
+    return;
+  }
+  res.status(403).json({ message: 'This account is not a member of this stock.' });
+}
+
+/** Records are signed with the People record behind the login, never with an id the caller sent. */
+function runAsStaff(tenantId: string, access: StaffAccess, next: NextFunction) {
+  runWithTenant(tenantId, () => runWithAccess(access, () => runWithActor(access.personId ?? access.userId, () => next())));
+}
+
+function runAnonymously(tenantId: string, next: NextFunction) {
+  runWithTenant(tenantId, () => runWithAccess(null, () => runWithActor(null, () => next())));
 }

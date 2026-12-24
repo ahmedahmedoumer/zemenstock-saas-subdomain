@@ -20,8 +20,10 @@ import {
 } from './dto.js';
 import { OptionalCustomerGuard, StoreCustomerGuard, type StoreRequest } from './guards.js';
 import { RequiresModule } from '../entitlements/entitlement.decorators.js';
+import { AnyMember } from '../access/access.decorators.js';
 
 @RequiresModule('store')
+@AnyMember()
 @Controller('store')
 export class StorefrontController {
   constructor(

@@ -1,7 +1,9 @@
 import { Body, Controller, Header, Post, StreamableFile } from '@nestjs/common';
 import { ExportDto } from './dto/export.dto.js';
 import { ExportService } from './export.service.js';
+import { AnyStaff } from '../access/access.decorators.js';
 
+@AnyStaff()
 @Controller('exports')
 export class ExportsController {
   constructor(private readonly exports: ExportService) {}

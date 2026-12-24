@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'node:crypto';
 import { Repository } from 'typeorm';
+import { assertWarehouse } from '../access/policy.js';
 import { Bank } from '../banks/entities/bank.entity.js';
 import { allocateExpense, eachDay, parseDay } from '../common/dates.js';
 import type { ExpenseSchedule, PaymentMethod } from '../common/enums.js';
@@ -73,6 +74,7 @@ export class ExpensesService {
     if (!category) throw new BadRequestException('Choose a category');
     const warehouse = warehouses.find((item) => item.id === body.warehouseId);
     if (!warehouse) throw new BadRequestException('Choose a warehouse');
+    assertWarehouse(warehouse.id);
     const amount = round2(Number(body.amount));
     if (!Number.isFinite(amount) || amount <= 0) {
       throw new BadRequestException('Amount must be greater than zero');

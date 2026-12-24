@@ -16,9 +16,11 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { UpsertLocaleDto } from './dto/upsert-locale.dto.js';
 import { I18nService } from './i18n.service.js';
+import { RequiresPermission } from '../access/access.decorators.js';
 
 type UploadedSheet = { buffer: Buffer; originalname: string };
 
+@RequiresPermission('setting', { action: 'edit', readable: true })
 @Controller('i18n')
 export class I18nController {
   constructor(private readonly i18n: I18nService) {}

@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'node:crypto';
 import { DataSource, In, Repository } from 'typeorm';
+import { assertWarehouse, visibleRows } from '../access/policy.js';
 import { currentActor } from '../common/actor.js';
 import { instantOnDay } from '../common/dates.js';
 import { asDay, iso, round2 } from '../common/money.js';
@@ -164,7 +165,7 @@ export class ProductionService {
     const from = this.dayFilter(query.from, 'From');
     const to = this.dayFilter(query.to, 'To');
     if (from && to && from > to) throw new BadRequestException('From date must be on or before the to date');
-    const rows = await this.findAll();
+    const rows = visibleRows('production', await this.findAll());
     const filtered = rows.filter((row) => {
       if (query.warehouseId && row.warehouseId !== query.warehouseId) return false;
       if (from && row.date < from) return false;
@@ -277,6 +278,7 @@ export class ProductionService {
     if (!recipe) throw new BadRequestException('Choose a recipe formula');
     const warehouse = await manager.findOne(Warehouse, { where: { id: body.warehouseId ?? '' } });
     if (!warehouse) throw new BadRequestException('Choose a warehouse');
+    assertWarehouse(warehouse.id);
     const recipeLines = await manager.find(RecipeLine, { where: { recipeId: recipe.id } });
     if (!recipeLines.length) throw new BadRequestException('This formula has no ingredients');
     const ids = [recipe.productId, ...recipeLines.map((line) => line.productId)];

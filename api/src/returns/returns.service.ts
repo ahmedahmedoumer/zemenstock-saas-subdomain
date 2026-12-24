@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'node:crypto';
 import { DataSource, In, type EntityManager, Repository } from 'typeorm';
+import { assertWarehouse } from '../access/policy.js';
 import { Bank } from '../banks/entities/bank.entity.js';
 import type { PaymentMethod, PaymentStatus } from '../common/enums.js';
 import { payableAmount, taxTypeOf } from '../common/line-tax.js';
@@ -119,6 +120,7 @@ export class ReturnsService {
     return this.dataSource.transaction(async (manager) => {
       if (!body.sourceId) throw new BadRequestException(kind === 'sale' ? 'Choose a sale' : 'Choose a purchase');
       const loaded = await this.loadSource(kind, body.sourceId, manager);
+      assertWarehouse(loaded.document.warehouseId);
       const returned = await this.returnedQty(kind, body.sourceId, undefined, manager);
       const priced = this.priceLines(body.lines, loaded.lines, returned);
       const status = loaded.document.fulfillmentStatus;

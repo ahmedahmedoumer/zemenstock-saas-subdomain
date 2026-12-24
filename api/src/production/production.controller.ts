@@ -3,15 +3,18 @@ import { ListQueryDto } from '../common/dto/list-query.dto.js';
 import { RequiresModule } from '../entitlements/entitlement.decorators.js';
 import { SaveProductionDto } from './dto/save-production.dto.js';
 import { ProductionService } from './production.service.js';
+import { RequiresPermission } from '../access/access.decorators.js';
+import { visibleRows } from '../access/policy.js';
 
 @RequiresModule('production')
+@RequiresPermission('production', { record: 'productions', readable: true })
 @Controller('production')
 export class ProductionController {
   constructor(private readonly production: ProductionService) {}
 
   @Get()
-  findAll(@Query() query: ListQueryDto) {
-    return this.production.findAll(query);
+  async findAll(@Query() query: ListQueryDto) {
+    return visibleRows('production', await this.production.findAll(query));
   }
 
   @Get('next-reference')

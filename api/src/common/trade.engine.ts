@@ -8,6 +8,7 @@ import {
   type FindOptionsOrder,
   type FindOptionsWhere,
 } from 'typeorm';
+import { assertWarehouse } from '../access/policy.js';
 import { Bank } from '../banks/entities/bank.entity.js';
 import { Person } from '../people/entities/person.entity.js';
 import { Product } from '../products/entities/product.entity.js';
@@ -255,6 +256,7 @@ export class TradeEngine<D extends TradeRecord, L extends TradeLineRecord> {
       if (!party) throw new BadRequestException(this.partyMessage());
       const warehouse = catalog.warehouses.find((item) => item.id === body.warehouseId);
       if (!warehouse) throw new BadRequestException('Choose a warehouse');
+      assertWarehouse(warehouse.id);
       const charges = await chargesEnabled(manager);
       const parsed = this.parseLines(body.lines, catalog.products, charges);
       const subtotal = netSubtotal(parsed);
@@ -341,6 +343,7 @@ export class TradeEngine<D extends TradeRecord, L extends TradeLineRecord> {
       if (!party) throw new BadRequestException(this.partyMessage());
       const warehouse = catalog.warehouses.find((item) => item.id === body.warehouseId);
       if (!warehouse) throw new BadRequestException('Choose a warehouse');
+      assertWarehouse(warehouse.id);
       const charges = await chargesEnabled(manager);
       const parsed = this.parseLines(body.lines, catalog.products, charges);
       const subtotal = netSubtotal(parsed);

@@ -5,15 +5,18 @@ import { CreateTradeDto } from './dto/create-trade.dto.js';
 import { PaymentDto } from './dto/payment.dto.js';
 import { PurchasesService } from './purchases.service.js';
 import { RequiresModule } from '../entitlements/entitlement.decorators.js';
+import { RequiresPermission } from '../access/access.decorators.js';
+import { visibleTrades } from '../common/visible-trades.js';
 
 @RequiresModule('purchases', { readable: true })
+@RequiresPermission('purchases', { record: 'purchases', readable: true })
 @Controller('purchases')
 export class PurchasesController {
   constructor(private readonly purchases: PurchasesService) {}
 
   @Get()
   findAll(@Query() query: TradesQueryDto) {
-    return this.purchases.findAll(query);
+    return visibleTrades('purchases', query, (filters) => this.purchases.findAll(filters));
   }
 
   @Get('next-reference')
@@ -27,6 +30,7 @@ export class PurchasesController {
   }
 
   @Post(':id/payments')
+  @RequiresPermission('purchases', { action: 'edit', record: 'purchases' })
   addPayment(@Param('id') id: string, @Body() body: PaymentDto) {
     return this.purchases.addPayment(id, body);
   }

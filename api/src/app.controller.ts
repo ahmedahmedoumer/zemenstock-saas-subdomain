@@ -1,7 +1,9 @@
 import { Controller, Get, ServiceUnavailableException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import { AnyMember } from './access/access.decorators.js';
 import { AppService } from './app.service.js';
 
+@AnyMember()
 @Controller()
 export class AppController {
   constructor(

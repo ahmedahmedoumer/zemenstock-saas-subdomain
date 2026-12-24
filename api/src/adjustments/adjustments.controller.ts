@@ -3,15 +3,18 @@ import { ListQueryDto } from '../common/dto/list-query.dto.js';
 import { AdjustmentsService } from './adjustments.service.js';
 import { CreateAdjustmentDto } from './dto/create-adjustment.dto.js';
 import { RequiresModule } from '../entitlements/entitlement.decorators.js';
+import { RequiresPermission } from '../access/access.decorators.js';
+import { visibleRows } from '../access/policy.js';
 
 @RequiresModule('adjustment', { readable: true })
+@RequiresPermission('adjustment', { record: 'adjustments', readable: true })
 @Controller('adjustments')
 export class AdjustmentsController {
   constructor(private readonly adjustments: AdjustmentsService) {}
 
   @Get()
-  findAll(@Query() query: ListQueryDto) {
-    return this.adjustments.findAll(query);
+  async findAll(@Query() query: ListQueryDto) {
+    return visibleRows('adjustment', await this.adjustments.findAll(query));
   }
 
   @Get('next-reference')

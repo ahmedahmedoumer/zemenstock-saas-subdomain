@@ -4,15 +4,18 @@ import { CreateQuotationDto } from './dto/create-quotation.dto.js';
 import { UpdateQuotationStatusDto } from './dto/update-quotation-status.dto.js';
 import { QuotationsService } from './quotations.service.js';
 import { RequiresModule } from '../entitlements/entitlement.decorators.js';
+import { RequiresPermission } from '../access/access.decorators.js';
+import { visibleRows } from '../access/policy.js';
 
 @RequiresModule('quotations', { readable: true })
+@RequiresPermission('quotations', { record: 'quotations', readable: true })
 @Controller('quotations')
 export class QuotationsController {
   constructor(private readonly quotations: QuotationsService) {}
 
   @Get()
-  findAll(@Query() query: ListQueryDto) {
-    return this.quotations.findAll(query);
+  async findAll(@Query() query: ListQueryDto) {
+    return visibleRows('quotations', await this.quotations.findAll(query));
   }
 
   @Get('next-reference')

@@ -19,12 +19,14 @@ import { ProductFormDto } from './dto/product-form.dto.js';
 import { ProductsQueryDto } from './dto/products-query.dto.js';
 import { ProductsService, type UploadedImage } from './products.service.js';
 import { RequiresModule } from '../entitlements/entitlement.decorators.js';
+import { RequiresPermission } from '../access/access.decorators.js';
 
 const imagesInterceptor = FilesInterceptor('images', 3, {
   limits: { fileSize: 5 * 1024 * 1024 },
 });
 
 @RequiresModule('products', { readable: true })
+@RequiresPermission('products', { readable: true })
 @Controller('products')
 export class ProductsController {
   constructor(private readonly productsService: ProductsService) {}
@@ -35,6 +37,7 @@ export class ProductsController {
   }
 
   @Get('export')
+  @RequiresPermission('products', { action: 'open' })
   async exportCsv(@Res() response: Response) {
     const csv = await this.productsService.exportCsv();
     response.setHeader('Content-Type', 'text/csv; charset=utf-8');

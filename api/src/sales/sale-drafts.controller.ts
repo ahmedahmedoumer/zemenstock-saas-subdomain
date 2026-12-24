@@ -2,15 +2,18 @@ import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/commo
 import { CreateTradeDto } from './dto/create-trade.dto.js';
 import { SaleDraftsService } from './sale-drafts.service.js';
 import { RequiresModule } from '../entitlements/entitlement.decorators.js';
+import { RequiresPermission } from '../access/access.decorators.js';
+import { visibleRows } from '../access/policy.js';
 
 @RequiresModule('sales', { readable: true })
+@RequiresPermission('sales', { record: 'sale_drafts', readable: true })
 @Controller('sales/drafts')
 export class SaleDraftsController {
   constructor(private readonly drafts: SaleDraftsService) {}
 
   @Get()
-  findAll() {
-    return this.drafts.findAll();
+  async findAll() {
+    return visibleRows('sales', await this.drafts.findAll());
   }
 
   @Get('next-reference')

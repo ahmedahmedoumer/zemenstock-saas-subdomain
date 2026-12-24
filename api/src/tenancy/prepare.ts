@@ -90,6 +90,8 @@ export async function prepareTenants(dataSource: DataSource) {
     logger.warn(`Existing logins were not attached to the default stock yet: ${error instanceof Error ? error.message : error}`);
   }
 
+  await restoreOwners(dataSource);
+
   const tenants: Array<{ id: string; phone: string | null; email: string | null }> = await dataSource.query(
     `select id, phone, email from tenants`,
   );
@@ -98,6 +100,21 @@ export async function prepareTenants(dataSource: DataSource) {
   }
 
   logger.log(`Default stock "${slug}" is ready`);
+}
+
+/**
+ * Earlier releases cleared the owner flag of every stock but the default one at each start. The
+ * membership still says who the owner is, so put the flag back from there.
+ */
+async function restoreOwners(dataSource: DataSource) {
+  const [{ ready }]: Array<{ ready: boolean }> = await dataSource.query(`select to_regclass('public."user"') is not null as ready`);
+  if (!ready) return;
+  await dataSource.query(`
+    update people p set owner = true, "allWarehouses" = true
+    from memberships m join "user" u on u.id = m."userId"
+    where m.role = 'owner' and p."tenantId" = m."tenantId" and p.role = 'user'
+      and lower(trim(p.email)) = lower(trim(u.email)) and (not p.owner or not p."allWarehouses")
+  `);
 }
 
 async function ensureTenantDefaults(
