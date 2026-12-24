@@ -6,7 +6,7 @@ set -euo pipefail
 export API_DIR="${API_DIR:-/var/www/zemenstocks/api}"
 export STOCK_DIR="${STOCK_DIR:-/var/www/zemenstocks/stock}"
 OPS_DIR="${OPS_DIR:-/var/www/zemenstocks/zemenstock}"
-API_HEALTH_URL="${API_HEALTH_URL:-http://127.0.0.1:4000/health}"
+API_HEALTH_URL="${API_HEALTH_URL:-http://127.0.0.1:4100/health}"
 STOCK_HEALTH_URL="${STOCK_HEALTH_URL:-http://127.0.0.1:3001/}"
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 

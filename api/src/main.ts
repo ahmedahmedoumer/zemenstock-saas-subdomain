@@ -99,7 +99,7 @@ async function bootstrap() {
     },
   });
 
-  const port = Number(envValue('PORT') || (isProduction() ? '4000' : '3001'));
+  const port = Number(envValue('PORT') || (isProduction() ? '4100' : '3001'));
   const host = envValue('HOST') || (isProduction() ? '127.0.0.1' : '0.0.0.0');
   await app.listen(port, host);
   logger.log(`API listening on http://${host}:${port}`);
