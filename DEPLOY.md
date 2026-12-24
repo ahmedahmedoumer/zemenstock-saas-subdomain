@@ -7,7 +7,7 @@ This launch is the inventory product only. The ecommerce shop is not deployed.
 | API | `/var/www/zemenstocks/api` | `https://api.zemenstocks.com` | `127.0.0.1:4000` |
 | Stock web | `/var/www/zemenstocks/stock` | `https://zemenstocks.com` and `https://{client}.zemenstocks.com` | `127.0.0.1:3001` |
 | Mobile | built with EAS | talks to the API and `https://zemenstocks.com` | — |
-| Deploy helpers | `/var/www/zemenstocks/zemenstock` | — | — |
+| Clone of this repository | `/var/www/zemenstocks/zemenstock` | — | — |
 
 `https://zemenstocks.com` is the landing page where a business is created. Each client then signs in on its own subdomain, for example `https://abebe-shop.zemenstocks.com`. The original stock is `https://zemen.zemenstocks.com`. `api` and `www` are reserved and cannot be client names.
 
@@ -123,9 +123,29 @@ mkdir -p /etc/ssl/zemenstocks
   --reloadcmd "systemctl reload nginx"
 ```
 
-## 5. Releases from GitHub
+## 5. Pull from GitHub and release
 
-Make a key for GitHub on the server:
+The server keeps a clone of `master` in `/var/www/zemenstocks/zemenstock`. `deploy/update.sh` pulls it, copies `api` and
+`stock` next to it, and releases the API and then the site.
+
+```bash
+cd /var/www/zemenstocks/zemenstock
+git init -q -b master
+git remote add origin https://github.com/ahmedahmedoumer/zemenstock-saas-subdomain.git
+git fetch origin master
+git reset --hard origin/master
+bash deploy/update.sh
+```
+
+If the repository becomes private, add the server's public key under Settings → Deploy keys (read only) and change the
+address: `git remote set-url origin git@github.com:ahmedahmedoumer/zemenstock-saas-subdomain.git`.
+
+`release.sh` installs, builds, restarts and waits for an answer. If any of that fails it puts the previous build back.
+
+### Let GitHub Actions do it
+
+The **Deploy** workflow runs the tests on every push to `master`, then signs in to the server and runs the same
+`update.sh`. It needs a key:
 
 ```bash
 ssh-keygen -t ed25519 -N '' -C github-deploy -f ~/.ssh/github_deploy
@@ -136,25 +156,15 @@ cat ~/.ssh/github_deploy
 In the repository, under Settings → Secrets and variables → Actions, add `VPS_HOST`, `SSH_USER` and `VPS_SSH_KEY` (the
 whole private key that was printed). Then delete `~/.ssh/github_deploy` from the server.
 
-Every push to `master` runs the tests and releases what changed. The first time, the API has to go first because it
-creates the tables. If **Deploy Stock** ran before it and failed, run it again. For each app, `release.sh` installs,
-builds, restarts and waits for an answer. If any of that fails it puts the previous build back.
-
 Once both are up, let PM2 start them after a reboot:
 
 ```bash
 pm2 startup systemd -u root --hp /root && pm2 save
 ```
 
-To release by hand with the code already on the server:
-
-```bash
-bash /var/www/zemenstocks/zemenstock/deploy/release.sh
-```
-
 ## 6. Nginx
 
-After the first release has copied the configuration, and with the certificate in place:
+After the clone, and with the certificate in place:
 
 ```bash
 rm -f /etc/nginx/sites-enabled/default
@@ -205,7 +215,13 @@ same three secrets as the other deploys. The stock app reads that folder (`DESKT
 
 ## 9. Later deploys
 
-Push to `master`. The `.env` files and `/var/www/zemenstocks/api/uploads` stay as they are. When a change touches both apps, the stock site can go live a few minutes before the API. Run **Deploy API** by hand first if that matters.
+Push to `master`, or pull by hand on the server:
+
+```bash
+bash /var/www/zemenstocks/zemenstock/deploy/update.sh
+```
+
+The `.env` files and `/var/www/zemenstocks/api/uploads` stay as they are.
 
 ### Database changes
 
