@@ -45,6 +45,9 @@ The `Desktop Windows` workflow does it on Windows, then installs, starts and rem
 - `ZemenStock-Setup-<version>.exe`, the installer, with `latest.yml` for the updates
 - `ZemenStock-Portable-<version>.exe`, which needs no installation and does not update itself
 
+`npm run dist:store` makes the package for the Microsoft Store, `ZemenStock-Store-<version>.appx`. It works on Windows only,
+and takes the identity from `MS_STORE_IDENTITY_NAME`, `MS_STORE_PUBLISHER` and `MS_STORE_PUBLISHER_NAME`. See `STORES.md`.
+
 See "Windows app" in `DEPLOY.md` for how people get it.
 
 ## Where a computer keeps its data

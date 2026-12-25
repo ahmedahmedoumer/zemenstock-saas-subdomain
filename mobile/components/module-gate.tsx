@@ -7,6 +7,7 @@ import { Appear } from "@/components/motion";
 import { Button, shadow } from "@/components/ui";
 import type { PackageModule } from "@/lib/api";
 import { tr } from "@/lib/i18n-text";
+import { useDeleteAccount } from "@/lib/use-delete-account";
 import { useLeaveStock } from "@/lib/use-leave-stock";
 import { day, prettyDay } from "@/lib/format";
 import { moduleLabels, recordModule, usePackage } from "@/lib/package";
@@ -75,6 +76,7 @@ export function PackageExpired() {
   const ended = pack.expiresAt ? prettyDay(day(new Date(pack.expiresAt))) : null;
 
   const { leave, sheet } = useLeaveStock();
+  const { deleteAccount, sheet: deleteSheet } = useDeleteAccount();
 
   return (
     <View className="flex-1 items-center justify-center bg-canvas p-6">
@@ -97,10 +99,12 @@ export function PackageExpired() {
               onPress={() => void client.invalidateQueries({ queryKey: queryKeys.entitlements })}
             />
             <Button label={tr("Sign out")} tone="plain" onPress={() => void leave()} />
+            <Button label={tr("Delete account")} tone="plain" onPress={deleteAccount} />
           </View>
         </View>
       </Appear>
       {sheet}
+      {deleteSheet}
     </View>
   );
 }

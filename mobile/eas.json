@@ -1,6 +1,7 @@
 {
   "cli": {
-    "appVersionSource": "local"
+    "version": ">=16.0.0",
+    "appVersionSource": "remote"
   },
   "build": {
     "development": {
@@ -24,10 +25,18 @@
         "EXPO_PUBLIC_API_URL": "https://api.zemenstocks.com",
         "EXPO_PUBLIC_AUTH_URL": "https://zemenstocks.com",
         "EXPO_PUBLIC_STOREFRONT_ENABLED": "false"
+      },
+      "android": {
+        "buildType": "app-bundle"
       }
     }
   },
   "submit": {
-    "production": {}
+    "production": {
+      "android": {
+        "track": "internal",
+        "releaseStatus": "draft"
+      }
+    }
   }
 }

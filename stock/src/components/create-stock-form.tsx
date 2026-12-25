@@ -187,6 +187,11 @@ export function CreateStockForm() {
       >
         {pending ? t("creatingStock") : t("createStock")}
       </Button>
+      <p className="text-center text-xs text-muted-foreground">
+        <a href="/privacy" className="hover:text-foreground hover:underline">
+          {t("privacyPolicy")}
+        </a>
+      </p>
     </form>
   );
 }

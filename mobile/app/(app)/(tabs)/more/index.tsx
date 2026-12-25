@@ -1,15 +1,17 @@
 import { useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { Linking, Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HeaderActions } from "@/components/header-actions";
 import { Appear, PressableScale } from "@/components/motion";
 import { shadow } from "@/components/ui";
+import { privacyPolicyUrl } from "@/lib/account";
 import { tr } from "@/lib/i18n-text";
 import { useAppSession } from "@/lib/use-app-session";
 import { useI18n } from "@/lib/i18n";
 import { useMenu } from "@/lib/menu";
 import { useTheme } from "@/lib/theme";
+import { useDeleteAccount } from "@/lib/use-delete-account";
 import { useLeaveStock } from "@/lib/use-leave-stock";
 import { useSavedStock } from "@/lib/use-saved-stock";
 
@@ -24,6 +26,7 @@ export default function MoreScreen() {
   const visibleSections = useMenu();
 
   const { leave, sheet } = useLeaveStock();
+  const { deleteAccount, sheet: deleteSheet } = useDeleteAccount();
 
   let tileIndex = 0;
 
@@ -88,10 +91,15 @@ export default function MoreScreen() {
             <AccountRow label={tr("Open a different stock")} ios="arrow.triangle.2.circlepath" android="sync_alt" color={colors.ink} onPress={() => void leave({ otherStock: true })} />
             <View style={{ backgroundColor: colors.line }} className="mx-4 h-px" />
             <AccountRow label={tr("Sign out")} ios="rectangle.portrait.and.arrow.right" android="logout" color="#ef5350" onPress={() => void leave()} />
+            <View style={{ backgroundColor: colors.line }} className="mx-4 h-px" />
+            <AccountRow label={tr("Privacy policy")} ios="hand.raised" android="policy" color={colors.ink} onPress={() => void Linking.openURL(privacyPolicyUrl())} />
+            <View style={{ backgroundColor: colors.line }} className="mx-4 h-px" />
+            <AccountRow label={tr("Delete account")} ios="trash" android="delete_forever" color="#ef5350" onPress={deleteAccount} />
           </View>
         </View>
       </ScrollView>
       {sheet}
+      {deleteSheet}
     </View>
   );
 }

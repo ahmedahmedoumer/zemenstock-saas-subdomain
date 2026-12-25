@@ -16,7 +16,8 @@ const SESSION_TOKEN = "page:zemen-session-token";
 protocol.registerSchemesAsPrivileged([
   { scheme: "zemen", privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } },
 ]);
-app.setAppUserModelId("com.zemenstock.desktop");
+// The Store gives its copy an identity of its own, which a second one would hide.
+if (!process.windowsStore) app.setAppUserModelId("com.zemenstock.desktop");
 // Tests keep their files apart. An installed app always uses the Windows account's own folder.
 if (!app.isPackaged && process.env.ZEMENSTOCK_DATA) app.setPath("userData", process.env.ZEMENSTOCK_DATA);
 
@@ -54,8 +55,8 @@ function start() {
     updater: app.isPackaged ? require("electron-updater").autoUpdater : null,
     feedUrl: `${addresses.authUrl}/api/desktop/updates`,
     token,
-    // The portable copy has no installer that could replace it.
-    enabled: app.isPackaged && process.platform === "win32" && !process.env.PORTABLE_EXECUTABLE_FILE,
+    // The portable copy has no installer that could replace it, and the Store updates its own copy.
+    enabled: app.isPackaged && process.platform === "win32" && !process.windowsStore && !process.env.PORTABLE_EXECUTABLE_FILE,
     announce: (status) => win?.webContents.send("update:status", status),
   });
 

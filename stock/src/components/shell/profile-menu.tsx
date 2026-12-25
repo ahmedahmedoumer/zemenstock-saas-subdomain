@@ -97,6 +97,10 @@ export const ProfileMenu = memo(function ProfileMenu() {
                 <dd>{email}</dd>
               </div>
             </dl>
+            <p className="mt-4 flex gap-4 text-sm">
+              <a href="/privacy" className="text-[var(--theme)] hover:underline">{t("privacyPolicy")}</a>
+              <a href="/delete-account" className="text-[#ef5350] hover:underline">{t("deleteAccount")}</a>
+            </p>
             <Button type="button" variant="brand" className="mt-5" onClick={() => setPopover(null)}>
               {t("close")}
             </Button>

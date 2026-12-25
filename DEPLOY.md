@@ -95,6 +95,7 @@ NEXT_PUBLIC_APP_URL=https://zemenstocks.com
 NEXT_PUBLIC_ROOT_DOMAIN=zemenstocks.com
 NEXT_PUBLIC_DEFAULT_TENANT_SLUG=zemen
 NEXT_PUBLIC_STOREFRONT_ENABLED=false
+NEXT_PUBLIC_SUPPORT_EMAIL=support@zemenstocks.com
 STOREFRONT_ENABLED=false
 INTERNAL_API_TOKEN=$API_TOKEN
 DESKTOP_RELEASE_DIR=/var/www/zemenstocks/zemenstock/desktop
@@ -192,12 +193,15 @@ Build after the website is live on HTTPS:
 ```bash
 cd mobile
 npx eas-cli@latest login
+npx eas-cli@latest init
 npx eas-cli@latest build --platform android --profile preview
 npx eas-cli@latest build --platform android --profile production
 npx eas-cli@latest build --platform ios --profile production
 ```
 
 `preview` makes an APK you can install directly. `production` makes the store builds. Staff create or open a stock by business name, then sign in with the account email and password. The phone does not use Expo Go against the live server.
+
+To put the apps on Google Play and in the Microsoft Store, follow [STORES.md](STORES.md).
 
 ### Windows app
 
@@ -211,7 +215,8 @@ same three secrets as the other deploys. The stock app reads that folder (`DESKT
   update**. Every run of the workflow makes a newer version.
 - The repository variables `ZEMENSTOCK_URL` and `ZEMENSTOCK_API_URL` change the addresses. Both must be https.
 - The installer is not signed. Until you add a code signing certificate (`CSC_LINK` and `CSC_KEY_PASSWORD` for
-  electron-builder), Windows SmartScreen warns the first people who run it.
+  electron-builder), Windows SmartScreen warns the first people who run it. The Microsoft Store signs its own copy, which
+  the same workflow leaves as the `zemenstock-microsoft-store` artifact.
 
 ## 9. Later deploys
 

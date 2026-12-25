@@ -26,3 +26,18 @@ function configuredOrigins() {
     .map((value) => value?.trim().replace(/\/$/, "") ?? "")
     .filter(Boolean);
 }
+
+/** For routes the phone and the desktop app call with a session token. */
+export function appHeaders(request: Request, methods: string): Record<string, string> {
+  const origin = request.headers.get("origin");
+  const base = { "Cache-Control": "private, no-store" };
+  if (!origin) return base;
+  if (process.env.NODE_ENV === "production" && !requestOriginAllowed(origin)) return base;
+  return {
+    ...base,
+    "Access-Control-Allow-Origin": origin,
+    "Access-Control-Allow-Headers": "authorization, content-type",
+    "Access-Control-Allow-Methods": methods,
+    Vary: "Origin",
+  };
+}

@@ -1,7 +1,7 @@
 import { usePathname, useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import { useEffect, useState } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { Linking, Pressable, ScrollView, Text, View } from "react-native";
 import { exactSyncTime } from "@/components/header-actions";
 import type { PackageModule } from "@/lib/api";
 import { desktop, type UpdateStatus } from "@/lib/desktop/bridge";
@@ -10,6 +10,8 @@ import { tr } from "@/lib/i18n-text";
 import { useMenu } from "@/lib/menu";
 import { usePackage } from "@/lib/package";
 import { useSyncStore, wireSyncStore } from "@/lib/offline/sync-store";
+import { privacyPolicyUrl } from "@/lib/account";
+import { useDeleteAccount } from "@/lib/use-delete-account";
 import { useLeaveStock } from "@/lib/use-leave-stock";
 import { useAppSession } from "@/lib/use-app-session";
 import { useTheme } from "@/lib/theme";
@@ -26,6 +28,7 @@ export function SideMenu() {
   const colors = useTheme((state) => state.colors);
   const { data: session, savedStock } = useAppSession();
   const { leave, sheet } = useLeaveStock();
+  const { deleteAccount, sheet: deleteSheet } = useDeleteAccount();
   const main: (Entry & { module?: PackageModule })[] = [
     { href: "/", title: t("home"), ios: "house", android: "home" },
     { href: "/products", title: t("products"), ios: "shippingbox", android: "inventory_2", module: "products" },
@@ -60,11 +63,14 @@ export function SideMenu() {
         ))}
         <View className="pt-4">
           <Item entry={{ href: "", title: tr("Sign out"), ios: "rectangle.portrait.and.arrow.right", android: "logout" }} active={false} onPress={() => void leave()} />
+          <Item entry={{ href: "", title: tr("Privacy policy"), ios: "hand.raised", android: "policy" }} active={false} onPress={() => void Linking.openURL(privacyPolicyUrl())} />
+          <Item entry={{ href: "", title: tr("Delete account"), ios: "trash", android: "delete_forever" }} active={false} onPress={deleteAccount} />
         </View>
       </ScrollView>
       <UpdateNotice />
       <SyncStatus active={path === "/sync"} onPress={() => open("/sync")} />
       {sheet}
+      {deleteSheet}
     </View>
   );
 }

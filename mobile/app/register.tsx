@@ -1,8 +1,9 @@
 import { Redirect, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { Text, View } from "react-native";
+import { Linking, Text, View } from "react-native";
 import { AccessScreen } from "@/components/stock-access";
 import { Button, Field, Loading, Notice } from "@/components/ui";
+import { privacyPolicyUrl } from "@/lib/account";
 import { authClient } from "@/lib/auth-client";
 import { useI18n } from "@/lib/i18n";
 import { tr, trMessage } from "@/lib/i18n-text";
@@ -105,6 +106,9 @@ export default function RegisterScreen() {
       {error ? <Notice text={error} /> : null}
       <Button label={pending ? tr("Creating your stock...") : tr("Create stock")} disabled={pending || !ready} onPress={() => void submit()} />
       <Button label={tr("Already have an account? Sign in")} tone="plain" onPress={() => router.replace("/login")} />
+      <Text accessibilityRole="link" onPress={() => void Linking.openURL(privacyPolicyUrl())} className="py-2 text-center text-sm font-semibold text-muted">
+        {tr("Privacy policy")}
+      </Text>
     </AccessScreen>
   );
 }

@@ -53,6 +53,15 @@ export async function bindActor(dataSource: DataSource, req: Request, res: Respo
 
 async function bindRequest(dataSource: DataSource, req: Request, res: Response, next: NextFunction) {
   const path = req.path || req.url || '/';
+  // About a login and every stock it belongs to, so it carries no stock address.
+  if (/^\/internal(\/|$)/i.test(path)) {
+    if (!tokensMatch(headerValue(req.headers['x-internal-token']), internalApiToken())) {
+      res.status(401).json({ message: 'Your session is not authorized. Sign in again.' });
+      return;
+    }
+    runWithTenant(null, () => runWithAccess(null, () => runWithActor(null, () => next())));
+    return;
+  }
   const open = isOpenPath(path);
   const slug = requestedSlug(req) ?? (isOpenPath(path) && !isPublicProbe(path) ? defaultTenantSlug() : null);
   if (!slug) {

@@ -25,3 +25,7 @@ export async function findTenant(dataSource: DataSource, slug: string): Promise<
   cache.set(slug, { tenant, until: Date.now() + LIFETIME });
   return tenant;
 }
+
+export function forgetTenant(dataSource: DataSource, slug: string) {
+  known.get(dataSource)?.delete(slug);
+}

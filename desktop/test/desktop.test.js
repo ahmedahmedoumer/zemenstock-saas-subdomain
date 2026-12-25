@@ -9,6 +9,7 @@ const { afterEach, beforeEach, describe, it } = require("node:test");
 const { readAddresses } = require("../src/config");
 const { Databases } = require("../src/database");
 const { createServer } = require("../src/server");
+const { storeSettings } = require("../store/settings");
 const { createUpdates } = require("../src/updates");
 const { Vault } = require("../src/vault");
 
@@ -207,5 +208,26 @@ describe("updates", () => {
     };
     await updates.check();
     assert.equal(updates.status().state, "idle");
+  });
+});
+
+describe("the Store package", () => {
+  const addresses = { apiUrl: "https://api.shop.test", authUrl: "https://shop.test" };
+  const identity = { MS_STORE_IDENTITY_NAME: "123Shop.Stock", MS_STORE_PUBLISHER: "CN=ABC", MS_STORE_PUBLISHER_NAME: "Shop" };
+
+  it("carries the identity from Partner Center and a version newer than the last", () => {
+    const made = storeSettings({ ...identity, GITHUB_RUN_NUMBER: "57" }, "2.0.0", addresses);
+    assert.deepEqual(made, {
+      version: "2.0.57",
+      addresses,
+      appx: { identityName: "123Shop.Stock", publisher: "CN=ABC", publisherDisplayName: "Shop" },
+      listed: true,
+    });
+  });
+
+  it("can be built for testing without one, and never with half of one", () => {
+    assert.equal(storeSettings({ MS_STORE_PUBLISHER: "" }, "2.0.0", addresses).listed, false);
+    assert.throws(() => storeSettings({ MS_STORE_PUBLISHER: "CN=ABC" }, "2.0.0", addresses), /together/);
+    assert.throws(() => storeSettings({ ...identity, MS_STORE_PUBLISHER: "Shop" }, "2.0.0", addresses), /CN=/);
   });
 });
