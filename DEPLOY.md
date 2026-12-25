@@ -104,7 +104,7 @@ umask 022
 ```
 
 `ADMIN_EMAIL` owns the original stock and opens `https://zemenstocks.com/admin`. `ADMIN_PASSWORD` is used once, when the
-account is made. `NEXT_PUBLIC_*` values are baked in at build time, so release the stock app again after changing one.
+account is made; `bash /var/www/zemenstocks/zemenstock/deploy/admin-password.sh` sets another one later. `NEXT_PUBLIC_*` values are baked in at build time, so release the stock app again after changing one.
 Never set `NEXT_PUBLIC_ADMIN_EMAIL` or `NEXT_PUBLIC_ADMIN_PASSWORD` on the server.
 
 ## 4. Certificate

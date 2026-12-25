@@ -73,6 +73,32 @@ describe('stocks, products, reports and accounts', () => {
     expect(await low(stranger)).toEqual([]);
   });
 
+  it('answers with the assistant only where the package has it and the stock turned it on', async () => {
+    const ask = (login: Login, status: number, body: object = { question: 'What sold today?' }) => login.send('post', '/assistant/ask', body).expect(status);
+    const settings = async () => (await owner.send('get', '/settings').expect(200)).body;
+    expect((await settings()).assistantEnabled).toBe(false);
+    expect((await ask(owner, 403)).body.code).toBe('assistant_off');
+
+    await owner.send('put', '/settings', { ...(await settings()), assistantEnabled: true }).expect(200);
+    expect((await ask(owner, 200)).body.reply).toMatch(/^Coming soon/);
+    expect((await ask(owner, 200, { question: 'ዛሬ ምን ተሸጠ?', locale: 'am' })).body.reply).toMatch(/^በቅርብ ይመጣል/);
+    await ask(owner, 400, { question: '  ' });
+    await ask(owner, 400, {});
+    await ask(stranger, 403);
+    // A phone that does not know the setting yet leaves it as it is.
+    const { assistantEnabled, ...older } = await settings();
+    expect(assistantEnabled).toBe(true);
+    expect((await owner.send('put', '/settings', older).expect(200)).body.assistantEnabled).toBe(true);
+
+    await client.query(`insert into packages (id, name, "monthlyPrice", "yearlyPrice", modules) values ('no-ai', 'No AI', 0, 0, '["products"]')`);
+    await client.query(`insert into client_subscriptions (id, "tenantId", "packageId", cycle, amount, status) values ('no-ai', $1, 'no-ai', 'yearly', 0, 'paid')`, [shop.id]);
+    expect((await ask(owner, 403)).body.code).toBe('module_disabled');
+    await client.query(`update packages set modules = '["products", "ai"]' where id = 'no-ai'`);
+    await ask(owner, 200);
+    await client.query(`delete from client_subscriptions where id = 'no-ai'`);
+    await client.query(`delete from packages where id = 'no-ai'`);
+  });
+
   it('manages categories and brands under products, each stock its own', async () => {
     for (const kind of ['categories', 'brands']) {
       const names = async (login = owner) =>

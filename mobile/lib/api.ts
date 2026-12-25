@@ -1,5 +1,6 @@
 import { apiUrl } from "@/lib/config";
-import { ApiError, onPackageExpired, request } from "@/lib/http";
+import { ApiError, NetworkError, onPackageExpired, request } from "@/lib/http";
+import { textLanguage } from "@/lib/i18n-text";
 
 export { ApiError, onPackageExpired, request };
 
@@ -587,6 +588,8 @@ export type CompanySettings = {
   address: string;
   taxDiscountEnabled: boolean;
   allowNegativeSale: boolean;
+  /** Missing in what an earlier version saved on the phone. */
+  assistantEnabled?: boolean;
   defaultCustomerId: string | null;
   defaultWarehouseId: string | null;
 };
@@ -597,6 +600,16 @@ export async function getCompanySettings() {
 
 export async function saveCompanySettings(body: CompanySettings) {
   return (await local()).writeSettings(body);
+}
+
+/** Answered by the server, so it needs a connection. */
+export async function askAssistant(question: string) {
+  try {
+    return await request<{ reply: string }>("/assistant/ask", { method: "POST", body: JSON.stringify({ question, locale: textLanguage() }) });
+  } catch (error) {
+    if (error instanceof NetworkError) throw new Error("The assistant needs an internet connection.");
+    throw error;
+  }
 }
 
 export type ReturnSourceLine = {

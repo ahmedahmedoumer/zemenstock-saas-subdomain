@@ -1127,6 +1127,13 @@ const messages: Record<string, string> = {
   "Version {version} is ready": "እትም {version} ዝግጁ ነው",
   "Restart to update": "ለማዘመን እንደገና ያስጀምሩ",
   "This build only runs inside the Windows app.": "ይህ እትም የሚሰራው በዊንዶውስ መተግበሪያው ውስጥ ብቻ ነው።",
+  "AI assistant": "የAI ረዳት",
+  "Shown to everyone in this stock": "ለዚህ ስቶክ ሰዎች ሁሉ ይታያል",
+  "Turned off": "ጠፍቷል",
+  "The assistant needs an internet connection.": "ረዳቱ የኢንተርኔት ግንኙነት ያስፈልገዋል።",
+  "The AI assistant is turned off. Turn it on in Settings.": "የAI ረዳቱ ጠፍቷል። በቅንብሮች ውስጥ ያብሩት።",
+  "Write a question": "ጥያቄ ይጻፉ",
+  "Write a shorter question": "አጠር ያለ ጥያቄ ይጻፉ",
 };
 
 export const am: Record<string, string> = { ...messages, ...screens };

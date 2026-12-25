@@ -33,6 +33,7 @@ function formOf(local: SystemSettings, company: CompanySettings | undefined, sto
     address: company?.address || local.address,
     taxDiscountEnabled: company?.taxDiscountEnabled ?? true,
     allowNegativeSale: company?.allowNegativeSale === true,
+    assistantEnabled: company?.assistantEnabled === true,
     defaultCustomerId: company?.defaultCustomerId ?? null,
     defaultWarehouseId: company?.defaultWarehouseId ?? null,
     language: company?.language || "en",
@@ -72,6 +73,7 @@ export function SystemTab() {
           address,
           taxDiscountEnabled: next.taxDiscountEnabled,
           allowNegativeSale: next.allowNegativeSale,
+          assistantEnabled: next.assistantEnabled,
           defaultCustomerId: next.defaultCustomerId || null,
           defaultWarehouseId: next.defaultWarehouseId || null,
           language: next.language,
@@ -151,6 +153,13 @@ export function SystemTab() {
           <CheckField label={t("allowNegativeSale")} checked={form.allowNegativeSale} onChange={(allowNegativeSale) => change({ allowNegativeSale })} />
         </div>
       </FieldGroup>
+      {access.inPackage("ai") ? (
+        <FieldGroup title={t("aiAssistance")}>
+          <div className="sm:col-span-2">
+            <CheckField label={t("useAssistant")} checked={form.assistantEnabled} onChange={(assistantEnabled) => change({ assistantEnabled })} />
+          </div>
+        </FieldGroup>
+      ) : null}
       {online ? (
         <FieldGroup title={t("onlineSale")} note={t("onlineSaleHint")}>
           <SelectField

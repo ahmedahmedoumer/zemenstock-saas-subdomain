@@ -20,6 +20,9 @@ export class SaveSettingsDto {
   allowNegativeSale?: boolean;
 
   @Allow()
+  assistantEnabled?: boolean;
+
+  @Allow()
   defaultCustomerId?: string | null;
 
   @Allow()

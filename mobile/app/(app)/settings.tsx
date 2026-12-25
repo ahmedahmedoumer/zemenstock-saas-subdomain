@@ -35,6 +35,7 @@ import {
 } from "@/lib/settings-store";
 import { createRole, deleteRole, readPermissionGroups, updateRole } from "@/lib/roles";
 import { desktop } from "@/lib/desktop/bridge";
+import { usePackage } from "@/lib/package";
 import { useScanPref } from "@/lib/scan-pref";
 import { useTheme, type ColorMode } from "@/lib/theme";
 
@@ -101,6 +102,7 @@ export default function SettingsScreen() {
 }
 
 function SystemPanel() {
+  const pack = usePackage();
   const warehouses = useWarehouses();
   const customers = usePeople("customer");
   const company = useQuery({ queryKey: ["company-settings"], queryFn: getCompanySettings });
@@ -219,6 +221,21 @@ function SystemPanel() {
               thumbColor="#ffffff"
             />
           </View>
+          {pack.included("ai") ? (
+            <View className="flex-row items-center justify-between gap-3 rounded-xl border border-line px-3 py-3">
+              <View className="min-w-0 flex-1">
+                <Text className="text-sm font-semibold text-ink">{tr("AI assistant")}</Text>
+                <Text className="mt-1 text-xs text-muted">{profile.assistantEnabled ? tr("Shown to everyone in this stock") : tr("Turned off")}</Text>
+              </View>
+              <Switch
+                accessibilityLabel={tr("AI assistant")}
+                value={profile.assistantEnabled === true}
+                onValueChange={(assistantEnabled) => setProfile({ ...profile, assistantEnabled })}
+                trackColor={{ false: colors.line, true: colors.brand }}
+                thumbColor="#ffffff"
+              />
+            </View>
+          ) : null}
           <SelectField
             label={tr("Default customer")}
             value={profile.defaultCustomerId}

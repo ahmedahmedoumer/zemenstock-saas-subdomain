@@ -23,6 +23,10 @@ export class CompanySetting {
   @Column({ default: false })
   allowNegativeSale: boolean;
 
+  /** Off until somebody in the stock turns it on. The package has to include it as well. */
+  @Column({ default: false })
+  assistantEnabled: boolean;
+
   @Column({ type: 'varchar', nullable: true })
   defaultCustomerId: string | null;
 

@@ -357,6 +357,7 @@ const BLANK_SETTINGS: CompanySettings = {
   address: "",
   taxDiscountEnabled: true,
   allowNegativeSale: false,
+  assistantEnabled: false,
   defaultCustomerId: null,
   defaultWarehouseId: null,
 };
