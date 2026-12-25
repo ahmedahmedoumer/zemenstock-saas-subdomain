@@ -97,15 +97,17 @@ function NotificationsSheet({
   onOpen: (href: string) => void;
   onReorder: (productId: string, warehouseId?: string) => void;
 }) {
-  type Row = { key: string; title: string; detail: string; at: number; onPress: () => void };
+  type Row = { key: string; title: string; detail: string; at: number; alert?: boolean; onPress: () => void };
   const rows: Row[] = [];
-  for (const product of lowStock.slice(0, 8)) {
+  const alerts: Row[] = [];
+  for (const product of lowStock.slice(0, 50)) {
     const low = product.stocks.find((stock) => stock.tracked && stock.stockAlert != null && stock.qty <= (stock.stockAlert ?? 0));
-    rows.push({
+    alerts.push({
       key: `stock-${product.id}`,
       title: product.name,
-      detail: tr("Stock alert · {warehouseName} · {qty} left", { warehouseName: low?.warehouseName ?? product.warehouseName, qty: quantityOf(product, "") }),
+      detail: tr("Stock alert · {warehouseName} · {qty} left", { warehouseName: low?.warehouseName ?? product.warehouseName, qty: low?.qty ?? quantityOf(product, "") }),
       at: 0,
+      alert: true,
       onPress: () => (canSell ? onReorder(product.id, low?.warehouseId ?? product.warehouseId) : onOpen(`/products/${product.id}`)),
     });
   }
@@ -154,6 +156,8 @@ function NotificationsSheet({
     }
   }
   rows.sort((left, right) => right.at - left.at);
+  // What the bell counts comes first. Newer sales must not push it out of the list.
+  const shown = [...alerts, ...rows.slice(0, 24)];
 
   return (
     <BottomSheet visible={visible} onClose={onClose} fill>
@@ -161,11 +165,11 @@ function NotificationsSheet({
         <Text className="text-xl font-bold text-ink">{tr("Notifications")}</Text>
         <Text className="mb-3 mt-1 text-sm text-muted">{tr("Sales, purchases, adjustments, transfers, and stock alerts")}</Text>
         <ScrollView className="flex-1" contentContainerClassName="pb-4">
-          {rows.length === 0 ? <Text className="py-8 text-center text-sm text-muted">{tr("No notifications yet.")}</Text> : null}
-          {rows.slice(0, 24).map((row) => (
+          {shown.length === 0 ? <Text className="py-8 text-center text-sm text-muted">{tr("No notifications yet.")}</Text> : null}
+          {shown.map((row) => (
             <Pressable key={row.key} onPress={row.onPress} className="border-t border-line py-3 active:opacity-70">
               <Text className="text-[15px] font-semibold text-ink">{row.title}</Text>
-              <Text className="text-[13px] text-muted">{row.detail}</Text>
+              <Text className={`text-[13px] ${row.alert ? "font-semibold text-bad" : "text-muted"}`}>{row.detail}</Text>
             </Pressable>
           ))}
         </ScrollView>
