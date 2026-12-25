@@ -7,13 +7,13 @@ import {
   Product,
   Warehouse,
   createProduct,
-  getCompanySettings,
-  getProducts,
+    getProducts,
   getUnits,
   imageSrc,
   productImages,
   updateProduct,
 } from "@/lib/api";
+import { cachedCompanySettings } from "@/lib/queries";
 import { useAppearance } from "@/lib/appearance";
 import { matchUnit, readUnits, type StockUnit } from "@/lib/preferences";
 
@@ -67,7 +67,7 @@ export function ProductForm({
   const [taxType, setTaxType] = useState<"inclusive" | "exclusive">(product?.taxType === "inclusive" ? "inclusive" : "exclusive");
   const [charges, setCharges] = useState(true);
   useEffect(() => {
-    getCompanySettings().then((settings) => setCharges(settings.taxDiscountEnabled)).catch(() => setCharges(true));
+    cachedCompanySettings().then((settings) => setCharges(settings.taxDiscountEnabled)).catch(() => setCharges(true));
   }, []);
   const [featured, setFeatured] = useState(product?.featured ?? false);
   const [hasCommission, setHasCommission] = useState(product?.hasCommission ?? false);
@@ -81,7 +81,7 @@ export function ProductForm({
     openingsSet.current = true;
     // The first warehouse is the main one unless the settings name another.
     setOpenings([{ warehouseId: warehouses[0].id, qty: "" }]);
-    getCompanySettings()
+    cachedCompanySettings()
       .then((settings) => {
         const wanted = settings.defaultWarehouseId;
         if (!wanted || !warehouses.some((row) => row.id === wanted)) return;

@@ -136,6 +136,7 @@ export function translate(language: Language, key: CopyKey | string, overrides?:
 }
 
 export function navLabel(language: Language, href: string, label: string, overrides?: Record<string, string>) {
+  href = href.split("?")[0];
   const key = navHrefToKey[href] ?? `nav${href.replaceAll("/", ".") || ".home"}`;
   if (overrides?.[key]) return overrides[key];
   const translated = translate(language, key, overrides);

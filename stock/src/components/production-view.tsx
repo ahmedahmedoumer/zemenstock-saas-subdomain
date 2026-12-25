@@ -20,8 +20,7 @@ import {
   getProducts,
   getRecipe,
   getRecipes,
-  getWarehouses,
-  money,
+    money,
   nextProductionReference,
   updateProduction,
   updateRecipe,
@@ -29,7 +28,7 @@ import {
 import { NotAuthorized, useAccess } from "@/lib/access";
 import { useAppearance } from "@/lib/appearance";
 import { downloadExcel, printTable } from "@/lib/export";
-import { errorText, queryKeys, useInvalidate, useProductionReport, useProductions, useRecipes, useWarehouses } from "@/lib/queries";
+import { cachedWarehouses, errorText, queryKeys, useInvalidate, useProductionReport, useProductions, useRecipes, useWarehouses } from "@/lib/queries";
 
 type DraftIngredient = {
   productId: string;
@@ -251,7 +250,7 @@ export function ProductionForm({ documentId }: { documentId?: string }) {
 
   useEffect(() => {
     Promise.all([
-      getWarehouses(),
+      cachedWarehouses(),
       getProducts(),
       getRecipes(),
       documentId ? getProduction(documentId) : nextProductionReference(),
@@ -854,7 +853,7 @@ export function ProductionReport() {
   const headers = [t("date"), t("reference"), t("recipeFormula"), t("product"), t("goodQty"), t("outputWaste"), t("unitCost"), t("totalCost"), t("unitPrice"), t("totalPrice"), t("margin")];
 
   useEffect(() => {
-    getWarehouses()
+    cachedWarehouses()
       .then(setWarehouses)
       .catch(() => setWarehouses([]));
   }, []);

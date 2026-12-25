@@ -12,17 +12,15 @@ import {
   Warehouse,
   createTransfer,
   decideTransfer,
-  getCompanySettings,
-  getProducts,
+    getProducts,
   downloadExport,
-  getWarehouses,
-  money,
+    money,
   nextTransferReference,
 } from "@/lib/api";
 
 import { useAccess } from "@/lib/access";
 import { useAppearance } from "@/lib/appearance";
-import { errorText, queryKeys, useInvalidate, usePeople, useTransfers, useWarehouses } from "@/lib/queries";
+import { cachedWarehouses, cachedCompanySettings, errorText, queryKeys, useInvalidate, usePeople, useTransfers, useWarehouses } from "@/lib/queries";
 
 type DraftLine = { productId: string; name: string; code: string; unitCost: number; qty: number; discount: number; tax: number };
 
@@ -301,7 +299,7 @@ export function TransferForm() {
     setMessage(null);
     setPending(false);
     setReady(false);
-    Promise.all([getWarehouses(), getProducts(), nextTransferReference(), getCompanySettings().catch(() => null)])
+    Promise.all([cachedWarehouses(), getProducts(), nextTransferReference(), cachedCompanySettings().catch(() => null)])
       .then(([warehouseRows, productRows, next, company]) => {
         if (!active) return;
         setWarehouses(warehouseRows);

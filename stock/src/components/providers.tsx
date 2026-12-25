@@ -1,10 +1,10 @@
 "use client";
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useState } from "react";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { ConfirmHost } from "@/components/confirm-dialog";
 import { AppearanceProvider } from "@/lib/appearance";
 import type { Language } from "@/lib/i18n";
+import { getQueryClient } from "@/lib/query-client";
 
 export function Providers({
   children,
@@ -13,23 +13,8 @@ export function Providers({
   children: React.ReactNode;
   initialLanguage?: Language;
 }) {
-  const [client] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: {
-          queries: {
-            staleTime: 60_000,
-            gcTime: 10 * 60_000,
-            retry: 1,
-            refetchOnWindowFocus: false,
-            refetchOnReconnect: true,
-          },
-        },
-      }),
-  );
-
   return (
-    <QueryClientProvider client={client}>
+    <QueryClientProvider client={getQueryClient()}>
       <AppearanceProvider initialLanguage={initialLanguage}>
         {children}
         <ConfirmHost />

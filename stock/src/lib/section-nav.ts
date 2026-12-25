@@ -118,7 +118,6 @@ export const sectionMenus: Record<string, SectionLink[]> = {
     { key: "groupPermission", href: "/settings?tab=permissions" },
     { key: "createPermission", href: "/settings/permissions/new" },
     { key: "warehouse", href: "/settings?tab=warehouse" },
-    { key: "createWarehouse", href: "/settings?tab=warehouse&action=create" },
     { key: "currency", href: "/settings?tab=currency" },
     { key: "manageLanguage", href: "/settings?tab=language" },
     { key: "telegramNotification", href: "/settings?tab=telegram" },

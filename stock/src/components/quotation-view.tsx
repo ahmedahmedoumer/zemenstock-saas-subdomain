@@ -16,12 +16,10 @@ import {
   createPerson,
   createQuotation,
   deleteQuotation,
-  getCompanySettings,
-  getPeople,
+    getPeople,
   getProducts,
   getQuotation,
-  getWarehouses,
-  money,
+    money,
   nextQuotationReference,
   updateQuotation,
   updateQuotationStatus,
@@ -30,7 +28,7 @@ import { NotAuthorized, useAccess } from "@/lib/access";
 import { useAppearance } from "@/lib/appearance";
 import { downloadExcel, printTable } from "@/lib/export";
 import { saveSaleDraft } from "@/lib/sale-draft";
-import { errorText, queryKeys, useInvalidate, usePeople, useQuotations, useWarehouses } from "@/lib/queries";
+import { cachedWarehouses, cachedCompanySettings, errorText, queryKeys, useInvalidate, usePeople, useQuotations, useWarehouses, forget } from "@/lib/queries";
 
 type DraftLine = {
   productId: string;
@@ -334,10 +332,10 @@ export function QuotationForm({ documentId }: { documentId?: string }) {
   useEffect(() => {
     Promise.all([
       getPeople("customer"),
-      getWarehouses(),
+      cachedWarehouses(),
       getProducts(),
       documentId ? getQuotation(documentId) : nextQuotationReference(),
-      getCompanySettings().catch(() => null),
+      cachedCompanySettings().catch(() => null),
     ])
       .then(([people, warehouseRows, productRows, extra, company]) => {
         const useCharges = company?.taxDiscountEnabled !== false;
@@ -408,6 +406,7 @@ export function QuotationForm({ documentId }: { documentId?: string }) {
     try {
       const person = await createPerson({ role: "customer", name, phone: null, email: null });
       setCustomers((current) => [...current, person]);
+      forget(["people"]);
       setPartyId(person.id);
       setCustomerName("");
       setCustomerOpen(false);

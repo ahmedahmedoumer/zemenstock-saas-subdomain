@@ -18,16 +18,13 @@ import {
   createPurchase,
   createSale,
   createWarehouse,
-  getBanks,
-  getCompanySettings,
-  getPeople,
+      getPeople,
   getProducts,
   getPurchase,
   getSale,
   getStoreOrder,
   getStoreSettings,
-  getWarehouses,
-  money,
+    money,
   nextPurchaseReference,
   nextSaleReference,
   updatePurchase,
@@ -37,8 +34,10 @@ import {
   withPayslip,
 } from "@/lib/api";
 import { pushAlert } from "@/lib/alerts";
+import { cachedWarehouses, cachedBanks, cachedCompanySettings, forget, queryKeys } from "@/lib/queries";
 import { useAppearance } from "@/lib/appearance";
 import { takeSaleDraft } from "@/lib/sale-draft";
+import { storefrontEnabled } from "@/lib/storefront";
 
 type DraftLine = {
   productId: string;
@@ -130,11 +129,11 @@ export function TradeForm({
     let active = true;
     Promise.all([
       getPeople(purchase ? "supplier" : "customer"),
-      getWarehouses(),
-      getBanks(),
+      cachedWarehouses(),
+      cachedBanks(),
       getProducts(),
       documentId || (orderId && !purchase) ? Promise.resolve({ reference: "" }) : purchase ? nextPurchaseReference() : nextSaleReference(),
-      getCompanySettings().catch(() => null),
+      cachedCompanySettings().catch(() => null),
       documentId
         ? purchase
           ? getPurchase(documentId)
@@ -196,7 +195,7 @@ export function TradeForm({
         } else {
           setReference(next.reference);
           const draft = purchase ? null : takeSaleDraft();
-          const saleSettings = purchase ? null : await getStoreSettings().catch(() => null);
+          const saleSettings = purchase || !storefrontEnabled() ? null : await getStoreSettings().catch(() => null);
           if (!purchase) setFulfillment(initialFulfillment === "delivered" ? "completed" : initialFulfillment ?? "completed");
           if (draft) {
             setPartyId(draft.partyId);
@@ -579,6 +578,7 @@ export function TradeForm({
                     })
                       .then((person) => {
                         setParties((current) => [...current, person]);
+                        forget(["people"]);
                         setPartyId(person.id);
                         setPartyDraft({ name: "", phone: "", email: "" });
                         setPartyOpen(false);
@@ -625,6 +625,7 @@ export function TradeForm({
                     createWarehouse({ name: warehouseName })
                       .then((warehouse) => {
                         setWarehouses((current) => [...current, warehouse]);
+                        forget(queryKeys.warehouses);
                         setWarehouseId(warehouse.id);
                         setWarehouseName("");
                         setWarehouseOpen(false);

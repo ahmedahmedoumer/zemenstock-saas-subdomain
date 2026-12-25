@@ -1,9 +1,10 @@
 "use client";
 
 import { CircleAlert } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
+import { create } from "zustand";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { useAppearance } from "@/lib/appearance";
+import { useT } from "@/lib/appearance";
 import { AppAlert, pushAlert, subscribeAlerts } from "@/lib/alerts";
 
 const toneStyle: Record<Exclude<AppAlert["tone"], "unauthorized">, string> = {
@@ -13,9 +14,15 @@ const toneStyle: Record<Exclude<AppAlert["tone"], "unauthorized">, string> = {
   success: "border-[#b7ebc9] bg-[#f4fbf6] text-[#1f7a45]",
 };
 
+const useAlerts = create<{ alerts: AppAlert[] }>()(() => ({ alerts: [] }));
+
+function dismiss(id: string) {
+  useAlerts.setState((state) => ({ alerts: state.alerts.filter((item) => item.id !== id) }));
+}
+
 export function AppAlerts() {
-  const { t } = useAppearance();
-  const [alerts, setAlerts] = useState<AppAlert[]>([]);
+  const t = useT();
+  const alerts = useAlerts((state) => state.alerts);
   const toneTitle = {
     error: t("somethingWrong"),
     offline: t("offline"),
@@ -25,10 +32,8 @@ export function AppAlerts() {
 
   useEffect(() => {
     return subscribeAlerts((alert) => {
-      setAlerts((current) => [...current.slice(-3), alert]);
-      window.setTimeout(() => {
-        setAlerts((current) => current.filter((item) => item.id !== alert.id));
-      }, 6000);
+      useAlerts.setState((state) => ({ alerts: [...state.alerts.slice(-3), alert] }));
+      window.setTimeout(() => dismiss(alert.id), 6000);
     });
   }, []);
 
@@ -62,7 +67,7 @@ export function AppAlerts() {
                 type="button"
                 aria-label="Dismiss"
                 className="text-lg leading-none opacity-70"
-                onClick={() => setAlerts((current) => current.filter((item) => item.id !== alert.id))}
+                onClick={() => dismiss(alert.id)}
               >
                 ×
               </button>
@@ -80,7 +85,7 @@ export function AppAlerts() {
               type="button"
               aria-label="Dismiss"
               className="text-lg leading-none opacity-70"
-              onClick={() => setAlerts((current) => current.filter((item) => item.id !== alert.id))}
+              onClick={() => dismiss(alert.id)}
             >
               ×
             </button>

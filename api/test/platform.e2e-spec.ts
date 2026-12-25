@@ -61,6 +61,18 @@ describe('stocks, products, reports and accounts', () => {
     await database?.drop();
   });
 
+  it('lists only products at or below their alert, for the bell', async () => {
+    const low = async (login = owner) => (await login.send('get', '/products/low-stock').expect(200)).body as Array<Record<string, unknown>>;
+    const alerts = JSON.stringify([{ warehouseId: main, qty: 5 }]);
+    const made = await product({ name: 'Nearly out', code: 'LOW1', openings: JSON.stringify([{ warehouseId: main, qty: 5 }]), alerts });
+    await product({ name: 'Plenty', code: 'LOW2', openings: JSON.stringify([{ warehouseId: main, qty: 6 }]), alerts });
+    await product({ name: 'No alert', code: 'LOW3' });
+    expect((await low()).filter((row) => ['Nearly out', 'Plenty', 'No alert'].includes(row.name as string))).toEqual([
+      expect.objectContaining({ id: made.id, warehouseId: main, qty: 5, alert: 5 }),
+    ]);
+    expect(await low(stranger)).toEqual([]);
+  });
+
   describe('a new stock', () => {
     it('starts with a warehouse, a unit, a category and a brand, in English', async () => {
       const names = async (sql: string, stock: Stock) => (await client.query(sql, [stock.id])).rows.map((row) => row.name);

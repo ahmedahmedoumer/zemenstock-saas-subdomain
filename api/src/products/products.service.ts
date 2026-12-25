@@ -3,7 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { existsSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { basename, extname, join } from 'node:path';
-import { type EntityManager, In, Repository } from 'typeorm';
+import { type EntityManager, In, IsNull, Not, Repository } from 'typeorm';
 import { assertWarehouse } from '../access/policy.js';
 import { contains, groupBy } from '../common/lookup.js';
 import { iso, round2 } from '../common/money.js';
@@ -115,6 +115,33 @@ export class ProductsService {
 
   async findSome(ids: string[]) {
     return this.views(await this.products.find({ where: { id: In(ids) } }));
+  }
+
+  /** Products at or below their alert. A warehouse with an alert of its own is judged by that one, not by the total. */
+  async lowStock() {
+    const [lines, single] = await Promise.all([
+      this.stocks.find({ where: { stockAlert: Not(IsNull()) }, select: { productId: true } }),
+      this.products.find({ where: { stockAlert: Not(IsNull()) }, select: { id: true } }),
+    ]);
+    const ids = new Set([...lines.map((line) => line.productId), ...single.map((product) => product.id)]);
+    if (!ids.size) return [];
+    return (await this.findSome([...ids])).flatMap((product) => {
+      const watched = product.stocks.filter((stock) => stock.stockAlert !== null);
+      const low = watched.find((stock) => stock.tracked && stock.qty <= stock.stockAlert!);
+      const own = !watched.length && product.stockAlert !== null && product.totalQty <= product.stockAlert;
+      if (!low && !own) return [];
+      return [
+        {
+          id: product.id,
+          name: product.name,
+          warehouseId: low?.warehouseId ?? null,
+          warehouseName: low?.warehouseName ?? null,
+          qty: low ? Number(low.qty) : product.totalQty,
+          alert: low ? low.stockAlert : product.stockAlert,
+          updatedAt: product.updatedAt,
+        },
+      ];
+    });
   }
 
   async findOne(id: string) {

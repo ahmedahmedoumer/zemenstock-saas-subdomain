@@ -1,17 +1,20 @@
 "use client";
 
-import { useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
+import { queryOptions, useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
+import { getQueryClient } from "@/lib/query-client";
 import {
   DEFAULT_PAGE_SIZE,
   getAdjustments,
   getAuditLogs,
   getBanks,
+  getCompanySettings,
   getDashboard,
   getExpenseCategories,
   getExpenses,
   getPeople,
   getPermissionGroups,
   getProduct,
+  getLowStock,
   getProducts,
   getProductsPage,
   getPurchasePaymentList,
@@ -48,7 +51,13 @@ const LIVE_STALE = 20_000;
 
 export const queryKeys = {
   warehouses: ["warehouses"] as const,
+  companySettings: ["company-settings"] as const,
+  storeSettings: ["store-settings"] as const,
+  locales: ["locales"] as const,
+  localeKeys: ["locales", "keys"] as const,
+  localeCatalog: (code: string) => ["locales", "catalog", code] as const,
   products: ["products"] as const,
+  lowStock: ["products", "low-stock"] as const,
   productsPage: (params: ProductsListParams) => ["products", "page", params] as const,
   people: (role?: string) => ["people", role ?? "all"] as const,
   banks: ["banks"] as const,
@@ -98,8 +107,33 @@ export function useInvalidate(...keys: QueryKey[]) {
   return () => Promise.all(keys.map((queryKey) => client.invalidateQueries({ queryKey })));
 }
 
-export function useWarehouses() {
-  return useQuery({ queryKey: queryKeys.warehouses, queryFn: getWarehouses, staleTime: REFERENCE_STALE });
+const reference = {
+  warehouses: queryOptions({ queryKey: queryKeys.warehouses, queryFn: getWarehouses, staleTime: REFERENCE_STALE }),
+  banks: queryOptions({ queryKey: queryKeys.banks, queryFn: getBanks, staleTime: REFERENCE_STALE }),
+  companySettings: queryOptions({ queryKey: queryKeys.companySettings, queryFn: getCompanySettings, staleTime: REFERENCE_STALE }),
+};
+
+/** The same lists for forms that read them in one go. What the cache still holds is not asked for again. */
+export const cachedWarehouses = () => getQueryClient().fetchQuery(reference.warehouses);
+export const cachedBanks = () => getQueryClient().fetchQuery(reference.banks);
+export const cachedCompanySettings = () => getQueryClient().fetchQuery(reference.companySettings);
+
+/** After a form adds a warehouse or a person on the side, so the other pages list it too. */
+export function forget(...keys: QueryKey[]) {
+  for (const queryKey of keys) void getQueryClient().invalidateQueries({ queryKey });
+}
+
+export function useWarehouses(enabled = true) {
+  return useQuery({ ...reference.warehouses, enabled });
+}
+
+export function useCompanySettings() {
+  return useQuery(reference.companySettings);
+}
+
+/** What the bell counts: a short list, not every product. */
+export function useLowStock(enabled = true) {
+  return useQuery({ queryKey: queryKeys.lowStock, queryFn: getLowStock, enabled, staleTime: LIST_STALE });
 }
 
 export function useProducts(enabled = true) {
@@ -133,12 +167,12 @@ export function usePeople(role?: PersonRole, enabled = true) {
   return useQuery({ queryKey: queryKeys.people(role), queryFn: () => getPeople(role), enabled, staleTime: REFERENCE_STALE });
 }
 
-export function usePermissionGroups() {
-  return useQuery({ queryKey: queryKeys.permissionGroups, queryFn: getPermissionGroups, staleTime: LIST_STALE });
+export function usePermissionGroups(enabled = true) {
+  return useQuery({ enabled, queryKey: queryKeys.permissionGroups, queryFn: getPermissionGroups, staleTime: LIST_STALE });
 }
 
-export function useBanks() {
-  return useQuery({ queryKey: queryKeys.banks, queryFn: getBanks, staleTime: REFERENCE_STALE });
+export function useBanks(enabled = true) {
+  return useQuery({ ...reference.banks, enabled });
 }
 
 export function useSales(enabled = true, params: RangeParams = {}) {

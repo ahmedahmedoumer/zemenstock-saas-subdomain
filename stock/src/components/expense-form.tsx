@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BankPaymentFields } from "@/components/bank-payment-fields";
 import { useAccess } from "@/lib/access";
+import { cachedWarehouses, cachedBanks } from "@/lib/queries";
 import { useAppearance } from "@/lib/appearance";
 import { DateField } from "@/components/date-range";
 import {
@@ -13,10 +14,8 @@ import {
   PaymentMethod,
   Warehouse,
   createExpense,
-  getBanks,
-  getExpenseCategories,
-  getWarehouses,
-  withPayslip,
+    getExpenseCategories,
+    withPayslip,
 } from "@/lib/api";
 
 const fieldClass = "h-10 w-full rounded-md border border-zinc-200 px-3 text-sm text-zinc-700";
@@ -37,7 +36,7 @@ export function ExpenseForm() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    Promise.all([getExpenseCategories(), getWarehouses(), getBanks()])
+    Promise.all([getExpenseCategories(), cachedWarehouses(), cachedBanks()])
       .then(([categoryRows, warehouseRows, bankRows]) => {
         setCategories(categoryRows);
         setWarehouses(warehouseRows);

@@ -1,17 +1,18 @@
 /** The shape of the portal while its code and the first figures arrive, so nothing jumps when they do. */
 export function PortalSkeleton() {
   return (
-    <div className="flex h-dvh bg-background" aria-busy="true" suppressHydrationWarning>
-      <div className="hidden w-60 shrink-0 space-y-3 border-r border-border p-4 md:block">
-        <div className="skeleton h-9 w-32" />
-        <div className="h-3" />
-        {Array.from({ length: 9 }, (_, index) => (
-          <div key={index} className="skeleton h-8" />
-        ))}
-      </div>
-      <div className="min-w-0 flex-1">
-        <div className="h-16 border-b border-border" />
-        <div className="space-y-4 p-4 md:p-6">
+    <div className="flex h-dvh flex-col bg-background" aria-busy="true" suppressHydrationWarning>
+      <div className="h-16 shrink-0 border-b border-border bg-card md:h-20" />
+      <div className="flex min-h-0 flex-1">
+        <div className="hidden w-[7.5rem] shrink-0 flex-col border-r border-border bg-card md:flex">
+          {Array.from({ length: 8 }, (_, index) => (
+            <div key={index} className="flex flex-1 flex-col items-center justify-center gap-2 border-b border-border">
+              <div className="skeleton size-7" />
+              <div className="skeleton h-3 w-16" />
+            </div>
+          ))}
+        </div>
+        <div className="min-w-0 flex-1 space-y-4 p-4 md:p-6">
           <PageSkeleton />
         </div>
       </div>

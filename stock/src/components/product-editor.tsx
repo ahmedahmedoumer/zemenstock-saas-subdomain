@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { ProductForm } from "@/components/product-form";
-import { Product, Warehouse, getProduct, getWarehouses } from "@/lib/api";
+import { Product, Warehouse, getProduct, } from "@/lib/api";
 import { useAccess } from "@/lib/access";
+import { cachedWarehouses } from "@/lib/queries";
 import { useAppearance } from "@/lib/appearance";
 
 export function ProductEditor({ id }: { id?: string }) {
@@ -15,7 +16,7 @@ export function ProductEditor({ id }: { id?: string }) {
 
   useEffect(() => {
     let active = true;
-    const requests: Promise<unknown>[] = [getWarehouses()];
+    const requests: Promise<unknown>[] = [cachedWarehouses()];
     if (id) requests.push(getProduct(id));
     Promise.all(requests)
       .then((result) => {
