@@ -13,7 +13,7 @@ link to the website, so the website has to be live with the new pages first.
 
 ## 1. Before you start
 
-- [ ] **Decide the Android name for good.** It is `com.zemenstocks.app`, in `mobile/app.json`. Nobody sees it except in
+- [ ] **Decide the Android name for good.** It is `com.fortixtech.zemenstock`, in `mobile/app.json`. Nobody sees it except in
       the address of the store page, but it can never change after the first upload.
 - [ ] **Have an inbox for support.** The new pages show `support@zemenstocks.com`. Create it, or put another address
       in `/var/www/zemenstocks/stock/.env` as `NEXT_PUBLIC_SUPPORT_EMAIL=` and release the website again.
