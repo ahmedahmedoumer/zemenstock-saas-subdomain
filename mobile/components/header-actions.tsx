@@ -24,7 +24,7 @@ export function HeaderActions({ tone = "card" }: { tone?: "card" | "header" }) {
   }, []);
 
   return (
-    <View className="flex-row items-center gap-2" style={{ overflow: "visible" }}>
+    <View className="flex-row items-center gap-3" style={{ overflow: "visible" }}>
       <Pressable
         accessibilityLabel={badge ? tr("Sync, {badge} waiting", { badge }) : tr("Sync")}
         onPress={() => router.push("/sync" as never)}
@@ -33,9 +33,7 @@ export function HeaderActions({ tone = "card" }: { tone?: "card" | "header" }) {
       >
         <Text className="text-xs font-bold text-white">{!online ? tr("Offline") : syncing ? tr("Syncing") : tr("Sync")}</Text>
         {badge ? (
-          <View className="absolute -bottom-2 min-w-5 items-center rounded-full bg-bad px-1.5 py-0.5">
-            <Text className="text-[10px] font-bold text-white">{badge}</Text>
-          </View>
+          <CountFlag count={badge} />
         ) : null}
       </Pressable>
       <Pressable
@@ -50,11 +48,22 @@ export function HeaderActions({ tone = "card" }: { tone?: "card" | "header" }) {
           size={20}
         />
         {notices.count ? (
-          <View className="absolute -right-1 -top-1 min-w-5 items-center rounded-full bg-bad px-1">
-            <Text className="text-[10px] font-bold text-white">{notices.count}</Text>
-          </View>
+          <CountFlag count={notices.count} />
         ) : null}
       </Pressable>
+    </View>
+  );
+}
+
+/** A number on the top right corner of a button. The ring keeps it apart from the button's own color. */
+function CountFlag({ count }: { count: number }) {
+  return (
+    <View
+      pointerEvents="none"
+      style={{ position: "absolute", top: -9, right: -9, zIndex: 1, elevation: 6 }}
+      className="h-[22px] min-w-[22px] items-center justify-center rounded-full border-2 border-canvas bg-bad px-1"
+    >
+      <Text className="text-[11px] font-bold leading-[14px] text-white">{count > 99 ? "99+" : count}</Text>
     </View>
   );
 }

@@ -131,9 +131,9 @@ export function useCompanySettings() {
   return useQuery(reference.companySettings);
 }
 
-/** What the bell counts: a short list, not every product. */
+/** What the bell counts: a short list, not every product. Read again while the page stays open, as others sell too. */
 export function useLowStock(enabled = true) {
-  return useQuery({ queryKey: queryKeys.lowStock, queryFn: getLowStock, enabled, staleTime: LIST_STALE });
+  return useQuery({ queryKey: queryKeys.lowStock, queryFn: getLowStock, enabled, staleTime: LIST_STALE, refetchInterval: 60_000, refetchOnWindowFocus: true });
 }
 
 export function useProducts(enabled = true) {

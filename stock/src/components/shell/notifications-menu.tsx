@@ -10,7 +10,7 @@ import { useAdjustments, useLowStock, useProductions, usePurchasesPage, useSales
 import { presetRange } from "@/lib/report-range";
 import { useShell } from "@/stores/shell";
 
-type Notice = { href: string; title: string; detail: string; at: number };
+type Notice = { href: string; title: string; detail: string; at: number; alert?: boolean };
 
 const time = (...dates: string[]) => dates.map((date) => Date.parse(date)).find(Boolean) ?? 0;
 
@@ -44,8 +44,8 @@ export const NotificationsMenu = memo(function NotificationsMenu() {
         onClick={toggle}
         badge={
           low ? (
-            <span className="absolute right-0 top-0 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--theme)] px-1 text-[10px] font-medium text-white">
-              {low > 9 ? "9+" : low}
+            <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-card bg-rose-600 px-1 text-[10px] font-bold text-white">
+              {low > 99 ? "99+" : low}
             </span>
           ) : null
         }
@@ -74,8 +74,8 @@ function NoticeList({ onNavigate }: { onNavigate: () => void }) {
   const canSell = access.can("sales", "create");
 
   const items = useMemo<Notice[]>(() => {
-    const all: Notice[] = [
-      ...(lowStock.data ?? []).map((row) => ({
+    // What the bell counts comes first. Newer sales must not push it out of the list.
+    const alerts: Notice[] = (lowStock.data ?? []).slice(0, 50).map((row) => ({
         href: canSell
           ? `/sales/new?product=${encodeURIComponent(row.id)}${row.warehouseId ? `&warehouse=${encodeURIComponent(row.warehouseId)}` : ""}`
           : `/products/${row.id}`,
@@ -85,7 +85,9 @@ function NoticeList({ onNavigate }: { onNavigate: () => void }) {
           .replace("{qty}", String(row.qty))
           .replace("{alert}", String(row.alert)),
         at: time(row.updatedAt),
-      })),
+        alert: true,
+      }));
+    const all: Notice[] = [
       ...(sales.data?.items ?? []).map((sale) => ({
         href: `/sales/${sale.id}`,
         title: sale.reference,
@@ -117,7 +119,7 @@ function NoticeList({ onNavigate }: { onNavigate: () => void }) {
         at: time(transfer.createdAt),
       })),
     ];
-    return all.sort((left, right) => right.at - left.at).slice(0, 20);
+    return [...alerts, ...all.sort((left, right) => right.at - left.at).slice(0, 20)];
   }, [lowStock.data, sales.data, purchases.data, productions.data, adjustments.data, transfers.data, canSell, t]);
 
   return (
@@ -129,7 +131,7 @@ function NoticeList({ onNavigate }: { onNavigate: () => void }) {
             <li key={`${item.href}-${item.title}-${index}`}>
               <Link href={item.href} onClick={onNavigate} className="block px-3 py-2.5 transition-colors hover:bg-muted">
                 <p className="text-sm font-medium">{item.title}</p>
-                <p className="text-xs text-muted-foreground">{item.detail}</p>
+                <p className={`text-xs ${item.alert ? "font-medium text-rose-600 dark:text-rose-400" : "text-muted-foreground"}`}>{item.detail}</p>
               </Link>
             </li>
           ))}
