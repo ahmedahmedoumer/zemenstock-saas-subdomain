@@ -1,7 +1,7 @@
 name: Android
 
 # Checks that the phone app still builds as a release after its packages or its settings change, and leaves an
-# APK to try on a phone. The build for Google Play is made and signed by EAS, see STORES.md.
+# APK to try on a phone. Then it opens that APK on an emulator, since one that builds can still close at the start. The build for Google Play is made and signed by EAS, see STORES.md.
 on:
   workflow_dispatch:
   push:
@@ -9,6 +9,7 @@ on:
       - "mobile/package.json"
       - "mobile/package-lock.json"
       - "mobile/app.json"
+      - "mobile/test/android/**"
       - ".github/workflows/android.yml"
 
 permissions:
@@ -45,7 +46,7 @@ jobs:
       - run: npx expo prebuild --platform android --no-install
       - name: Build
         working-directory: mobile/android
-        run: ./gradlew :app:assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a
+        run: ./gradlew :app:assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,x86_64
       - name: Check what Google Play looks at
         run: |
           apk=android/app/build/outputs/apk/release/app-release.apk
@@ -62,3 +63,36 @@ jobs:
           name: zemenstock-android-test
           if-no-files-found: error
           path: mobile/android/app/build/outputs/apk/release/app-release.apk
+
+  open:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [29, 35]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: zemenstock-android-test
+          path: apk
+      - name: Let the emulator use the processor
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Open the app
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api-level }}
+          arch: x86_64
+          target: google_apis
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: bash mobile/test/android/open.sh apk/app-release.apk opened
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: zemenstock-android-opened-${{ matrix.api-level }}
+          path: opened
