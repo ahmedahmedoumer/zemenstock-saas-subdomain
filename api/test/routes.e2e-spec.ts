@@ -241,5 +241,11 @@ describe('every route', () => {
     expect(await total('/sales?page=1&limit=5&reference=sl_0001&status=partial')).toBe(1);
     expect(await total(`/products?page=1&limit=5&product=oa&warehouseId=${made.warehouse}`)).toBe(1);
     expect(await total('/products?page=1&limit=5&code=zzz')).toBe(0);
+    expect(await total('/products?page=1&limit=5&search=oa')).toBe(1);
+    expect(await total('/products?page=1&limit=5&search=%25')).toBe(0);
+    expect(await total('/sales?page=1&limit=5&search=sar')).toBe(1);
+    expect(await total('/sales?page=1&limit=5&search=sl_0001&status=partial&party=sar')).toBe(1);
+    expect(await total('/sales?page=1&limit=5&search=sar&party=zzz')).toBe(0);
+    expect(await total('/sales?page=1&limit=5&search=nobody')).toBe(0);
   });
 });

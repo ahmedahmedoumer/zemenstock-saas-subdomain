@@ -31,6 +31,8 @@ import { useAccess } from "@/lib/access";
 import { useAppearance } from "@/lib/appearance";
 import { errorText, queryKeys, useBanks, useInvalidate, usePeople, usePurchasesPage, useSalesPage, useWarehouses } from "@/lib/queries";
 import { usePageStore } from "@/lib/use-page-store";
+import { ModalLayer } from "@/components/modal-layer";
+import { PageHeading } from "@/components/page-heading";
 
 const emptyFilter = { reference: "", partyId: "", warehouseId: "", status: "" as "" | PaymentStatus };
 
@@ -55,8 +57,9 @@ export function TradeList({
   const base = purchase ? "purchases" : "sales";
   const noun = purchase ? t("purchases") : t("sales");
   const partyLabel = purchase ? t("supplier") : t("customer");
-  const [{ page, pageSize, filterOpen, draft, applied, actionError, importOpen, importing, importResult, panel }, set] = usePageStore(() => ({
+  const [{ page, search, pageSize, filterOpen, draft, applied, actionError, importOpen, importing, importResult, panel }, set] = usePageStore(() => ({
     page: 0,
+    search: "",
     pageSize: DEFAULT_PAGE_SIZE,
     filterOpen: false,
     draft: emptyFilter,
@@ -70,6 +73,7 @@ export function TradeList({
   const listParams = {
     page: page + 1,
     limit: pageSize,
+    search: search || undefined,
     reference: applied.reference || undefined,
     partyId: applied.partyId || undefined,
     warehouseId: applied.warehouseId || undefined,
@@ -171,7 +175,7 @@ export function TradeList({
           </select>
         </label>
       </FilterDrawer>
-      {heading ? <h1 className="mb-4 text-xl font-semibold text-zinc-800">{heading}</h1> : null}
+      {heading ? <PageHeading title={heading} crumb={purchase ? t("purchases") : t("sales")} crumbHref={purchase ? "/purchases" : "/sales"} /> : null}
       <DataTable
         rows={loading ? [] : visibleRows}
         selectable
@@ -185,6 +189,7 @@ export function TradeList({
           pageSize,
           total,
           onPageChange: (page) => set({ page }),
+          onSearch: (search) => set({ search, page: 0 }),
           onPageSizeChange: (size) => {
             set({ pageSize: size, page: 0 });
           },
@@ -428,7 +433,7 @@ function PaymentDialog({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-900/30 p-4">
+    <ModalLayer>
       <section className="max-h-[90vh] w-full max-w-3xl overflow-auto rounded-lg bg-white p-4 shadow-xl">
         <div className="mb-3 flex items-center justify-between">
           <h2 className="font-semibold text-[#4a4a4a]">
@@ -516,7 +521,7 @@ function PaymentDialog({
           </div>
         ) : null}
       </section>
-    </div>
+    </ModalLayer>
   );
 }
 

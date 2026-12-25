@@ -11,6 +11,7 @@ import { downloadExcel, printTable } from "@/lib/export";
 import { useAttendanceDays, useLeave, usePayrollReport } from "@/lib/hrm-queries";
 import { errorText } from "@/lib/queries";
 import { usePageStore } from "@/lib/use-page-store";
+import { PageHeading } from "@/components/page-heading";
 
 function isoDate(date: Date) {
   const month = String(date.getMonth() + 1).padStart(2, "0");
@@ -50,8 +51,8 @@ function ReportShell({
   const { t } = useAppearance();
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold text-[#2c2c2c]">{title}</h1>
-      <div className="flex flex-col gap-3 rounded-lg border border-[#ececec] bg-white p-3 sm:flex-row sm:items-end">
+      <PageHeading title={title} crumb={t("reports")} crumbHref="/reports/pay-purchase" />
+      <div className="flex flex-col gap-3 panel sm:flex-row sm:items-end">
         <div className="min-w-0 flex-1">
           <DateRange from={from} to={to} onFrom={setFrom} onTo={setTo} />
         </div>

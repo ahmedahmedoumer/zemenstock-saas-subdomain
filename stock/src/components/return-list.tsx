@@ -21,6 +21,7 @@ import { useAccess } from "@/lib/access";
 import { useAppearance } from "@/lib/appearance";
 import { errorText, queryKeys, useBanks, useInvalidate, useReturns } from "@/lib/queries";
 import { usePageStore } from "@/lib/use-page-store";
+import { ModalLayer } from "@/components/modal-layer";
 
 export function ReturnList({ kind }: { kind: ReturnKind }) {
   const access = useAccess();
@@ -255,7 +256,7 @@ function ReturnPaymentDialog({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-900/30 p-4">
+    <ModalLayer>
       <section className="max-h-[90vh] w-full max-w-3xl overflow-auto rounded-lg bg-white p-4 shadow-xl">
         <div className="mb-3 flex items-center justify-between">
           <h2 className="font-semibold text-[#4a4a4a]">
@@ -344,6 +345,6 @@ function ReturnPaymentDialog({
           </div>
         ) : null}
       </section>
-    </div>
+    </ModalLayer>
   );
 }

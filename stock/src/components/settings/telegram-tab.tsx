@@ -31,15 +31,14 @@ export function TelegramTab() {
   return (
     <div className="space-y-4">
       <form
-        className="space-y-3 rounded-lg border border-[#ececec] bg-white p-4"
+        className="panel grid items-end gap-3 sm:grid-cols-[minmax(0,32rem)_auto] sm:justify-start"
         onSubmit={(event) => {
           event.preventDefault();
           persist(config);
           useTelegram.setState({ saved: true });
         }}
       >
-        <h2 className="font-semibold text-zinc-800">{t("telegramBot")}</h2>
-        <label className="block text-sm text-zinc-500">
+                <label className="block text-sm text-zinc-500">
           {t("telegramBot")}
           <input
             value={config.botToken}
@@ -51,14 +50,14 @@ export function TelegramTab() {
           />
         </label>
         {access.can("setting", "edit") ? (
-          <button type="submit" className="rounded-md bg-[var(--theme)] px-4 py-2 text-sm text-white">
+          <button type="submit" className="h-10 rounded-md bg-[var(--theme)] px-5 text-sm text-white">
             {t("saveToken")}
           </button>
         ) : null}
-        {saved ? <p className="text-sm text-[#1f9d55]">{t("telegramBotSaved")}</p> : null}
+        {saved ? <p className="col-span-full text-sm text-[#1f9d55]">{t("telegramBotSaved")}</p> : null}
       </form>
       <form
-        className="grid gap-2 rounded-lg border border-[#ececec] bg-white p-4 sm:grid-cols-[1fr_1fr_auto]"
+        className="panel grid gap-3 sm:grid-cols-[minmax(0,20rem)_minmax(0,20rem)_auto] sm:justify-start"
         onSubmit={(event) => {
           event.preventDefault();
           if (!name.trim() || !chatId.trim()) return;
@@ -70,13 +69,12 @@ export function TelegramTab() {
         <input value={name} onChange={(event) => useTelegram.setState({ name: event.target.value })} placeholder={t("name")} className={fieldClass} />
         <input value={chatId} onChange={(event) => useTelegram.setState({ chatId: event.target.value })} placeholder={t("chatId")} className={fieldClass} />
         {access.can("setting", "create") ? (
-          <button type="submit" className="rounded-md bg-[var(--theme)] px-4 text-sm text-white">
+          <button type="submit" className="rounded-md bg-[var(--theme)] h-10 px-5 text-sm text-white">
             {t("addChat")}
           </button>
         ) : null}
       </form>
       <DataTable
-        title={t("telegramNotifications")}
         rows={config.chats}
         minWidth={560}
         getRowId={(row) => row.id}

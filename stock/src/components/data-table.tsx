@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -67,6 +67,8 @@ export type ServerPagination = {
   total: number;
   onPageChange: (page: number) => void;
   onPageSizeChange: (size: number) => void;
+  /** Asks the server for the rows that hold these words. */
+  onSearch?: (words: string) => void;
 };
 
 export function DataTable<T>({
@@ -84,6 +86,7 @@ export function DataTable<T>({
   paginated = true,
   total,
   serverPagination,
+  framed = false,
 }: {
   title?: string;
   rows: T[];
@@ -100,6 +103,8 @@ export function DataTable<T>({
   paginated?: boolean;
   total?: (rows: T[]) => string;
   serverPagination?: ServerPagination;
+  /** Draws a card around the table, for a page that puts it beside other cards. */
+  framed?: boolean;
 }) {
   const { t } = useAppearance();
   const [{ query, sort, pageSize, page, selected }, set] = usePageStore(() => ({
@@ -134,6 +139,22 @@ export function DataTable<T>({
   useEffect(() => {
     if (!server) set({ page: 0 });
   }, [query, pageSize, rows, server, set]);
+
+  // The server is asked once typing pauses, not for every letter.
+  const search = useRef(serverPagination?.onSearch);
+  const asked = useRef("");
+  useEffect(() => {
+    search.current = serverPagination?.onSearch;
+  });
+  useEffect(() => {
+    const words = query.trim();
+    if (!search.current || words === asked.current) return;
+    const timer = window.setTimeout(() => {
+      asked.current = words;
+      search.current?.(words);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [query]);
 
   const rowTotal = serverPagination?.total ?? filtered.length;
   const pageCount = Math.max(1, Math.ceil(rowTotal / activePageSize));
@@ -176,16 +197,17 @@ export function DataTable<T>({
   }
 
   return (
-    <section className="surface overflow-hidden">
-      <div className="flex flex-col gap-3 px-3 py-3 sm:px-4 sm:py-4 lg:flex-row lg:items-center lg:justify-between">
+    <section className={framed ? "surface p-4 sm:p-5" : ""}>
+      <div className="flex flex-col gap-3 pb-5 empty:hidden lg:flex-row lg:items-center lg:justify-between">
         <div className="flex min-w-0 flex-1 flex-col gap-2">
           {title ? <h2 className="text-base font-semibold text-zinc-800 sm:text-lg">{title}</h2> : null}
-          {searchable && !server ? (
-            <label className="relative block w-full max-w-md">
-              <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[#b5b5b5]">
-                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8">
-                  <circle cx="11" cy="11" r="6" />
-                  <path d="M16 16l4 4" />
+          {searchable && (!server || serverPagination?.onSearch) ? (
+            <label className="flex w-full items-center gap-3 sm:max-w-xs">
+              <span className="shrink-0 text-foreground/80">
+                <svg viewBox="0 0 24 24" className="size-7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+                  <circle cx="10" cy="10" r="6.5" />
+                  <path d="M15 15l1.5 1.5" />
+                  <path d="M17 17l3.5 3.5" strokeWidth="3.6" />
                 </svg>
               </span>
               <Input
@@ -195,7 +217,7 @@ export function DataTable<T>({
                   if (event.key === "Enter") event.preventDefault();
                 }}
                 placeholder={resolvedSearchPlaceholder}
-                className="h-10 w-full pl-9 text-sm"
+                className="h-9 w-full rounded-[4px] text-sm"
               />
             </label>
           ) : null}
@@ -209,16 +231,16 @@ export function DataTable<T>({
       <div className="overflow-x-auto">
         <table className="record-table w-full border-collapse text-left text-sm text-foreground/80" style={{ minWidth }}>
           <thead>
-            <tr className="border-y border-border bg-muted/50 text-[12px] text-muted-foreground">
+            <tr className="border-b border-border text-sm text-foreground">
               {selectable ? (
                 <th className="w-10 px-3 py-3 font-medium">
                   <input type="checkbox" checked={allSelected} onChange={toggleAll} aria-label={t("all")} />
                 </th>
               ) : null}
               {columns.map((column) => (
-                <th key={column.id} className="px-3 py-3 font-medium whitespace-nowrap">
+                <th key={column.id} className="px-3 py-3 font-bold whitespace-nowrap">
                   {column.sortable ? (
-                    <button type="button" onClick={() => toggleSort(column.id)} className="inline-flex items-center gap-1 transition-colors hover:text-foreground">
+                    <button type="button" onClick={() => toggleSort(column.id)} className="inline-flex w-full items-center justify-between gap-2 transition-colors hover:text-[var(--theme)]">
                       {column.header}
                       <SortMark active={sort?.id === column.id ? sort.direction : null} />
                     </button>
@@ -242,7 +264,7 @@ export function DataTable<T>({
               visible.map((row) => {
                 const id = getRowId(row);
                 return (
-                  <tr key={id} className="border-b border-border/60 transition-colors last:border-b-0 hover:bg-muted/40">
+                  <tr key={id} className="border-b border-border transition-colors hover:bg-muted/40">
                     {selectable ? (
                       <td data-card="check" data-label="Select" className="px-3 py-3">
                         <input type="checkbox" checked={selected.includes(id)} onChange={() => toggleOne(id)} aria-label={t("selectRow")} />
@@ -271,9 +293,9 @@ export function DataTable<T>({
         </table>
       </div>
       {paginated ? (
-        <div className="flex flex-col gap-3 px-3 py-3 text-xs text-[#8a8a8a] sm:flex-row sm:items-center sm:justify-between sm:px-4 sm:text-sm">
+        <div className="flex flex-col gap-3 px-3 pt-4 pb-1 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
           <label className="flex items-center gap-2">
-            {t("rows")}
+            {t("rowsPerPage")}
             <Select
               value={String(activePageSize)}
               onValueChange={(value) => {
@@ -281,7 +303,7 @@ export function DataTable<T>({
                 if (next > 0) changePageSize(next);
               }}
             >
-              <SelectTrigger size="sm" className="w-20" aria-label={t("rows")}>
+              <SelectTrigger size="sm" className="w-auto gap-1.5 border-0 bg-transparent px-1 font-bold text-foreground shadow-none dark:bg-transparent" aria-label={t("rowsPerPage")}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -293,22 +315,22 @@ export function DataTable<T>({
               </SelectContent>
             </Select>
           </label>
-          <div className="flex flex-wrap items-center gap-2">
-            <span>
-              {from}–{to} {t("of")} {rowTotal}
+          <div className="flex flex-wrap items-center gap-1">
+            <span className="mr-4">
+              {from} - {to} {t("of")} {rowTotal}
             </span>
-            <Button type="button" variant="outline" size="sm" aria-label={t("prev")} disabled={currentPage === 0} onClick={() => goPage(currentPage - 1)}>
-              {t("prev")}
+            <Button type="button" variant="ghost" size="sm" aria-label={t("prev")} disabled={currentPage === 0} onClick={() => goPage(currentPage - 1)}>
+              <Caret back /> {t("prev")}
             </Button>
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               size="sm"
               aria-label={t("next")}
               disabled={currentPage >= pageCount - 1}
               onClick={() => goPage(currentPage + 1)}
             >
-              {t("next")}
+              {t("next")} <Caret />
             </Button>
           </div>
         </div>
@@ -317,22 +339,30 @@ export function DataTable<T>({
   );
 }
 
+function Caret({ back = false }: { back?: boolean }) {
+  return (
+    <svg viewBox="0 0 8 12" className={`h-2.5 w-2 ${back ? "rotate-180" : ""}`} fill="currentColor" aria-hidden="true">
+      <path d="M1 0l6 6-6 6V0Z" />
+    </svg>
+  );
+}
+
 function SortMark({ active }: { active: "asc" | "desc" | null }) {
   return (
     <svg viewBox="0 0 12 14" className="h-3.5 w-3" aria-hidden="true">
-      <path d="M6 1.5 9 5H3L6 1.5Z" fill={active === "asc" ? "#8a8a8a" : "#d0d0d0"} />
-      <path d="M6 12.5 3 9h6L6 12.5Z" fill={active === "desc" ? "#8a8a8a" : "#d0d0d0"} />
+      <path d="M6 1.5 9 5H3L6 1.5Z" fill={active === "asc" ? "var(--theme)" : "currentColor"} opacity={active === "desc" ? 0.3 : 0.8} />
+      <path d="M6 12.5 3 9h6L6 12.5Z" fill={active === "desc" ? "var(--theme)" : "currentColor"} opacity={active === "asc" ? 0.3 : 0.8} />
     </svg>
   );
 }
 
 const controlClass =
-  "h-auto min-h-9 justify-center gap-1.5 px-2.5 py-1.5 text-xs whitespace-normal sm:h-9 sm:px-3 sm:py-0 sm:text-sm";
+  "h-auto min-h-9 justify-center gap-1.5 rounded-[4px] px-2.5 py-1.5 text-xs whitespace-normal sm:h-9 sm:px-3 sm:py-0 sm:text-sm";
 
 const tones = {
-  blue: "border-[#6ea8fe] text-[#3b82f6] hover:bg-[color-mix(in_srgb,var(--blue)_8%,var(--card))]",
-  green: "border-[#69d391] text-[#22a35a] hover:bg-[color-mix(in_srgb,var(--green)_8%,var(--card))]",
-  red: "border-[#f3a3a3] text-[#ef5350] hover:bg-[color-mix(in_srgb,var(--red)_8%,var(--card))]",
+  blue: "border-[#3b82f6] text-[#3b82f6] hover:bg-[color-mix(in_srgb,var(--blue)_8%,var(--card))]",
+  green: "border-[#22a35a] text-[#22a35a] hover:bg-[color-mix(in_srgb,var(--green)_8%,var(--card))]",
+  red: "border-[#ef5350] text-[#ef5350] hover:bg-[color-mix(in_srgb,var(--red)_8%,var(--card))]",
   blueSolid: "border-[#3b82f6] bg-[#3b82f6] dark:bg-[#3b82f6] text-white hover:bg-[#3474db]",
   purpleSolid: "border-[var(--theme)] bg-[var(--theme)] dark:bg-[var(--theme)] text-white hover:bg-[color-mix(in_srgb,var(--theme)_85%,black)]",
 };
@@ -381,7 +411,8 @@ export function RowAction({
   onClick?: () => void;
   children: ReactNode;
 }) {
-  const className = `inline-flex size-8 shrink-0 items-center justify-center rounded-full border bg-card transition-colors ${tones[tone]}`;
+  const shape = tone === "blue" ? "border-transparent" : tone === "green" ? "rounded-md border-[1.5px]" : "rounded-full border-[1.5px]";
+  const className = `inline-flex size-7 shrink-0 items-center justify-center border transition duration-150 hover:scale-110 ${tones[tone]} ${shape}`;
   if (href) {
     return (
       <Link href={href} aria-label={label} className={className}>
@@ -398,7 +429,7 @@ export function RowAction({
 
 export function EyeIcon() {
   return (
-    <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.8">
+    <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="1.3">
       <path d="M2.5 12S6 6.5 12 6.5 21.5 12 21.5 12 18 17.5 12 17.5 2.5 12 2.5 12Z" />
       <circle cx="12" cy="12" r="2.2" />
     </svg>

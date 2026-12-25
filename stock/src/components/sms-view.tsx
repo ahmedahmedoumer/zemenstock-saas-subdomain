@@ -67,8 +67,7 @@ export function SmsView() {
 
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
-      <form onSubmit={submit} className="space-y-3 rounded-lg border border-[#ececec] bg-white p-5">
-        <h1 className="text-lg font-semibold text-zinc-800">{t("sms")}</h1>
+      <form onSubmit={submit} className="space-y-3 panel">
         <p className="text-sm text-zinc-500">{t("smsIntro")}</p>
         {saved ? <p className="text-sm text-emerald-600">{t("campaignSaved")}</p> : null}
         <label className="block text-sm text-zinc-500">
@@ -101,7 +100,7 @@ export function SmsView() {
           </button>
         ) : null}
       </form>
-      <aside className="rounded-lg border border-[#ececec] bg-white p-5">
+      <aside className="panel">
         <h2 className="font-semibold text-zinc-800">{t("savedCampaigns")}</h2>
         {campaigns.length ? (
           <ul className="mt-3 space-y-3">

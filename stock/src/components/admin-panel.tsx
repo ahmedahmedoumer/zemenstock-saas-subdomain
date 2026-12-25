@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { needsReminder } from "@/lib/reminder-message";
 import { usePageStore } from "@/lib/use-page-store";
+import { ModalLayer } from "@/components/modal-layer";
 
 type Cycle = "monthly" | "yearly";
 type BillingStatus = "trial" | "due" | "paid";
@@ -602,8 +603,7 @@ function CreateClientForm({
   const price = selected ? (cycle === "yearly" ? selected.yearlyPrice : selected.monthlyPrice) : null;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[#0b1220]/55 p-4 backdrop-blur-[2px] sm:py-10"
+    <ModalLayer className="items-start overflow-y-auto sm:py-10"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && !pending) onCancel();
       }}
@@ -712,7 +712,7 @@ function CreateClientForm({
       </div>
         </form>
       </section>
-    </div>
+    </ModalLayer>
   );
 }
 

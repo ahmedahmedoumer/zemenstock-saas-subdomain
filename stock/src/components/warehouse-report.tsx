@@ -125,7 +125,7 @@ export function WarehouseReport() {
         <CountCard icon={<PurchasesReturnIcon />} label={t("purchasesReturn")} value={scopedPurchaseReturns.length} />
         <CountCard icon={<SalesReturnIcon />} label={t("salesReturn")} value={scopedSaleReturns.length} />
       </div>
-      <section className="overflow-hidden rounded-lg border border-[#ececec] bg-white">
+      <section className="overflow-hidden panel">
         <div className="flex gap-1 overflow-x-auto border-b border-[#eee] px-3">
           {tabs.map((item) => (
             <button

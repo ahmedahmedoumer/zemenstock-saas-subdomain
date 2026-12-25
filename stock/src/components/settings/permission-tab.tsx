@@ -27,7 +27,6 @@ export function PermissionTab() {
     <div className="space-y-4">
       <ErrorLine>{error}</ErrorLine>
       <DataTable
-        title={t("roles")}
         rows={groupsQuery.data ?? []}
         minWidth={640}
         getRowId={(group) => group.id}

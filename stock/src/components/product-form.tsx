@@ -17,6 +17,7 @@ import { cachedCompanySettings } from "@/lib/queries";
 import { useAppearance } from "@/lib/appearance";
 import { matchUnit, readUnits, type StockUnit } from "@/lib/preferences";
 import { usePageStore } from "@/lib/use-page-store";
+import { PageHeading } from "@/components/page-heading";
 
 type ImageSlot =
   | { key: string; kind: "existing"; url: string }
@@ -208,14 +209,9 @@ export function ProductForm({
   return (
     <form
       onSubmit={onSubmit}
-      className="rounded-2xl border border-[#eef0f6] bg-white p-4 shadow-[0_8px_24px_rgba(15,23,42,0.04)] sm:p-6"
+      className="panel"
     >
-      <div className="mb-6">
-        <h1 className="text-xl font-semibold text-zinc-800">
-          {product ? t("editProduct") : t("addProductHeading")}
-        </h1>
-        <p className="mt-1 text-sm text-zinc-400">{t("productFormIntro")}</p>
-      </div>
+      <PageHeading title={product ? t("editProduct") : t("addProductHeading")} crumb={t("products")} crumbHref="/products" note={t("productFormIntro")} />
       <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
       <div className="order-2 grid min-w-0 flex-1 gap-4 sm:grid-cols-2 lg:order-1">
         <NameChoice

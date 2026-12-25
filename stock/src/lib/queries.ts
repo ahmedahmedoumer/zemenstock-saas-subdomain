@@ -148,6 +148,7 @@ export function useProductsPage(params: ProductsListParams) {
   const query = {
     page: params.page ?? 1,
     limit: params.limit ?? DEFAULT_PAGE_SIZE,
+    search: params.search,
     warehouseId: params.warehouseId,
     code: params.code,
     product: params.product,
@@ -183,6 +184,7 @@ export function useSalesPage(params: TradesListParams, enabled = true) {
   const query = {
     page: params.page ?? 1,
     limit: params.limit ?? DEFAULT_PAGE_SIZE,
+    search: params.search,
     reference: params.reference,
     party: params.party,
     partyId: params.partyId,
@@ -208,6 +210,7 @@ export function usePurchasesPage(params: TradesListParams, enabled = true) {
   const query = {
     page: params.page ?? 1,
     limit: params.limit ?? DEFAULT_PAGE_SIZE,
+    search: params.search,
     reference: params.reference,
     party: params.party,
     partyId: params.partyId,

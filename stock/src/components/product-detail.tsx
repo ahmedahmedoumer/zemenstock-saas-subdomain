@@ -72,7 +72,7 @@ export function ProductDetail({ id }: { id: string }) {
   ];
 
   return (
-    <section className="rounded-2xl border border-[#eef0f6] bg-white p-4 shadow-[0_8px_24px_rgba(15,23,42,0.04)] sm:p-6">
+    <section className="panel">
       <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <p className="text-sm text-zinc-400">{t("productDetail")}</p>

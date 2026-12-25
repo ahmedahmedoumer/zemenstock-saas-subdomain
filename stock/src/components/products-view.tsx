@@ -40,8 +40,9 @@ function uniqueNames(values: Array<string | null | undefined>) {
 export function ProductsView() {
   const access = useAccess();
   const { t } = useAppearance();
-  const [{ page, pageSize, filterOpen, draft, applied, importOpen, importing, importResult, actionError }, set] = usePageStore(() => ({
+  const [{ page, search, pageSize, filterOpen, draft, applied, importOpen, importing, importResult, actionError }, set] = usePageStore(() => ({
     page: 0,
+    search: "",
     pageSize: DEFAULT_PAGE_SIZE,
     filterOpen: false,
     draft: emptyProductFilter,
@@ -54,6 +55,7 @@ export function ProductsView() {
   const productsQuery = useProductsPage({
     page: page + 1,
     limit: pageSize,
+    search: search || undefined,
     code: applied.code || undefined,
     productId: applied.productId || undefined,
     category: applied.category || undefined,
@@ -151,6 +153,7 @@ export function ProductsView() {
           pageSize,
           total,
           onPageChange: (page) => set({ page }),
+          onSearch: (search) => set({ search, page: 0 }),
           onPageSizeChange: (size) => {
             set({ pageSize: size, page: 0 });
           },
@@ -307,13 +310,14 @@ const productSample = "name,code,category,brand,cost,price,unit,stock_alert,note
 
 function ProductThumb({ product }: { product: Product }) {
   const src = imageSrc(productImages(product)[0] ?? null);
-  if (src) return <img src={src} alt="" className="h-9 w-9 rounded-md object-cover" />;
+  if (src) return <img src={src} alt="" className="size-12 rounded-[4px] border border-border object-cover" />;
   return (
-    <span className="flex h-9 w-9 items-center justify-center rounded-md border border-[#eee] text-[#d0d0d0]">
-      <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.6">
-        <rect x="4" y="5" width="16" height="14" rx="2" />
-        <circle cx="9" cy="10" r="1.3" />
-        <path d="M7 16l3.2-3 2.2 2 2-1.6L18 16" />
+    <span className="flex size-12 items-center justify-center rounded-[4px] border border-border text-zinc-400">
+      <svg viewBox="0 0 32 32" className="size-8" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+        <circle cx="16" cy="16" r="13.5" />
+        <rect x="9" y="11.5" width="14" height="10" rx="1.5" />
+        <circle cx="16" cy="16.5" r="2.6" />
+        <path d="M6.5 6.5l19 19" />
       </svg>
     </span>
   );

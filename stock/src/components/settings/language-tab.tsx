@@ -132,7 +132,7 @@ export function LanguageTab() {
 
   return (
     <div className="space-y-4">
-      <section className="rounded-lg border border-[#ececec] bg-white p-4 dark:border-white/10 dark:bg-[#171a22]">
+      <section className="panel">
         <h2 className="text-sm font-semibold text-[#222] dark:text-zinc-100">{t("theme")}</h2>
         <p className="mt-1 text-sm text-[#6b7280]">{t("switchTheme")}</p>
         <div className="mt-3 flex flex-wrap gap-2">
@@ -261,7 +261,7 @@ export function LanguageTab() {
       />
 
       {editor ? (
-        <section className="rounded-lg border border-[#ececec] bg-white p-4 dark:border-white/10 dark:bg-[#171a22]">
+        <section className="panel">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="text-sm font-semibold text-[#222] dark:text-zinc-100">{editor.mode === "create" ? t("createLanguage") : t("updateLanguage")}</h2>
@@ -288,8 +288,8 @@ export function LanguageTab() {
               <input value={editor.name} onChange={(event) => patch({ name: event.target.value })} placeholder="Afaan Oromo" className={`${fieldClass} mt-1`} />
             </label>
           </div>
-          <div className="mt-4 max-h-[28rem] space-y-3 overflow-y-auto rounded-md border border-[#ececec] p-3 dark:border-white/10">
-            <p className="text-xs font-medium tracking-wide text-[#8a8a8a] uppercase">
+          <div className="mt-4 grid max-h-[32rem] items-end gap-x-5 gap-y-4 overflow-y-auto sm:grid-cols-2 xl:grid-cols-3 rounded-md border border-[#ececec] p-3 dark:border-white/10">
+            <p className="col-span-full text-xs font-medium tracking-wide text-[#8a8a8a] uppercase">
               {t("translationKeys")} ({keys.length})
             </p>
             {keys.map((key) => (

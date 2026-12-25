@@ -4,7 +4,7 @@ import { FormEvent, useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
 import { BankPaymentFields } from "@/components/bank-payment-fields";
-import { CloseIcon, DataTable, FileIcon, FilterIcon, RowAction, ToolbarButton } from "@/components/data-table";
+import { CloseIcon, DataTable, FileIcon, FilterIcon, PlusIcon, RowAction, ToolbarButton } from "@/components/data-table";
 import { FilterDrawer, drawerFieldClass } from "@/components/filter-drawer";
 import { ImportModal } from "@/components/import-modal";
 import {
@@ -31,6 +31,7 @@ import { AccountHistory } from "@/components/account-history";
 import { confirmAction } from "@/components/confirm-dialog";
 import { errorText, queryKeys, useBanks, useInvalidate, usePeople, usePermissionGroups, useWarehouses } from "@/lib/queries";
 import { usePageStore } from "@/lib/use-page-store";
+import { ModalLayer } from "@/components/modal-layer";
 
 function roleFromParams(value: string | null): PersonRole {
   if (value === "customer" || value === "user" || value === "supplier") return value;
@@ -212,23 +213,6 @@ export function PeopleView() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold text-zinc-800">{label}</h1>
-        {can("create") ? (
-          <ToolbarButton
-            tone="purpleSolid"
-            onClick={() => {
-              if (open && !editing) {
-                set({ open: false });
-                return;
-              }
-              openCreate();
-            }}
-          >
-            {t("create")}
-          </ToolbarButton>
-        ) : null}
-      </div>
       {error ? <p className="text-sm text-rose-500">{error}</p> : null}
       <FilterDrawer
         open={filterOpen}
@@ -255,7 +239,7 @@ export function PeopleView() {
         </label>
       </FilterDrawer>
       {open ? (
-        <form key={editing?.id ?? "create"} onSubmit={onSave} className="grid gap-3 rounded-2xl bg-white p-4 sm:grid-cols-2">
+        <form key={editing?.id ?? "create"} onSubmit={onSave} className="panel grid gap-3 pb-6 sm:grid-cols-2">
           {editing ? (
             <p className="col-span-full text-sm font-medium text-zinc-700">
               {role === "user" ? t("editUser") : t("edit")} · {editing.name}
@@ -532,6 +516,20 @@ export function PeopleView() {
                 </ToolbarButton>
               </>
             ) : null}
+            {can("create") ? (
+              <ToolbarButton
+                tone="purpleSolid"
+                onClick={() => {
+                  if (open && !editing) {
+                    set({ open: false });
+                    return;
+                  }
+                  openCreate();
+                }}
+              >
+                <PlusIcon /> {t("create")}
+              </ToolbarButton>
+            ) : null}
           </>
         )}
       />
@@ -622,7 +620,7 @@ function PayDueDialog({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-900/30 p-4">
+    <ModalLayer>
       <section className="w-full max-w-md rounded-lg bg-white p-4 shadow-xl">
         <h2 className="font-semibold text-[#222]">{title} · {person.name}</h2>
         <p className="mt-1 text-[#222]">{t("payDueHint").replace("{amount}", money(due))}</p>
@@ -661,7 +659,7 @@ function PayDueDialog({
           </div>
         </div>
       </section>
-    </div>
+    </ModalLayer>
   );
 }
 

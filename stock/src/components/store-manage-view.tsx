@@ -58,7 +58,7 @@ export function StoreManageView() {
   }
 
   return (
-    <form onSubmit={submit} className="max-w-lg space-y-3 rounded-lg border border-[#ececec] bg-white p-5">
+    <form onSubmit={submit} className="max-w-lg space-y-3 panel">
       <h1 className="text-lg font-semibold text-zinc-800">{t("onlineStore")}</h1>
       <p className="text-sm text-zinc-500">{t("storeManageHint")}</p>
       {error ? <p className="text-sm text-rose-500">{error}</p> : null}

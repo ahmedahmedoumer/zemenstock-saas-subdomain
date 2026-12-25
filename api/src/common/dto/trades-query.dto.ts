@@ -2,6 +2,10 @@ import { Allow } from 'class-validator';
 import { PaginationQueryDto } from '../pagination.js';
 
 export class TradesQueryDto extends PaginationQueryDto {
+  /** What the search box above a list holds: any part of a reference or of the other side's name. */
+  @Allow()
+  search?: string;
+
   @Allow()
   reference?: string;
 

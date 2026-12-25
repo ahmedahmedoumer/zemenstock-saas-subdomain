@@ -6,14 +6,17 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
+  --side-width: 9rem;
   --theme: #7c5cfc;
   --sidebar-bg: #ffffff;
   --sidebar-text: #4a4a4a;
+  --side-active: var(--theme);
+  --side-line: color-mix(in srgb, var(--sidebar-text) 24%, transparent);
   --accent: oklch(0.97 0 0);
   --blue: #3b82f6;
   --green: #22a35a;
   --red: #ef5350;
-  --background: #f6f7fb;
+  --background: #ffffff;
   --foreground: #30323d;
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.145 0 0);
@@ -156,7 +159,7 @@ main::-webkit-scrollbar-thumb:hover {
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
+  --background: #161922;
   --foreground: oklch(0.985 0 0);
   --card: #161922;
   --card-foreground: oklch(0.985 0 0);
@@ -240,6 +243,7 @@ main::-webkit-scrollbar-thumb:hover {
   .side-tabs {
     background: var(--sidebar-bg);
     color: var(--sidebar-text);
+    box-shadow: 1px 0 12px rgb(15 23 42 / 0.08);
     scroll-snap-type: y proximity;
     scrollbar-width: thin;
   }
@@ -253,8 +257,8 @@ main::-webkit-scrollbar-thumb:hover {
     justify-content: center;
     gap: clamp(0.25rem, 1.2dvh, 0.75rem);
     padding: 0 0.25rem;
-    border-bottom: 1px solid var(--border);
-    font-size: 0.8125rem;
+    border-bottom: 1px solid var(--side-line);
+    font-size: 0.875rem;
     text-align: center;
     cursor: pointer;
     transition: background-color 0.15s, color 0.15s;
@@ -263,15 +267,14 @@ main::-webkit-scrollbar-thumb:hover {
   .side-tab:focus-visible,
   .side-tab.is-open {
     background: color-mix(in srgb, var(--theme) 7%, transparent);
-    color: var(--theme);
+    color: var(--side-active);
   }
   .side-tab:focus-visible {
     outline: 2px solid var(--theme);
     outline-offset: -2px;
   }
   .side-tab.is-active {
-    background: color-mix(in srgb, var(--theme) 10%, transparent);
-    color: var(--theme);
+    color: var(--side-active);
     font-weight: 600;
   }
   .side-tab.is-active::after {
@@ -284,7 +287,7 @@ main::-webkit-scrollbar-thumb:hover {
     border-color: transparent transparent var(--theme) transparent;
   }
   .side-icon {
-    font-size: clamp(1.25rem, 3.4dvh, 2rem);
+    font-size: clamp(1.25rem, 3.8dvh, 2.25rem);
     line-height: 1;
   }
   .tab-icon {
@@ -436,9 +439,9 @@ textarea {
   flex-wrap: wrap;
   align-items: center;
   box-sizing: border-box;
-  width: calc(100% - 1.5rem);
+  width: 100%;
   gap: 0.1rem 0.65rem;
-  margin: 0.4rem 0.75rem;
+  margin: 0.4rem 0;
   border: 1px solid #eee;
   border-radius: 0.75rem;
   padding: 0.55rem 0.8rem;
@@ -564,9 +567,9 @@ textarea {
     flex-wrap: wrap;
     align-items: center;
     box-sizing: border-box;
-    width: calc(100% - 1.5rem);
+    width: 100%;
     gap: 0.1rem 0.65rem;
-    margin: 0.4rem 0.75rem;
+    margin: 0.4rem 0;
     border: 1px solid #eee;
     border-radius: 0.75rem;
     padding: 0.55rem 0.8rem;
@@ -765,9 +768,9 @@ textarea {
     flex-wrap: wrap;
     align-items: center;
     box-sizing: border-box;
-    width: calc(100% - 1.5rem);
+    width: 100%;
     gap: 0.1rem 0.65rem;
-    margin: 0.4rem 0.75rem;
+    margin: 0.4rem 0;
     border: 1px solid #eee;
     border-radius: 0.75rem;
     padding: 0.55rem 0.8rem;
@@ -947,6 +950,12 @@ html.dark {
   background-color: var(--card);
 }
 
+@media (min-width: 768px) {
+  .dark table.record-table tr:not(:hover) {
+    background-color: transparent;
+  }
+}
+
 .dark table.record-table td[data-card="title"],
 .dark table.record-table td[data-card="value"],
 .dark .line-editor td.line-name {
@@ -970,11 +979,75 @@ html.dark {
   box-shadow: none;
 }
 
-/* Older pages still name their panel by utility classes. */
-.page-frame :is(section, form, article, div).bg-white:is([class~="border-[#ececec]"], [class~="border-[#eef0f6]"]):is(.rounded-lg, .rounded-md, .rounded-2xl) {
-  border-color: var(--border);
-  border-radius: 1rem;
-  box-shadow: 0 1px 2px rgb(15 23 42 / 0.04);
+/* A part of a page. The page is one white sheet, so a part has no box, and a line parts it from the one above. */
+.panel:has(+ :not(.panel)) {
+  padding-bottom: 0.75rem;
+}
+
+.panel + .panel {
+  margin-top: 1.5rem;
+  border-top: 1px solid var(--border);
+  padding-top: 1.5rem;
+}
+
+.page-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.75rem;
+  margin-bottom: 1.75rem;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 1rem;
+}
+
+.page-frame .page-heading h1 {
+  font-size: 1.6rem;
+  line-height: 1.25;
+}
+
+/* The phone column names the page in its own bar, and some pages bring their own heading. */
+.page-frame:has(.page-enter h1) .auto-heading {
+  display: none;
+}
+
+.page-footer {
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 1.5rem;
+  border-radius: 0.625rem 0.625rem 0 0;
+  background: #e5e7eb;
+  padding: 0.9rem 1.4rem;
+  color: #1f2937;
+  font-size: 0.8125rem;
+}
+
+.dark .page-footer {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.record-table input[type="checkbox"] {
+  width: 1.05rem;
+  height: 1.05rem;
+  vertical-align: middle;
+  accent-color: var(--theme);
+}
+
+/* In a layer, so that one pop-up can still place itself with utility classes. */
+@layer components {
+  .modal-layer {
+    position: fixed;
+    inset: 0;
+    /* A page that spaces its parts must not push this one off an edge. */
+    margin: 0 !important;
+    z-index: 50;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgb(24 24 27 / 0.4);
+    padding: 1rem;
+  }
 }
 
 .skeleton {
@@ -1017,7 +1090,23 @@ html.dark {
 }
 
 @keyframes page-enter {
-  from { opacity: 0; transform: translateY(6px); }
+  from { opacity: 0; transform: translateY(10px); }
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+}
+
+@keyframes fade-out {
+  to { opacity: 0; }
+}
+
+@keyframes modal-in {
+  from { opacity: 0; transform: translateY(18px) scale(0.96); }
+}
+
+@keyframes modal-out {
+  to { opacity: 0; transform: translateY(8px) scale(0.98); }
 }
 
 @keyframes unfold {
@@ -1035,8 +1124,17 @@ html.dark {
 @media (prefers-reduced-motion: no-preference) {
   .rise { animation: rise 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
   .rise-late { animation-delay: 0.12s; }
-  .page-enter { animation: page-enter 0.22s ease-out; }
-  .unfold { animation: unfold 0.18s ease-out; }
+  .page-enter { animation: page-enter 0.32s cubic-bezier(0.2, 0.7, 0.2, 1); }
+
+  /* The old page fades away above the new one, inside the frame, while the new one rises into place. */
+  ::view-transition-old(.page) { z-index: 1; animation: fade-out 0.16s ease-out both; }
+  ::view-transition-new(.page) { animation: none; }
+
+  .modal-layer { animation: fade-in 0.22s ease-out; }
+  .modal-layer > * { animation: modal-in 0.28s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .modal-layer.is-closing { animation: fade-out 0.18s ease-in forwards; }
+  .modal-layer.is-closing > * { animation: modal-out 0.18s ease-in forwards; }
+  .unfold { animation: unfold 0.24s cubic-bezier(0.2, 0.7, 0.2, 1); }
   .pop-in { animation: pop-in 0.14s ease-out; transform-origin: top right; }
   .grow-bar { animation: grow-bar 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; transform-origin: bottom; }
 
@@ -1052,4 +1150,7 @@ html.dark {
 @media (prefers-reduced-motion: reduce) {
   .landing { scroll-behavior: auto; }
   .skeleton { animation: none; }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) { animation: none !important; }
 }

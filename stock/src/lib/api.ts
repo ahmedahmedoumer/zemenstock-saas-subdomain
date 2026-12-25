@@ -166,6 +166,7 @@ function withQuery(path: string, params?: object) {
 export type ProductsListParams = {
   page?: number;
   limit?: number;
+  search?: string;
   warehouseId?: string;
   code?: string;
   product?: string;
@@ -198,6 +199,7 @@ export function getProductsPage(params: ProductsListParams) {
     withQuery("/products", {
       page: params.page ?? 1,
       limit: params.limit ?? DEFAULT_PAGE_SIZE,
+      search: params.search,
       warehouseId: params.warehouseId,
       code: params.code,
       product: params.product,
@@ -521,6 +523,7 @@ export function setPersonActive(id: string, active: boolean) {
 export type TradesListParams = {
   page?: number;
   limit?: number;
+  search?: string;
   reference?: string;
   party?: string;
   partyId?: string;
@@ -550,6 +553,7 @@ export function getPurchasesPage(params: TradesListParams) {
     withQuery("/purchases", {
       page: params.page ?? 1,
       limit: params.limit ?? DEFAULT_PAGE_SIZE,
+      search: params.search,
       reference: params.reference,
       party: params.party,
       partyId: params.partyId,
@@ -590,6 +594,7 @@ export function getSalesPage(params: TradesListParams) {
     withQuery("/sales", {
       page: params.page ?? 1,
       limit: params.limit ?? DEFAULT_PAGE_SIZE,
+      search: params.search,
       reference: params.reference,
       party: params.party,
       partyId: params.partyId,

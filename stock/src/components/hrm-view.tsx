@@ -35,6 +35,7 @@ import { downloadExcel, printTable } from "@/lib/export";
 import { useAttendanceRecords, useHolidays, useLeave, useLeaveTypes, usePayroll, usePayrollRuns, usePayslips, useSalaries } from "@/lib/hrm-queries";
 import { errorText, queryKeys, useInvalidate } from "@/lib/queries";
 import { usePageStore } from "@/lib/use-page-store";
+import { ModalLayer } from "@/components/modal-layer";
 
 const fieldClass = "h-10 w-full rounded-md border border-[#e4e6ee] bg-white px-3 text-sm text-[#222] outline-none focus:border-[var(--theme)]";
 const primaryClass = "h-10 rounded-md bg-[var(--theme)] px-4 text-sm font-medium text-white disabled:opacity-60";
@@ -71,8 +72,7 @@ function HrmModal({
 }) {
   if (!open) return null;
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-zinc-900/30 p-4 sm:py-10"
+    <ModalLayer className="items-start overflow-y-auto sm:py-10"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -87,7 +87,7 @@ function HrmModal({
         <div className="space-y-3 px-5 py-4">{children}</div>
         {footer ? <div className="flex justify-end gap-2 border-t border-[#eee] px-5 py-3">{footer}</div> : null}
       </section>
-    </div>
+    </ModalLayer>
   );
 }
 
@@ -1088,7 +1088,7 @@ export function PayrollForm({ onSaved }: { onSaved?: () => void }) {
   const error = actionError ?? errorText(salariesQuery.error, t("couldNotLoadHrm"));
 
   return (
-    <section className="rounded-lg border border-[#ececec] bg-white p-4">
+    <section className="panel">
       <p className="text-sm text-zinc-500">{t("setSalaryHint")}</p>
       {error ? <p className="mt-3 text-sm text-red-600">{error}</p> : null}
       {amounts.length === 0 && salariesQuery.isSuccess ? <p className="mt-3 text-sm text-zinc-500">{t("noUsersForAttendance")}</p> : null}
@@ -1222,7 +1222,7 @@ export function PayrollList({ startCreate = false }: { startCreate?: boolean }) 
         ]}
       />
       {detail.data ? (
-        <section className="rounded-lg border border-[#ececec] bg-white p-4">
+        <section className="panel">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-base font-semibold text-zinc-800">

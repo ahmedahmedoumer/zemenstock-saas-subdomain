@@ -5,6 +5,10 @@ export class ProductsQueryDto extends PaginationQueryDto {
   @Allow()
   warehouseId?: string;
 
+  /** What the search box above a list holds: any part of a name, code, category or brand. */
+  @Allow()
+  search?: string;
+
   @Allow()
   code?: string;
 

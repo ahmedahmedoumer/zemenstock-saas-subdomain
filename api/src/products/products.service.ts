@@ -79,6 +79,11 @@ export class ProductsService {
     const productId = query.productId?.trim();
     const category = query.category?.trim();
     const brand = query.brand?.trim();
+    const words = query.search?.trim();
+    if (words) {
+      const columns = ['name', 'genericName', 'code', 'category', 'brand'];
+      search.andWhere(`(${columns.map((column) => `product.${column} ILIKE :words`).join(' OR ')})`, { words: contains(words) });
+    }
     if (code) search.andWhere('product.code ILIKE :code', { code: contains(code) });
     if (productId) search.andWhere('product.id = :productId', { productId });
     else if (name) search.andWhere('product.name ILIKE :name', { name: contains(name) });

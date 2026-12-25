@@ -130,7 +130,7 @@ export function ReturnForm({ kind, returnId }: { kind: ReturnKind; returnId?: st
 
   return (
     <form onSubmit={onSubmit} className="space-y-4">
-      <section className="rounded-2xl border border-[#eef0f6] bg-white p-4 sm:p-5">
+      <section className="panel">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <h1 className="text-xl font-semibold text-zinc-800">{heading}</h1>
@@ -160,7 +160,7 @@ export function ReturnForm({ kind, returnId }: { kind: ReturnKind; returnId?: st
         {error ? <p className="mt-3 text-sm text-rose-500">{error}</p> : null}
       </section>
       {source ? (
-        <section className="overflow-hidden rounded-2xl border border-[#ececec] bg-white">
+        <section className="overflow-hidden panel">
           <div className="border-b border-[#f0f0f0] bg-rose-50 px-4 py-2 text-sm text-rose-600">{t("zeroQtyNotRefunded")}</div>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[820px] text-left text-sm">

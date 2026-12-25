@@ -29,6 +29,7 @@ import {
 } from "@/lib/queries";
 import { dayOf, documentDay, useReportFilters } from "@/lib/report-range";
 import { usePageStore } from "@/lib/use-page-store";
+import { PageHeading } from "@/components/page-heading";
 
 const features = [
   { id: "movements", labelKey: "stockMovements" },
@@ -99,7 +100,6 @@ export function StockReport({
         <p className="text-xs text-muted-foreground">{t("movementsSince").replace("{date}", dayOf(summary.recordedSince))}</p>
       ) : null}
       <DataTable
-        title={t("stockReportTitle")}
         rows={loading || summaryQuery.isPending ? [] : rows}
         minWidth={1040}
         getRowId={(row) => row.id}
@@ -221,16 +221,7 @@ export function StockProductReport({ productId }: { productId: string }) {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-xl font-semibold text-[#222]">{t("stockReportTitle")}</h1>
-        <p className="text-sm text-zinc-400">
-          <Link href="/reports/stock" className="hover:text-[var(--theme)]">
-            {t("reports")}
-          </Link>
-          <span className="px-1">|</span>
-          {t("stockReportTitle")}
-        </p>
-      </div>
+      <PageHeading title={t("stockReportTitle")} crumb={t("reports")} crumbHref="/reports/stock" />
       {error ? <p className="text-sm text-rose-500">{error}</p> : null}
       <ReportFilterBar />
       <h2 className="text-center text-lg text-[#222]">{product?.name ?? (loading ? t("loading") : t("product"))}</h2>
@@ -258,7 +249,7 @@ export function StockProductReport({ productId }: { productId: string }) {
           </tbody>
         </table>
       </div>
-      <section className="overflow-hidden rounded-lg border border-[#ececec] bg-white">
+      <section className="overflow-hidden panel">
         <div className="flex gap-1 overflow-x-auto border-b border-[#eee] px-3">
           {features.map((item) => (
             <button

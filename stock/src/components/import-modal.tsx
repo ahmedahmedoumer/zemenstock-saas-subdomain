@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { useAppearance } from "@/lib/appearance";
 import { usePageStore } from "@/lib/use-page-store";
+import { ModalLayer } from "@/components/modal-layer";
 
 export type ImportField = {
   name: string;
@@ -66,7 +67,7 @@ export function ImportModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-900/40 p-4">
+    <ModalLayer>
       <section className="max-h-[90vh] w-full max-w-xl overflow-auto rounded-md bg-white shadow-xl">
         <div className="flex items-center justify-between px-5 pt-4">
           <h2 className="text-lg font-medium text-zinc-800">{title}</h2>
@@ -136,6 +137,6 @@ export function ImportModal({
           </div>
         </div>
       </section>
-    </div>
+    </ModalLayer>
   );
 }

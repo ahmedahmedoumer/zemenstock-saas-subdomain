@@ -18,6 +18,7 @@ import {
     withPayslip,
 } from "@/lib/api";
 import { usePageStore } from "@/lib/use-page-store";
+import { PageHeading } from "@/components/page-heading";
 
 const fieldClass = "h-10 w-full rounded-md border border-zinc-200 px-3 text-sm text-zinc-700";
 
@@ -82,11 +83,8 @@ export function ExpenseForm() {
   if (loading) return <p className="text-sm text-zinc-400">{t("loadingExpenseForm")}</p>;
 
   return (
-    <form onSubmit={onSubmit} className="rounded-2xl bg-white p-4 shadow-[0_8px_24px_rgba(15,23,42,0.04)] sm:p-5">
-      <div className="mb-5">
-        <h1 className="text-xl font-semibold text-zinc-800">{t("createExpense")}</h1>
-        <p className="mt-1 text-sm text-zinc-400">{t("createExpenseSubtitle")}</p>
-      </div>
+    <form onSubmit={onSubmit} className="panel">
+      <PageHeading title={t("createExpense")} crumb={t("expenses")} crumbHref="/expenses" note={t("createExpenseSubtitle")} />
       {error ? <p className="mb-4 text-sm text-rose-500">{error}</p> : null}
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block text-sm text-zinc-500">

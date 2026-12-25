@@ -187,6 +187,7 @@ export function DashboardView() {
       <div className="wide-grid grid gap-4 xl:grid-cols-3">
         <div className="xl:col-span-2">
           <DataTable
+            framed
             title={t("stockAlert")}
             rows={loaded ? alerts : []}
             paginated={false}
@@ -246,6 +247,7 @@ export function DashboardView() {
           />
         </div>
         <DataTable
+          framed
           title={t("top5SellingProducts")}
           rows={report.topProducts}
           paginated={false}
@@ -289,6 +291,7 @@ export function DashboardView() {
       </div>
 
       <DataTable
+        framed
         title={t("recentSales")}
         rows={report.recentSales}
         paginated={false}

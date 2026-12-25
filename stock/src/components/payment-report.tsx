@@ -206,7 +206,6 @@ export function PaymentReport({ reportId }: { reportId: PaymentReportId }) {
         </label>
       </FilterDrawer>
       <DataTable
-        title={title}
         rows={loading ? [] : rows}
         minWidth={720}
         getRowId={(row) => row.id}

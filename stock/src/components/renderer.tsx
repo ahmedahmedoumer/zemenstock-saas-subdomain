@@ -1,8 +1,9 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useEffect, useMemo, type ReactNode } from "react";
+import { Suspense, useEffect, useMemo, ViewTransition, type ReactNode } from "react";
 import { AppAlerts } from "@/components/app-alerts";
+import { AutoHeading } from "@/components/page-heading";
 import { PortalSkeleton } from "@/components/portal-skeleton";
 import { ResponsiveTables } from "@/components/responsive-tables";
 import { AssistantButton } from "@/components/shell/assistant-button";
@@ -36,17 +37,22 @@ export function Renderer({ children }: { children: ReactNode }) {
       <div className="flex min-h-0 flex-1">
         <Sidebar items={items} />
         <div className="flex min-w-0 flex-1 flex-col">
-          <main className="page-frame min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-4 pb-24 md:p-6">
+          <ViewTransition default="none" update="page">
+          <main className="page-frame min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-4 pb-24 md:px-8 md:py-7">
             <PageGuard>
               <ResponsiveTables>
+                <Suspense fallback={null}>
+                  <AutoHeading />
+                </Suspense>
                 <div key={pathname} className="page-enter">
                   <PageBoundary>{children}</PageBoundary>
                 </div>
               </ResponsiveTables>
             </PageGuard>
-            <Footer className="mt-8 flex flex-wrap md:hidden" />
+            <Footer className="mt-8 flex-wrap md:hidden" />
           </main>
-          <Footer className="hidden h-11 border-t border-border bg-card px-6 md:flex" />
+          </ViewTransition>
+          <Footer className="mx-8 max-md:hidden" />
         </div>
       </div>
       {access.ready && access.inPackage("ai") ? <AssistantButton /> : null}

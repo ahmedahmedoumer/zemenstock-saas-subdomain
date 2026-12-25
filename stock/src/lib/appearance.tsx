@@ -7,6 +7,7 @@ import { builtinCatalogs } from "@/lib/builtin-catalog";
 import { CopyKey, Language, translate } from "@/lib/i18n";
 import { i18nService } from "@/lib/i18n-service";
 import { defaultSystemSettings, readSystemSettings, settingsEvent, type SystemSettings } from "@/lib/preferences";
+import { contrast } from "@/lib/contrast";
 
 const languageKey = "zemen-language";
 const colorModeKey = "zemen-color-mode";
@@ -153,8 +154,11 @@ function AppearanceEffects({ store }: { store: AppearanceStore }) {
   useEffect(() => {
     const root = document.documentElement;
     root.style.setProperty("--theme", settings.theme);
-    root.style.setProperty("--sidebar-bg", resolvedTheme === "dark" ? "#12151c" : settings.sidebarBg);
-    root.style.setProperty("--sidebar-text", resolvedTheme === "dark" ? "#d7dbe7" : settings.sidebarText);
+    const side = resolvedTheme === "dark" ? { bg: "#12151c", text: "#d7dbe7" } : { bg: settings.sidebarBg, text: settings.sidebarText };
+    root.style.setProperty("--sidebar-bg", side.bg);
+    root.style.setProperty("--sidebar-text", side.text);
+    // The open tab takes the theme color, unless that would be hard to read on the color chosen for the sidebar.
+    root.style.setProperty("--side-active", contrast(settings.theme, side.bg) >= 4 ? settings.theme : side.text);
     root.dataset.font = settings.font;
     root.lang = language === "am" ? "am" : language;
     root.dataset.lang = language;
@@ -162,7 +166,7 @@ function AppearanceEffects({ store }: { store: AppearanceStore }) {
       root.style.setProperty("--background", "#0e1016");
       root.style.setProperty("--foreground", "#e8ecf4");
     } else {
-      root.style.setProperty("--background", "#f6f7fb");
+      root.style.setProperty("--background", "#ffffff");
       root.style.setProperty("--foreground", "#30323d");
     }
   }, [language, resolvedTheme, settings]);

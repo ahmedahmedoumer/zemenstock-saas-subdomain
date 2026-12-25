@@ -41,7 +41,7 @@ export function ReturnDetail({ kind, id }: { kind: ReturnKind; id: string }) {
 
   return (
     <div className="space-y-4">
-      <section className="rounded-2xl border border-[#eef0f6] bg-white p-4 sm:p-6">
+      <section className="panel">
         <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <p className="text-sm text-zinc-400">{sale ? t("saleReturnLower") : t("purchaseReturnLower")}</p>

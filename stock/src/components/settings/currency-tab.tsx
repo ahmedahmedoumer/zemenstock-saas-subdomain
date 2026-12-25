@@ -25,7 +25,7 @@ export function CurrencyTab() {
   return (
     <div className="space-y-4">
       <form
-        className="grid gap-2 rounded-lg border border-[#ececec] bg-white p-4 sm:grid-cols-4"
+        className="panel grid gap-3 sm:grid-cols-[repeat(3,minmax(0,18rem))_auto] sm:justify-start"
         onSubmit={(event) => {
           event.preventDefault();
           if (!code.trim() || !name.trim() || !symbol.trim()) return;
@@ -40,13 +40,12 @@ export function CurrencyTab() {
         <input value={name} onChange={(event) => useCurrencies.setState({ name: event.target.value })} placeholder={t("name")} className={fieldClass} />
         <input value={symbol} onChange={(event) => useCurrencies.setState({ symbol: event.target.value })} placeholder={t("symbol")} className={fieldClass} />
         {access.can("currency", "create") ? (
-          <button type="submit" className="rounded-md bg-[var(--theme)] text-sm text-white">
+          <button type="submit" className="rounded-md h-10 bg-[var(--theme)] px-5 text-sm text-white">
             {t("addCurrency")}
           </button>
         ) : null}
       </form>
       <DataTable
-        title={t("currencies")}
         rows={rows}
         minWidth={480}
         getRowId={(row) => row.id}
