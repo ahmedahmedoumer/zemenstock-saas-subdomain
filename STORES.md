@@ -13,8 +13,10 @@ link to the website, so the website has to be live with the new pages first.
 
 ## 1. Before you start
 
-- [ ] **Decide the Android name for good.** It is `com.fortixtech.zemenstock`, in `mobile/app.json`. Nobody sees it except in
-      the address of the store page, but it can never change after the first upload.
+- [ ] **Keep the Android name.** It is `com.zemenstocks.app`, in `mobile/app.json`, the name of the older Zemen Stock app
+      that is already on Google Play. This app is an update of it, so it needs the same upload key and a higher version
+      code than the last one there: `npx eas-cli@latest build:version:set --platform android`. The older app kept its
+      records in another database. Its users need an account here before they get the update.
 - [ ] **Have an inbox for support.** The new pages show `support@zemenstocks.com`. Create it, or put another address
       in `/var/www/zemenstocks/stock/.env` as `NEXT_PUBLIC_SUPPORT_EMAIL=` and release the website again.
 - [ ] **Read the privacy policy** and correct anything that is not true for your business. The text is in
