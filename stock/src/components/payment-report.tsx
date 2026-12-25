@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { DataTable, FilterIcon, ToolbarButton } from "@/components/data-table";
 import { ReportExports, ReportFilterBar } from "@/components/report-filters";
 import { FilterDrawer, drawerFieldClass } from "@/components/filter-drawer";
@@ -14,6 +14,7 @@ import { useAccess } from "@/lib/access";
 import { useAppearance } from "@/lib/appearance";
 import { errorText, usePeople, usePurchases, useReturns, useSales, useTransactions } from "@/lib/queries";
 import { useReportFilters } from "@/lib/report-range";
+import { usePageStore } from "@/lib/use-page-store";
 
 export const paymentReports = [
   { id: "pay-purchase", labelKey: "purchasePayments", source: "purchase", documentKey: "purchaseDoc", partyKey: "supplier" },
@@ -51,9 +52,11 @@ export function PaymentReport({ reportId }: { reportId: PaymentReportId }) {
   const report = paymentReports.find((item) => item.id === reportId) ?? paymentReports[0];
   const documentLabel = t(report.documentKey);
   const partyLabel = t(report.partyKey);
-  const [filterOpen, setFilterOpen] = useState(false);
-  const [draft, setDraft] = useState(emptyFilter);
-  const [applied, setApplied] = useState(emptyFilter);
+  const [{ filterOpen, draft, applied }, set] = usePageStore(() => ({
+    filterOpen: false,
+    draft: emptyFilter,
+    applied: emptyFilter,
+  }));
   const { from, to, warehouseId, ready } = useReportFilters();
   // The server filters payments by their own day and by the warehouse. A payment can be for an older
   // document, so the documents are read without dates.
@@ -148,20 +151,18 @@ export function PaymentReport({ reportId }: { reportId: PaymentReportId }) {
       <FilterDrawer
         open={filterOpen}
         title={t("filterPaymentReport")}
-        onClose={() => setFilterOpen(false)}
+        onClose={() => set({ filterOpen: false })}
         onFilter={() => {
-          setApplied(draft);
-          setFilterOpen(false);
+          set({ applied: draft, filterOpen: false });
         }}
         onReset={() => {
-          setDraft(emptyFilter);
-          setApplied(emptyFilter);
+          set({ draft: emptyFilter, applied: emptyFilter });
         }}
       >
         <SearchSelect
           label={partyLabel}
           value={draft.partyId}
-          onChange={(partyId) => setDraft({ ...draft, partyId, documentReference: "" })}
+          onChange={(partyId) => set({ draft: { ...draft, partyId, documentReference: "" } })}
           options={partyOptions.map((person) => ({ value: person.id, label: person.name }))}
           placeholder={partyLabel}
           emptyLabel={t("all")}
@@ -172,7 +173,7 @@ export function PaymentReport({ reportId }: { reportId: PaymentReportId }) {
           {t("paidBy")}
           <select
             value={draft.method}
-            onChange={(event) => setDraft({ ...draft, method: event.target.value as "" | PaymentMethod })}
+            onChange={(event) => set({ draft: { ...draft, method: event.target.value as "" | PaymentMethod } })}
             className={drawerFieldClass}
           >
             <option value="">{t("all")}</option>
@@ -184,7 +185,7 @@ export function PaymentReport({ reportId }: { reportId: PaymentReportId }) {
           {documentLabel} {t("referenceSuffix")}
           <select
             value={draft.documentReference}
-            onChange={(event) => setDraft({ ...draft, documentReference: event.target.value })}
+            onChange={(event) => set({ draft: { ...draft, documentReference: event.target.value } })}
             className={drawerFieldClass}
           >
             <option value="">{t("all")}</option>
@@ -199,7 +200,7 @@ export function PaymentReport({ reportId }: { reportId: PaymentReportId }) {
           {t("paymentReference")}
           <input
             value={draft.paymentReference}
-            onChange={(event) => setDraft({ ...draft, paymentReference: event.target.value })}
+            onChange={(event) => set({ draft: { ...draft, paymentReference: event.target.value } })}
             className={drawerFieldClass}
           />
         </label>
@@ -255,8 +256,7 @@ export function PaymentReport({ reportId }: { reportId: PaymentReportId }) {
             <ToolbarButton
               tone="blue"
               onClick={() => {
-                setDraft(applied);
-                setFilterOpen(true);
+                set({ draft: applied, filterOpen: true });
               }}
             >
               <FilterIcon /> {t("filter")}

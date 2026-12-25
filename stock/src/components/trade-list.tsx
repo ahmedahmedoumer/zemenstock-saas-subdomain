@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { BankPaymentFields, PayslipLink } from "@/components/bank-payment-fields";
 import { confirmAction } from "@/components/confirm-dialog";
 import { DataTable, RowMenu, ToolbarButton, ToolbarLink } from "@/components/data-table";
@@ -30,6 +30,9 @@ import {
 import { useAccess } from "@/lib/access";
 import { useAppearance } from "@/lib/appearance";
 import { errorText, queryKeys, useBanks, useInvalidate, usePeople, usePurchasesPage, useSalesPage, useWarehouses } from "@/lib/queries";
+import { usePageStore } from "@/lib/use-page-store";
+
+const emptyFilter = { reference: "", partyId: "", warehouseId: "", status: "" as "" | PaymentStatus };
 
 export function TradeList({
   kind,
@@ -52,12 +55,18 @@ export function TradeList({
   const base = purchase ? "purchases" : "sales";
   const noun = purchase ? t("purchases") : t("sales");
   const partyLabel = purchase ? t("supplier") : t("customer");
-  const [page, setPage] = useState(0);
-  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
-  const [filterOpen, setFilterOpen] = useState(false);
-  const emptyFilter = { reference: "", partyId: "", warehouseId: "", status: "" as "" | PaymentStatus };
-  const [draft, setDraft] = useState(emptyFilter);
-  const [applied, setApplied] = useState(emptyFilter);
+  const [{ page, pageSize, filterOpen, draft, applied, actionError, importOpen, importing, importResult, panel }, set] = usePageStore(() => ({
+    page: 0,
+    pageSize: DEFAULT_PAGE_SIZE,
+    filterOpen: false,
+    draft: emptyFilter,
+    applied: emptyFilter,
+    actionError: null as string | null,
+    importOpen: false,
+    importing: false,
+    importResult: null as ImportResult | null,
+    panel: null as { mode: "show" | "add"; document: Trade } | null,
+  }));
   const listParams = {
     page: page + 1,
     limit: pageSize,
@@ -84,15 +93,10 @@ export function TradeList({
   const total = documentsQuery.data?.total ?? 0;
   const banks = banksQuery.data ?? [];
   const loading = documentsQuery.isPending || banksQuery.isPending;
-  const [actionError, setActionError] = useState<string | null>(null);
   const error = actionError ?? errorText(documentsQuery.error, "Could not load records") ?? errorText(banksQuery.error, "Could not load records");
-  const [importOpen, setImportOpen] = useState(false);
-  const [importing, setImporting] = useState(false);
-  const [importResult, setImportResult] = useState<ImportResult | null>(null);
-  const [panel, setPanel] = useState<{ mode: "show" | "add"; document: Trade } | null>(null);
 
   function load() {
-    setActionError(null);
+    set({ actionError: null });
     void refresh();
   }
 
@@ -103,7 +107,7 @@ export function TradeList({
       else await deleteSale(document.id);
       await refresh();
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : t("somethingWrong"));
+      set({ actionError: cause instanceof Error ? cause.message : t("somethingWrong") });
     }
   }
 
@@ -120,26 +124,22 @@ export function TradeList({
       <FilterDrawer
         open={filterOpen}
         title={purchase ? t("filterPurchases") : t("filterSales")}
-        onClose={() => setFilterOpen(false)}
+        onClose={() => set({ filterOpen: false })}
         onFilter={() => {
-          setApplied(draft);
-          setPage(0);
-          setFilterOpen(false);
+          set({ applied: draft, page: 0, filterOpen: false });
         }}
         onReset={() => {
-          setDraft(emptyFilter);
-          setApplied(emptyFilter);
-          setPage(0);
+          set({ draft: emptyFilter, applied: emptyFilter, page: 0 });
         }}
       >
         <label className="block text-sm text-zinc-500">
           {t("reference")}
-          <input value={draft.reference} onChange={(event) => setDraft({ ...draft, reference: event.target.value })} className={drawerFieldClass} />
+          <input value={draft.reference} onChange={(event) => set({ draft: { ...draft, reference: event.target.value } })} className={drawerFieldClass} />
         </label>
         <SearchSelect
           label={partyLabel}
           value={draft.partyId}
-          onChange={(partyId) => setDraft({ ...draft, partyId })}
+          onChange={(partyId) => set({ draft: { ...draft, partyId } })}
           options={partyOptions}
           placeholder={purchase ? t("chooseSupplier") : t("chooseCustomer")}
           emptyLabel={t("all")}
@@ -150,7 +150,7 @@ export function TradeList({
           {t("warehouse")}
           <select
             value={draft.warehouseId}
-            onChange={(event) => setDraft({ ...draft, warehouseId: event.target.value })}
+            onChange={(event) => set({ draft: { ...draft, warehouseId: event.target.value } })}
             className={drawerFieldClass}
           >
             <option value="">{t("all")}</option>
@@ -163,7 +163,7 @@ export function TradeList({
         </label>
         <label className="block text-sm text-zinc-500">
           {t("paymentStatus")}
-          <select value={draft.status} onChange={(event) => setDraft({ ...draft, status: event.target.value as "" | PaymentStatus })} className={drawerFieldClass}>
+          <select value={draft.status} onChange={(event) => set({ draft: { ...draft, status: event.target.value as "" | PaymentStatus } })} className={drawerFieldClass}>
             <option value="">{t("all")}</option>
             <option value="paid">{t("paid")}</option>
             <option value="partial">{t("partial")}</option>
@@ -184,10 +184,9 @@ export function TradeList({
           page,
           pageSize,
           total,
-          onPageChange: setPage,
+          onPageChange: (page) => set({ page }),
           onPageSizeChange: (size) => {
-            setPageSize(size);
-            setPage(0);
+            set({ pageSize: size, page: 0 });
           },
         }}
         columns={[
@@ -295,8 +294,8 @@ export function TradeList({
                         },
                       ]
                     : []),
-                  ...(access.can(moduleId, "view") ? [{ label: t("showPayments"), onClick: () => setPanel({ mode: "show", document }) }] : []),
-                  ...(document.due > 0 && access.can(moduleId, "edit") ? [{ label: t("createPayment"), onClick: () => setPanel({ mode: "add", document }) }] : []),
+                  ...(access.can(moduleId, "view") ? [{ label: t("showPayments"), onClick: () => set({ panel: { mode: "show", document } }) }] : []),
+                  ...(document.due > 0 && access.can(moduleId, "edit") ? [{ label: t("createPayment"), onClick: () => set({ panel: { mode: "add", document } }) }] : []),
                   { label: t("downloadPdf"), onClick: () => downloadDocument(document, noun, t) },
                   { label: t("sendOnEmail"), onClick: () => sendDocument(document, noun) },
                   ...(access.can(moduleId, "delete") ? [{ label: `${t("delete")} ${noun}`, danger: true, onClick: () => onDelete(document) }] : []),
@@ -310,8 +309,7 @@ export function TradeList({
             <ToolbarButton
               tone="blue"
               onClick={() => {
-                setDraft(applied);
-                setFilterOpen(true);
+                set({ draft: applied, filterOpen: true });
               }}
             >
               <FilterIcon /> {t("filter")}
@@ -326,8 +324,7 @@ export function TradeList({
               <ToolbarButton
                 tone="blueSolid"
                 onClick={() => {
-                  setImportResult(null);
-                  setImportOpen(true);
+                  set({ importResult: null, importOpen: true });
                 }}
               >
                 {purchase ? t("importPurchases") : t("importSales")}
@@ -349,19 +346,16 @@ export function TradeList({
         sampleCsv={purchase ? purchaseSample : saleSample}
         pending={importing}
         result={importResult}
-        onClose={() => setImportOpen(false)}
+        onClose={() => set({ importOpen: false })}
         onImport={(file) => {
-          setImporting(true);
-          setActionError(null);
+          set({ importing: true, actionError: null });
           (purchase ? importPurchases(file) : importSales(file))
             .then((result) => {
-              setImportResult(result);
-              setImporting(false);
+              set({ importResult: result, importing: false });
               load();
             })
             .catch((cause: unknown) => {
-              setActionError(cause instanceof Error ? cause.message : t("couldNotImport"));
-              setImporting(false);
+              set({ actionError: cause instanceof Error ? cause.message : t("couldNotImport"), importing: false });
             });
         }}
       />
@@ -371,10 +365,10 @@ export function TradeList({
           mode={panel.mode}
           document={panel.document}
           banks={banks}
-          onClose={() => setPanel(null)}
+          onClose={() => set({ panel: null })}
           onSaved={() => {
             void refresh();
-            setPanel(null);
+            set({ panel: null });
           }}
         />
       ) : null}
@@ -398,38 +392,38 @@ function PaymentDialog({
   onSaved: (document: Trade) => void;
 }) {
   const { t } = useAppearance();
-  const [payments, setPayments] = useState<LedgerTransaction[]>([]);
-  const [method, setMethod] = useState<PaymentMethod>("cash");
-  const [bankId, setBankId] = useState(banks[0]?.id ?? "");
-  const [amount, setAmount] = useState(document.due);
-  const [payslip, setPayslip] = useState<File | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
+  const [{ payments, method, bankId, amount, payslip, error, pending }, set] = usePageStore(() => ({
+    payments: [] as LedgerTransaction[],
+    method: "cash" as PaymentMethod,
+    bankId: banks[0]?.id ?? "",
+    amount: document.due,
+    payslip: null as File | null,
+    error: null as string | null,
+    pending: false,
+  }));
 
   useEffect(() => {
     let active = true;
     (purchase ? getPurchasePayments(document.id) : getSalePayments(document.id))
       .then((rows) => {
-        if (active) setPayments(rows);
+        if (active) set({ payments: rows });
       })
       .catch((cause: unknown) => {
-        if (active) setError(cause instanceof Error ? cause.message : t("couldNotLoadPayments"));
+        if (active) set({ error: cause instanceof Error ? cause.message : t("couldNotLoadPayments") });
       });
     return () => {
       active = false;
     };
-  }, [document.id, purchase, t]);
+  }, [document.id, purchase, t, set]);
 
   async function savePayment() {
-    setPending(true);
-    setError(null);
+    set({ pending: true, error: null });
     try {
       const body = await withPayslip(method, payslip, { amount, paymentMethod: method, bankId: method === "bank" ? bankId : null });
       const updated = purchase ? await addPurchasePayment(document.id, body) : await addSalePayment(document.id, body);
       onSaved(updated);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t("couldNotAddPayment"));
-      setPending(false);
+      set({ error: cause instanceof Error ? cause.message : t("couldNotAddPayment"), pending: false });
     }
   }
 
@@ -494,7 +488,7 @@ function PaymentDialog({
                 step="0.01"
                 max={document.due}
                 value={amount}
-                onChange={(event) => setAmount(Number(event.target.value))}
+                onChange={(event) => set({ amount: Number(event.target.value) })}
                 className="mt-1 h-10 w-full rounded-md border border-[#e6e6e6] px-3"
               />
             </label>
@@ -502,7 +496,7 @@ function PaymentDialog({
               {t("method")}
               <select
                 value={method}
-                onChange={(event) => setMethod(event.target.value as PaymentMethod)}
+                onChange={(event) => set({ method: event.target.value as PaymentMethod })}
                 className="mt-1 h-10 w-full rounded-md border border-[#e6e6e6] px-3"
               >
                 <option value="cash">{t("cash")}</option>
@@ -511,7 +505,7 @@ function PaymentDialog({
             </label>
             {method === "bank" ? (
               <div className="sm:col-span-3">
-                <BankPaymentFields banks={banks} bankId={bankId} onBankId={setBankId} onFile={setPayslip} />
+                <BankPaymentFields banks={banks} bankId={bankId} onBankId={(bankId) => set({ bankId })} onFile={(payslip) => set({ payslip })} />
               </div>
             ) : null}
             <div className="sm:col-span-3">

@@ -1,31 +1,34 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { DataTable } from "@/components/data-table";
 import { NotAuthorized, useAccess } from "@/lib/access";
 import { useAppearance } from "@/lib/appearance";
 import { Product, getProduct, imageSrc, money, productImages } from "@/lib/api";
+import { usePageStore } from "@/lib/use-page-store";
 
 export function ProductDetail({ id }: { id: string }) {
   const { t } = useAppearance();
   const access = useAccess();
-  const [product, setProduct] = useState<Product | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [{ product, error }, set] = usePageStore(() => ({
+    product: null as Product | null,
+    error: null as string | null,
+  }));
 
   useEffect(() => {
     let active = true;
     getProduct(id)
       .then((row) => {
-        if (active) setProduct(row);
+        if (active) set({ product: row });
       })
       .catch((cause: unknown) => {
-        if (active) setError(cause instanceof Error ? cause.message : t("couldNotLoadThisProduct"));
+        if (active) set({ error: cause instanceof Error ? cause.message : t("couldNotLoadThisProduct") });
       });
     return () => {
       active = false;
     };
-  }, [id]);
+  }, [id, set]);
 
   if (error) return <p className="text-sm text-rose-500">{error}</p>;
   if (!product || !access.ready) return <p className="text-sm text-zinc-400">{t("loadingProduct")}</p>;

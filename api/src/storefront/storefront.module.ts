@@ -35,6 +35,7 @@ import {
   StoreWishlist,
 } from './entities.js';
 import { OptionalCustomerGuard, StoreAdminGuard, StoreAuthService, StoreCustomerGuard } from './guards.js';
+import { ProductOptionsController } from './product-options.controller.js';
 import { StorefrontAdminController } from './storefront-admin.controller.js';
 import { StorefrontController } from './storefront.controller.js';
 
@@ -67,7 +68,7 @@ const entities = [
 
 @Module({
   imports: [TypeOrmModule.forFeature(entities), SalesModule],
-  controllers: [StorefrontController, StorefrontAdminController, AdewireController],
+  controllers: [ProductOptionsController, StorefrontController, StorefrontAdminController, AdewireController],
   providers: [
     CatalogService,
     CartService,

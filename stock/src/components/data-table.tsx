@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { useEffect, useMemo, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -12,6 +12,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useAppearance } from "@/lib/appearance";
+import { usePageStore } from "@/lib/use-page-store";
 
 /** How a column appears in the narrow list card. Desktop tables still show every column. */
 export type CardRole = "title" | "detail" | "value" | "action" | "badge" | "hide";
@@ -101,11 +102,13 @@ export function DataTable<T>({
   serverPagination?: ServerPagination;
 }) {
   const { t } = useAppearance();
-  const [query, setQuery] = useState("");
-  const [sort, setSort] = useState<{ id: string; direction: "asc" | "desc" } | null>(null);
-  const [pageSize, setPageSize] = useState(10);
-  const [page, setPage] = useState(0);
-  const [selected, setSelected] = useState<string[]>([]);
+  const [{ query, sort, pageSize, page, selected }, set] = usePageStore(() => ({
+    query: "",
+    sort: null as { id: string; direction: "asc" | "desc" } | null,
+    pageSize: 10,
+    page: 0,
+    selected: [] as string[],
+  }));
   const server = Boolean(serverPagination);
   const activePageSize = serverPagination?.pageSize ?? pageSize;
   const resolvedSearchPlaceholder = searchPlaceholder ?? t("searchThisTable");
@@ -129,8 +132,8 @@ export function DataTable<T>({
   }, [columns, query, rows, searchText, searchable, sort, server]);
 
   useEffect(() => {
-    if (!server) setPage(0);
-  }, [query, pageSize, rows, server]);
+    if (!server) set({ page: 0 });
+  }, [query, pageSize, rows, server, set]);
 
   const rowTotal = serverPagination?.total ?? filtered.length;
   const pageCount = Math.max(1, Math.ceil(rowTotal / activePageSize));
@@ -147,33 +150,29 @@ export function DataTable<T>({
 
   function goPage(next: number) {
     if (serverPagination) serverPagination.onPageChange(next);
-    else setPage(next);
+    else set({ page: next });
   }
 
   function changePageSize(next: number) {
     if (serverPagination) serverPagination.onPageSizeChange(next);
-    else setPageSize(next);
+    else set({ pageSize: next });
   }
 
   function toggleSort(id: string) {
-    setSort((current) => {
-      if (current?.id !== id) return { id, direction: "asc" };
-      return { id, direction: current.direction === "asc" ? "desc" : "asc" };
+    set(({ sort: current }) => {
+      if (current?.id !== id) return { sort: { id, direction: "asc" } };
+      return { sort: { id, direction: current.direction === "asc" ? "desc" : "asc" } };
     });
   }
 
   function toggleAll() {
-    setSelected((current) =>
-      allSelected
+    set(({ selected: current }) => ({ selected: allSelected
         ? current.filter((id) => !visibleIds.includes(id))
-        : [...new Set([...current, ...visibleIds])],
-    );
+        : [...new Set([...current, ...visibleIds])] }));
   }
 
   function toggleOne(id: string) {
-    setSelected((current) =>
-      current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
-    );
+    set(({ selected: current }) => ({ selected: current.includes(id) ? current.filter((item) => item !== id) : [...current, id] }));
   }
 
   return (
@@ -191,7 +190,7 @@ export function DataTable<T>({
               </span>
               <Input
                 value={query}
-                onChange={(event) => setQuery(event.target.value)}
+                onChange={(event) => set({ query: event.target.value })}
                 onKeyDown={(event) => {
                   if (event.key === "Enter") event.preventDefault();
                 }}

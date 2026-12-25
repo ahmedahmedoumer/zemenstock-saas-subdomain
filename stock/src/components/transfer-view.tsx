@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, type ReactNode } from "react";
 import { CloseIcon, DataTable, ToolbarButton } from "@/components/data-table";
 import { FilterDrawer, drawerFieldClass } from "@/components/filter-drawer";
 import {
@@ -21,17 +21,22 @@ import {
 import { useAccess } from "@/lib/access";
 import { useAppearance } from "@/lib/appearance";
 import { cachedWarehouses, cachedCompanySettings, errorText, queryKeys, useInvalidate, usePeople, useTransfers, useWarehouses } from "@/lib/queries";
+import { usePageStore } from "@/lib/use-page-store";
 
 type DraftLine = { productId: string; name: string; code: string; unitCost: number; qty: number; discount: number; tax: number };
+
+const emptyTransferFilter = { warehouseId: "", status: "" as "" | StockTransfer["status"], from: "", to: "" };
 
 export function TransferView() {
   const access = useAccess();
   const { t } = useAppearance();
   const router = useRouter();
-  const [filterOpen, setFilterOpen] = useState(false);
-  const emptyTransferFilter = { warehouseId: "", status: "" as "" | StockTransfer["status"], from: "", to: "" };
-  const [draft, setDraft] = useState(emptyTransferFilter);
-  const [applied, setApplied] = useState(emptyTransferFilter);
+  const [{ filterOpen, draft, applied, actionError }, set] = usePageStore(() => ({
+    filterOpen: false,
+    draft: emptyTransferFilter,
+    applied: emptyTransferFilter,
+    actionError: null as string | null,
+  }));
   const transfersQuery = useTransfers(true, {
     warehouseId: applied.warehouseId || undefined,
     status: applied.status || undefined,
@@ -49,7 +54,6 @@ export function TransferView() {
     }),
   );
   const users = usersQuery.data ?? [];
-  const [actionError, setActionError] = useState<string | null>(null);
   const error =
     actionError ??
     errorText(transfersQuery.error, t("couldNotLoadRecords")) ??
@@ -62,21 +66,19 @@ export function TransferView() {
       <FilterDrawer
         open={filterOpen}
         title={t("filterTransfers")}
-        onClose={() => setFilterOpen(false)}
+        onClose={() => set({ filterOpen: false })}
         onFilter={() => {
-          setApplied(draft);
-          setFilterOpen(false);
+          set({ applied: draft, filterOpen: false });
         }}
         onReset={() => {
-          setDraft(emptyTransferFilter);
-          setApplied(emptyTransferFilter);
+          set({ draft: emptyTransferFilter, applied: emptyTransferFilter });
         }}
       >
         <label className="block text-sm text-zinc-500">
           {t("warehouse")}
           <select
             value={draft.warehouseId}
-            onChange={(event) => setDraft({ ...draft, warehouseId: event.target.value })}
+            onChange={(event) => set({ draft: { ...draft, warehouseId: event.target.value } })}
             className={drawerFieldClass}
           >
             <option value="">{t("all")}</option>
@@ -91,7 +93,7 @@ export function TransferView() {
           {t("status")}
           <select
             value={draft.status}
-            onChange={(event) => setDraft({ ...draft, status: event.target.value as "" | StockTransfer["status"] })}
+            onChange={(event) => set({ draft: { ...draft, status: event.target.value as "" | StockTransfer["status"] } })}
             className={drawerFieldClass}
           >
             <option value="">{t("all")}</option>
@@ -102,11 +104,11 @@ export function TransferView() {
         </label>
         <label className="block text-sm text-zinc-500">
           {t("fromDate")}
-          <input type="date" value={draft.from} onChange={(event) => setDraft({ ...draft, from: event.target.value })} className={drawerFieldClass} />
+          <input type="date" value={draft.from} onChange={(event) => set({ draft: { ...draft, from: event.target.value } })} className={drawerFieldClass} />
         </label>
         <label className="block text-sm text-zinc-500">
           {t("toDate")}
-          <input type="date" value={draft.to} onChange={(event) => setDraft({ ...draft, to: event.target.value })} className={drawerFieldClass} />
+          <input type="date" value={draft.to} onChange={(event) => set({ draft: { ...draft, to: event.target.value } })} className={drawerFieldClass} />
         </label>
       </FilterDrawer>
       <DataTable
@@ -179,7 +181,7 @@ export function TransferView() {
                       (user.allWarehouses || user.warehouseIds?.includes(transfer.toWarehouseId) || user.warehouseId === transfer.toWarehouseId),
                   )}
                   onDone={() => void refresh()}
-                  onError={setActionError}
+                  onError={(actionError) => set({ actionError })}
                 />
               ) : (
                 "—"
@@ -191,8 +193,7 @@ export function TransferView() {
             <ToolbarButton
               tone="blue"
               onClick={() => {
-                setDraft(applied);
-                setFilterOpen(true);
+                set({ draft: applied, filterOpen: true });
               }}
             >
               <FilterIcon /> {t("filter")}
@@ -227,9 +228,9 @@ function Decision({
   onError: (message: string) => void;
 }) {
   const { t } = useAppearance();
-  const [userId, setUserId] = useState(
-    transfer.receiverId && users.some((user) => user.id === transfer.receiverId) ? transfer.receiverId : users[0]?.id ?? "",
-  );
+  const [{ userId }, set] = usePageStore(() => ({
+    userId: transfer.receiverId && users.some((user) => user.id === transfer.receiverId) ? transfer.receiverId : users[0]?.id ?? "",
+  }));
 
   async function decide(status: "approved" | "rejected") {
     if (!userId) {
@@ -250,7 +251,7 @@ function Decision({
 
   return (
     <span className="flex w-full min-w-0 flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
-      <select value={userId} onChange={(event) => setUserId(event.target.value)} className="h-9 w-full min-w-0 rounded-md border border-[#e6e6e6] bg-white px-2 sm:w-auto">
+      <select value={userId} onChange={(event) => set({ userId: event.target.value })} className="h-9 w-full min-w-0 rounded-md border border-[#e6e6e6] bg-white px-2 sm:w-auto">
         {users.map((user) => (
           <option key={user.id} value={user.id}>
             {user.name}
@@ -274,63 +275,64 @@ export function TransferForm() {
   const usersQuery = usePeople("user");
   const users = usersQuery.data ?? [];
   const draft = useSearchParams().get("draft") ?? "new";
-  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [reference, setReference] = useState("");
-  const [fromId, setFromId] = useState("");
-  const [toId, setToId] = useState("");
-  const [receiverId, setReceiverId] = useState("");
-  const [notes, setNotes] = useState("");
-  const [date, setDate] = useState(todayInput);
-  const [orderTax, setOrderTax] = useState(0);
-  const [discount, setDiscount] = useState(0);
-  const [shipping, setShipping] = useState(0);
-  const [charges, setCharges] = useState(true);
-  const [query, setQuery] = useState("");
-  const [lines, setLines] = useState<DraftLine[]>([]);
-  const [message, setMessage] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
-  const [ready, setReady] = useState(false);
+  const [
+    { warehouses, products, reference, fromId, toId, receiverId, notes, date, orderTax, discount, shipping, charges, query, lines, message, pending, ready },
+    set,
+  ] = usePageStore(() => ({
+    warehouses: [] as Warehouse[],
+    products: [] as Product[],
+    reference: "",
+    fromId: "",
+    toId: "",
+    receiverId: "",
+    notes: "",
+    date: todayInput(),
+    orderTax: 0,
+    discount: 0,
+    shipping: 0,
+    charges: true,
+    query: "",
+    lines: [] as DraftLine[],
+    message: null as string | null,
+    pending: false,
+    ready: false,
+  }));
 
   useEffect(() => {
     let active = true;
-    setQuery("");
-    setLines([]);
-    setMessage(null);
-    setPending(false);
-    setReady(false);
+    set({ query: "", lines: [], message: null, pending: false, ready: false });
     Promise.all([cachedWarehouses(), getProducts(), nextTransferReference(), cachedCompanySettings().catch(() => null)])
       .then(([warehouseRows, productRows, next, company]) => {
         if (!active) return;
-        setWarehouses(warehouseRows);
-        setProducts(productRows);
-        setCharges(company?.taxDiscountEnabled !== false);
-        setFromId(warehouseRows.find((warehouse) => warehouse.id === company?.defaultWarehouseId)?.id ?? "");
-        setToId("");
-        setReceiverId("");
-        setReference(next.reference);
-        setReady(true);
+        set({
+          warehouses: warehouseRows,
+          products: productRows,
+          charges: company?.taxDiscountEnabled !== false,
+          fromId: warehouseRows.find((warehouse) => warehouse.id === company?.defaultWarehouseId)?.id ?? "",
+          toId: "",
+          receiverId: "",
+          reference: next.reference,
+          ready: true,
+        });
       })
       .catch((cause: unknown) => {
-        if (active) setMessage(cause instanceof Error ? cause.message : t("couldNotLoadTransferForm"));
+        if (active) set({ message: cause instanceof Error ? cause.message : t("couldNotLoadTransferForm") });
       });
     return () => {
       active = false;
     };
-  }, [draft]);
+  }, [draft, set]);
 
   useEffect(() => {
-    setLines((current) =>
-      current.flatMap((line) => {
+    set(({ lines: current }) => ({ lines: current.flatMap((line) => {
         const product = products.find((item) => item.id === line.productId);
         const onHand = product?.stocks.find((stock) => stock.warehouseId === fromId)?.qty ?? 0;
         if (!product || onHand <= 0) return [];
         const qty = Math.min(line.qty, onHand);
         const amounts = lineAmounts(product, qty, line.unitCost, charges);
         return [{ ...line, qty, discount: amounts.discount, tax: amounts.tax }];
-      }),
-    );
-  }, [charges, fromId, products]);
+      }) }));
+  }, [charges, fromId, products, set]);
 
   const receivers = useMemo(
     () => users.filter((user) => user.allWarehouses || user.warehouseIds?.includes(toId) || user.warehouseId === toId),
@@ -338,8 +340,8 @@ export function TransferForm() {
   );
 
   useEffect(() => {
-    setReceiverId((current) => (receivers.some((user) => user.id === current) ? current : ""));
-  }, [receivers]);
+    set(({ receiverId: current }) => ({ receiverId: receivers.some((user) => user.id === current) ? current : "" }));
+  }, [receivers, set]);
 
   const matches = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -356,40 +358,40 @@ export function TransferForm() {
   function addProduct(product: Product) {
     const onHand = available(product);
     if (onHand <= 0) {
-      setMessage(t("productNoQtySource").replace("{name}", product.name));
+      set({ message: t("productNoQtySource").replace("{name}", product.name) });
       return;
     }
     if (lines.some((line) => line.productId === product.id)) {
-      setMessage(t("productAlreadyOnTransfer").replace("{name}", product.name));
+      set({ message: t("productAlreadyOnTransfer").replace("{name}", product.name) });
       return;
     }
-    setMessage(null);
+    set({ message: null });
     const amounts = lineAmounts(product, 1, product.cost, charges);
-    setLines((current) => [
+    set(({ lines: current }) => ({ lines: [
       ...current,
       { productId: product.id, name: product.name, code: product.code, unitCost: product.cost, qty: 1, discount: amounts.discount, tax: amounts.tax },
-    ]);
-    setQuery("");
+    ] }));
+    set({ query: "" });
   }
 
   async function save() {
     if (!fromId || !toId) {
-      setMessage(t("chooseSourceDestWarehouses"));
+      set({ message: t("chooseSourceDestWarehouses") });
       return;
     }
     if (fromId === toId) {
-      setMessage(t("chooseDifferentWarehouses"));
+      set({ message: t("chooseDifferentWarehouses") });
       return;
     }
     if (!lines.length) {
-      setMessage(t("addAtLeastOneProduct"));
+      set({ message: t("addAtLeastOneProduct") });
       return;
     }
     if (!receivers.some((user) => user.id === receiverId)) {
-      setMessage(t("chooseReceiver"));
+      set({ message: t("chooseReceiver") });
       return;
     }
-    setPending(true);
+    set({ pending: true });
     try {
       await createTransfer({
         fromWarehouseId: fromId,
@@ -410,8 +412,7 @@ export function TransferForm() {
       });
       router.push("/transfer");
     } catch (cause) {
-      setMessage(cause instanceof Error ? cause.message : t("couldNotCreateTransfer"));
-      setPending(false);
+      set({ message: cause instanceof Error ? cause.message : t("couldNotCreateTransfer"), pending: false });
     }
   }
 
@@ -446,11 +447,11 @@ export function TransferForm() {
       <div className="grid gap-4 lg:grid-cols-3">
         <label className="block">
           <FormLabel required>{t("date")}</FormLabel>
-          <input type="date" value={date} onChange={(event) => setDate(event.target.value)} required className={inputClass} />
+          <input type="date" value={date} onChange={(event) => set({ date: event.target.value })} required className={inputClass} />
         </label>
         <label className="block">
           <FormLabel required>{t("fromWarehouse")}</FormLabel>
-          <select value={fromId} onChange={(event) => setFromId(event.target.value)} className={inputClass}>
+          <select value={fromId} onChange={(event) => set({ fromId: event.target.value })} className={inputClass}>
             <option value="" disabled>
               {t("chooseWarehouse")}
             </option>
@@ -463,7 +464,7 @@ export function TransferForm() {
         </label>
         <label className="block">
           <FormLabel required>{t("toWarehouse")}</FormLabel>
-          <select value={toId} onChange={(event) => setToId(event.target.value)} className={inputClass}>
+          <select value={toId} onChange={(event) => set({ toId: event.target.value })} className={inputClass}>
             <option value="" disabled>
               {t("chooseWarehouse")}
             </option>
@@ -477,7 +478,7 @@ export function TransferForm() {
       </div>
       <label className="mt-4 block">
         <FormLabel required>{t("receiver")}</FormLabel>
-        <UserSearch users={receivers} value={receiverId} onChange={setReceiverId} />
+        <UserSearch users={receivers} value={receiverId} onChange={(receiverId) => set({ receiverId })} />
         {toId && !receivers.length ? <p className="mt-1 text-sm text-rose-500">{t("noUserAssignedWarehouseFull")}</p> : null}
       </label>
       <div className="relative mt-5">
@@ -489,7 +490,7 @@ export function TransferForm() {
           </svg>
           <input
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => set({ query: event.target.value })}
             placeholder={t("scanSearchProduct")}
             className="h-full w-full bg-transparent text-sm outline-none placeholder:text-zinc-400"
           />
@@ -594,7 +595,7 @@ export function TransferForm() {
                       <button
                         type="button"
                         aria-label={t("remove")}
-                        onClick={() => setLines((current) => current.filter((item) => item.productId !== line.productId))}
+                        onClick={() => set(({ lines: current }) => ({ lines: current.filter((item) => item.productId !== line.productId) }))}
                         className="text-zinc-400 hover:text-rose-500"
                       >
                         <CloseIcon />
@@ -634,9 +635,9 @@ export function TransferForm() {
         </table>
       </div>
       <div className="mt-5 grid gap-4 lg:grid-cols-3">
-        {charges ? <SuffixField label={t("orderTax")} value={orderTax} suffix="%" onChange={setOrderTax} /> : null}
-        {charges ? <SuffixField label={t("discount")} value={discount} suffix="$" onChange={setDiscount} /> : null}
-        <SuffixField label={t("shipping")} value={shipping} suffix="$" onChange={setShipping} />
+        {charges ? <SuffixField label={t("orderTax")} value={orderTax} suffix="%" onChange={(orderTax) => set({ orderTax })} /> : null}
+        {charges ? <SuffixField label={t("discount")} value={discount} suffix="$" onChange={(discount) => set({ discount })} /> : null}
+        <SuffixField label={t("shipping")} value={shipping} suffix="$" onChange={(shipping) => set({ shipping })} />
       </div>
       <label className="mt-4 block max-w-sm">
         <FormLabel required>{t("status")}</FormLabel>
@@ -649,7 +650,7 @@ export function TransferForm() {
         <FormLabel>{t("note")}</FormLabel>
         <textarea
           value={notes}
-          onChange={(event) => setNotes(event.target.value)}
+          onChange={(event) => set({ notes: event.target.value })}
           rows={4}
           placeholder={t("aFewWords")}
           className="w-full rounded-md border border-[#e4e6ee] bg-[#f7f8fb] px-3 py-2 text-sm outline-none focus:border-[var(--theme)]"
@@ -664,8 +665,7 @@ export function TransferForm() {
   );
 
   function updateLine(productId: string, patch: Partial<DraftLine>, reprice = false) {
-    setLines((current) =>
-      current.map((item) => {
+    set(({ lines: current }) => ({ lines: current.map((item) => {
         if (item.productId !== productId) return item;
         const next = { ...item, ...patch };
         if (!reprice) return next;
@@ -673,8 +673,7 @@ export function TransferForm() {
         if (!product) return next;
         const amounts = lineAmounts(product, next.qty, next.unitCost, charges);
         return { ...next, discount: amounts.discount, tax: amounts.tax };
-      }),
-    );
+      }) }));
   }
 }
 
@@ -742,8 +741,10 @@ const fieldClass = "mt-1 h-10 w-full rounded-md border border-[#e6e6e6] bg-white
 function UserSearch({ users, value, onChange }: { users: Person[]; value: string; onChange: (id: string) => void }) {
   const { t } = useAppearance();
   const selected = users.find((user) => user.id === value);
-  const [query, setQuery] = useState("");
-  const [open, setOpen] = useState(false);
+  const [{ query, open }, set] = usePageStore(() => ({
+    query: "",
+    open: false,
+  }));
   const needle = query.trim().toLowerCase();
   const matches = users.filter((user) => {
     if (!needle) return true;
@@ -755,14 +756,12 @@ function UserSearch({ users, value, onChange }: { users: Person[]; value: string
       <input
         value={open ? query : selected ? `${selected.name}${selected.email ? ` · ${selected.email}` : ""}` : ""}
         onFocus={() => {
-          setQuery("");
-          setOpen(true);
+          set({ query: "", open: true });
         }}
         onChange={(event) => {
-          setQuery(event.target.value);
-          setOpen(true);
+          set({ query: event.target.value, open: true });
         }}
-        onBlur={() => window.setTimeout(() => setOpen(false), 150)}
+        onBlur={() => window.setTimeout(() => set({ open: false }), 150)}
         placeholder={users.length ? t("searchDestinationUser") : t("noUserAssignedWarehouse")}
         disabled={!users.length}
         className={fieldClass}
@@ -780,8 +779,7 @@ function UserSearch({ users, value, onChange }: { users: Person[]; value: string
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => {
                     onChange(user.id);
-                    setQuery("");
-                    setOpen(false);
+                    set({ query: "", open: false });
                   }}
                   className="flex w-full flex-col px-3 py-2 text-left text-sm hover:bg-[color-mix(in_srgb,var(--theme)_8%,white)]"
                 >

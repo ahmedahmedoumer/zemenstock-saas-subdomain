@@ -1,10 +1,10 @@
 "use client";
 
 import { History } from "lucide-react";
-import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useAppearance } from "@/lib/appearance";
 import { errorText, useAuditLogs } from "@/lib/queries";
+import { usePageStore } from "@/lib/use-page-store";
 
 const actions: Record<string, string> = {
   "user.created": "auditCreated",
@@ -19,8 +19,10 @@ const pageSize = 10;
 /** Who changed which account, and when. Read only when it is opened. */
 export function AccountHistory() {
   const { t, language } = useAppearance();
-  const [open, setOpen] = useState(false);
-  const [page, setPage] = useState(1);
+  const [{ open, page }, set] = usePageStore(() => ({
+    open: false,
+    page: 1,
+  }));
   const query = useAuditLogs(open, { page, limit: pageSize });
   const rows = query.data?.items ?? [];
   const pages = Math.max(1, Math.ceil((query.data?.total ?? 0) / pageSize));
@@ -31,7 +33,7 @@ export function AccountHistory() {
       <button
         type="button"
         aria-expanded={open}
-        onClick={() => setOpen(!open)}
+        onClick={() => set({ open: !open })}
         className="flex w-full items-center gap-2 px-4 py-3 text-left text-sm font-medium text-foreground transition-colors hover:bg-muted/60"
       >
         <History className="size-4 text-[var(--theme)]" /> {t("accountHistory")}
@@ -68,11 +70,11 @@ export function AccountHistory() {
           ) : null}
           {pages > 1 ? (
             <div className="flex items-center justify-end gap-2 border-t border-border p-3 text-sm text-muted-foreground">
-              <Button type="button" variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>
+              <Button type="button" variant="outline" size="sm" disabled={page <= 1} onClick={() => set({ page: page - 1 })}>
                 {t("prev")}
               </Button>
               {page} / {pages}
-              <Button type="button" variant="outline" size="sm" disabled={page >= pages} onClick={() => setPage(page + 1)}>
+              <Button type="button" variant="outline" size="sm" disabled={page >= pages} onClick={() => set({ page: page + 1 })}>
                 {t("next")}
               </Button>
             </div>

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 import {
   CartIcon,
   CartPlusIcon,
@@ -25,6 +25,7 @@ import { useAccess } from "@/lib/access";
 import { useAppearance } from "@/lib/appearance";
 import { presetRange } from "@/lib/report-range";
 import { errorText, useDashboard, useProducts, useWarehouses } from "@/lib/queries";
+import { usePageStore } from "@/lib/use-page-store";
 
 const pieColors = ["var(--theme)", "var(--blue)", "var(--green)", "#e39b2b", "var(--red)"];
 
@@ -55,14 +56,15 @@ export function DashboardView() {
   const { t } = useAppearance();
   const access = useAccess();
   const scope = access.dashboardScope();
-  const [warehouseId, setWarehouseId] = useState("");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  const [{ warehouseId, from, to }, set] = usePageStore(() => ({
+    warehouseId: "",
+    from: "",
+    to: "",
+  }));
   useEffect(() => {
     const range = presetRange("week");
-    setFrom(range.from);
-    setTo(range.to);
-  }, []);
+    set({ from: range.from, to: range.to });
+  }, [set]);
   const rangeError = from > to ? t("dateRangeStartInvalid") : null;
   const warehousesQuery = useWarehouses();
   const productsQuery = useProducts();
@@ -103,7 +105,7 @@ export function DashboardView() {
         <FilterSelect
           label={t("filterByWarehouse")}
           value={warehouseId}
-          onValueChange={setWarehouseId}
+          onValueChange={(warehouseId) => set({ warehouseId })}
           emptyLabel={t("allWarehousesOption")}
           placeholder={t("allWarehousesOption")}
           className="w-full lg:max-w-xs"
@@ -112,7 +114,7 @@ export function DashboardView() {
         <div className="flex w-full min-w-0 flex-col gap-2 sm:flex-row sm:items-end lg:max-w-xl">
           <div className="min-w-0 flex-1">
             <p className="mb-1 text-xs text-zinc-400 sm:text-sm">{t("filterByDate")}</p>
-            <DateRange from={from} to={to} onFrom={setFrom} onTo={setTo} />
+            <DateRange from={from} to={to} onFrom={(from) => set({ from })} onTo={(to) => set({ to })} />
           </div>
           <Button
             type="button"
@@ -120,9 +122,7 @@ export function DashboardView() {
             aria-label={t("resetFilters")}
             onClick={() => {
               const range = presetRange("week");
-              setWarehouseId("");
-              setFrom(range.from);
-              setTo(range.to);
+              set({ warehouseId: "", from: range.from, to: range.to });
             }}
             className="h-10 w-full shrink-0 bg-[var(--theme)] text-white hover:bg-[color-mix(in_srgb,var(--theme)_85%,black)] sm:w-10"
           >
@@ -376,9 +376,11 @@ function niceMax(value: number) {
 
 function WeekChart({ series }: { series: DashboardPoint[] }) {
   const { t } = useAppearance();
-  const [hover, setHover] = useState<number | null>(null);
-  const [salesOn, setSalesOn] = useState(true);
-  const [purchasesOn, setPurchasesOn] = useState(true);
+  const [{ hover, salesOn, purchasesOn }, set] = usePageStore(() => ({
+    hover: null as number | null,
+    salesOn: true,
+    purchasesOn: true,
+  }));
   const peak = Math.max(0, ...series.map((day) => Math.max(salesOn ? day.sales : 0, purchasesOn ? day.purchases : 0)));
   const chartMax = niceMax(peak);
   const ticks = [5, 4, 3, 2, 1, 0].map((step) => (chartMax * step) / 5);
@@ -390,8 +392,8 @@ function WeekChart({ series }: { series: DashboardPoint[] }) {
     <div>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
-          <SeriesToggle label={t("sales")} color="var(--theme)" pressed={salesOn} onClick={() => setSalesOn((value) => !value)} />
-          <SeriesToggle label={t("purchases")} color="var(--blue)" pressed={purchasesOn} onClick={() => setPurchasesOn((value) => !value)} />
+          <SeriesToggle label={t("sales")} color="var(--theme)" pressed={salesOn} onClick={() => set(({ salesOn: value }) => ({ salesOn: !value }))} />
+          <SeriesToggle label={t("purchases")} color="var(--blue)" pressed={purchasesOn} onClick={() => set(({ purchasesOn: value }) => ({ purchasesOn: !value }))} />
         </div>
         <p className="flex min-h-5 flex-wrap gap-x-3 gap-y-1 text-xs text-zinc-500">
           {day ? (
@@ -422,9 +424,9 @@ function WeekChart({ series }: { series: DashboardPoint[] }) {
               <div
                 key={point.date}
                 className={`flex h-full flex-1 items-end justify-center gap-1 rounded-lg ${hover === index ? "bg-[color-mix(in_srgb,var(--theme)_8%,transparent)]" : ""}`}
-                onMouseEnter={() => setHover(index)}
-                onMouseLeave={() => setHover(null)}
-                onClick={() => setHover(index)}
+                onMouseEnter={() => set({ hover: index })}
+                onMouseLeave={() => set({ hover: null })}
+                onClick={() => set({ hover: index })}
               >
                 {salesOn ? <Bar color="var(--theme)" height={(point.sales / chartMax) * 100} /> : null}
                 {purchasesOn ? <Bar color="var(--blue)" height={(point.purchases / chartMax) * 100} /> : null}
@@ -489,8 +491,10 @@ function SeriesToggle({
 
 function SharePie({ items }: { items: { id?: string; name: string; amount: number }[] }) {
   const { t } = useAppearance();
-  const [hover, setHover] = useState<string | null>(null);
-  const [pinned, setPinned] = useState<string | null>(null);
+  const [{ hover, pinned }, set] = usePageStore(() => ({
+    hover: null as string | null,
+    pinned: null as string | null,
+  }));
   const ranked = items.filter((item) => item.amount > 0).slice(0, 5);
   const total = ranked.reduce((sum, item) => sum + item.amount, 0);
   if (total <= 0) {
@@ -507,7 +511,7 @@ function SharePie({ items }: { items: { id?: string; name: string; amount: numbe
   const radius = 58;
   const ring = 2 * Math.PI * radius;
   return (
-    <div className="flex flex-col items-center" onMouseLeave={() => setHover(null)}>
+    <div className="flex flex-col items-center" onMouseLeave={() => set({ hover: null })}>
       <svg viewBox="0 0 200 200" className="h-52 w-52 font-sans" style={{ fontFamily: "inherit" }}>
         <circle cx="100" cy="100" r={radius} fill="none" stroke="var(--border)" strokeWidth="22" pointerEvents="none" />
         {slices.map((item) => {
@@ -527,8 +531,8 @@ function SharePie({ items }: { items: { id?: string; name: string; amount: numbe
               transform="rotate(-90 100 100)"
               pointerEvents="stroke"
               className="cursor-pointer transition-[stroke-width] duration-200"
-              onMouseEnter={() => setHover(item.key)}
-              onClick={() => setPinned((current) => (current === item.key ? null : item.key))}
+              onMouseEnter={() => set({ hover: item.key })}
+              onClick={() => set(({ pinned: current }) => ({ pinned: current === item.key ? null : item.key }))}
             />
           );
         })}
@@ -548,8 +552,8 @@ function SharePie({ items }: { items: { id?: string; name: string; amount: numbe
               key={item.key}
               type="button"
               aria-pressed={pinned === item.key}
-              onMouseEnter={() => setHover(item.key)}
-              onClick={() => setPinned((current) => (current === item.key ? null : item.key))}
+              onMouseEnter={() => set({ hover: item.key })}
+              onClick={() => set(({ pinned: current }) => ({ pinned: current === item.key ? null : item.key }))}
               className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition ${selected ? "bg-zinc-50 text-zinc-800" : "text-zinc-500 hover:bg-zinc-50"}`}
             >
               <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: item.color }} />
@@ -569,9 +573,11 @@ function shortName(name: string) {
 
 function PaymentChart({ series }: { series: DashboardPoint[] }) {
   const { t } = useAppearance();
-  const [hover, setHover] = useState<number | null>(null);
-  const [sentOn, setSentOn] = useState(true);
-  const [receivedOn, setReceivedOn] = useState(true);
+  const [{ hover, sentOn, receivedOn }, set] = usePageStore(() => ({
+    hover: null as number | null,
+    sentOn: true,
+    receivedOn: true,
+  }));
   if (series.length === 0) {
     return <p className="py-16 text-center text-sm text-zinc-400">{t("noPaymentsInPeriod")}</p>;
   }
@@ -594,11 +600,11 @@ function PaymentChart({ series }: { series: DashboardPoint[] }) {
   };
   const day = hover === null ? null : series[hover];
   return (
-    <div onMouseLeave={() => setHover(null)}>
+    <div onMouseLeave={() => set({ hover: null })}>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
-          <SeriesToggle label={t("paymentSent")} color="var(--red)" pressed={sentOn} onClick={() => setSentOn((value) => !value)} />
-          <SeriesToggle label={t("paymentReceived")} color="var(--blue)" pressed={receivedOn} onClick={() => setReceivedOn((value) => !value)} />
+          <SeriesToggle label={t("paymentSent")} color="var(--red)" pressed={sentOn} onClick={() => set(({ sentOn: value }) => ({ sentOn: !value }))} />
+          <SeriesToggle label={t("paymentReceived")} color="var(--blue)" pressed={receivedOn} onClick={() => set(({ receivedOn: value }) => ({ receivedOn: !value }))} />
         </div>
         <p className="min-h-5 text-xs text-zinc-500">
           {day ? (
@@ -664,7 +670,7 @@ function PaymentChart({ series }: { series: DashboardPoint[] }) {
             height={plotHeight}
             fill="transparent"
             className="cursor-pointer"
-            onMouseEnter={() => setHover(index)}
+            onMouseEnter={() => set({ hover: index })}
           />
         ))}
         {series.map((point, index) => {

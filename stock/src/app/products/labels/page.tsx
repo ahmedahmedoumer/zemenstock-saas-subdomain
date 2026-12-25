@@ -1,25 +1,30 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo } from "react";
 import { Product, getProducts, money } from "@/lib/api";
 import { useAppearance } from "@/lib/appearance";
+import { usePageStore } from "@/lib/use-page-store";
 
 export default function PrintLabelsPage() {
   const { t } = useAppearance();
-  const [products, setProducts] = useState<Product[]>([]);
-  const [selected, setSelected] = useState<Record<string, boolean>>({});
-  const [copies, setCopies] = useState<Record<string, number>>({});
-  const [error, setError] = useState<string | null>(null);
+  const [{ products, selected, copies, error }, set] = usePageStore(() => ({
+    products: [] as Product[],
+    selected: {} as Record<string, boolean>,
+    copies: {} as Record<string, number>,
+    error: null as string | null,
+  }));
 
   useEffect(() => {
     getProducts()
       .then((rows) => {
-        setProducts(rows);
-        setSelected(Object.fromEntries(rows.map((product) => [product.id, false])));
-        setCopies(Object.fromEntries(rows.map((product) => [product.id, 1])));
+        set({
+          products: rows,
+          selected: Object.fromEntries(rows.map((product) => [product.id, false])),
+          copies: Object.fromEntries(rows.map((product) => [product.id, 1])),
+        });
       })
-      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : t("couldNotLoadProducts")));
-  }, [t]);
+      .catch((cause: unknown) => set({ error: cause instanceof Error ? cause.message : t("couldNotLoadProducts") }));
+  }, [t, set]);
 
   const chosen = useMemo(() => products.filter((product) => selected[product.id]), [products, selected]);
 
@@ -27,7 +32,7 @@ export default function PrintLabelsPage() {
     event.preventDefault();
     const labels = chosen.flatMap((product) => Array.from({ length: Math.max(1, copies[product.id] || 1) }, () => product));
     if (!labels.length) {
-      setError(t("chooseAtLeastOneProduct"));
+      set({ error: t("chooseAtLeastOneProduct") });
       return;
     }
     const popup = window.open("", "_blank", "noopener,noreferrer");
@@ -59,7 +64,7 @@ export default function PrintLabelsPage() {
             <input
               type="checkbox"
               checked={Boolean(selected[product.id])}
-              onChange={(event) => setSelected({ ...selected, [product.id]: event.target.checked })}
+              onChange={(event) => set({ selected: { ...selected, [product.id]: event.target.checked } })}
             />
             <span className="min-w-0 flex-1">
               <span className="block font-medium text-zinc-800">{product.name}</span>
@@ -70,7 +75,7 @@ export default function PrintLabelsPage() {
               type="number"
               min={1}
               value={copies[product.id] ?? 1}
-              onChange={(event) => setCopies({ ...copies, [product.id]: Number(event.target.value) })}
+              onChange={(event) => set({ copies: { ...copies, [product.id]: Number(event.target.value) } })}
               className="h-9 w-16 rounded-md border border-[#e6e6e6] px-2"
               aria-label={`Copies of ${product.name}`}
             />

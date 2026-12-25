@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -11,6 +11,7 @@ import {
   smsParts,
   type ReminderKind,
 } from "@/lib/reminder-message";
+import { usePageStore } from "@/lib/use-page-store";
 
 type Cycle = "monthly" | "yearly";
 type BillingStatus = "trial" | "due" | "paid";
@@ -95,15 +96,17 @@ function matchesAudience(client: ReminderClientRow, audience: Audience) {
 }
 
 export function RemindersView({ clients }: { clients: ReminderClientRow[] }) {
-  const [audience, setAudience] = useState<Audience>("all");
-  const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState<string[] | null>(null);
-  const [message, setMessage] = useState(reminderTemplate);
-  const [history, setHistory] = useState<SentReminder[]>([]);
-  const [historyError, setHistoryError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [sent, setSent] = useState<SentReminder[] | null>(null);
+  const [{ audience, query, selected, message, history, historyError, pending, error, sent }, set] = usePageStore(() => ({
+    audience: "all" as Audience,
+    query: "",
+    selected: null as string[] | null,
+    message: reminderTemplate,
+    history: [] as SentReminder[],
+    historyError: null as string | null,
+    pending: false,
+    error: null as string | null,
+    sent: null as SentReminder[] | null,
+  }));
   const messageRef = useRef<HTMLTextAreaElement>(null);
 
   const withPhone = clients.filter((client) => client.phone.trim());
@@ -116,18 +119,18 @@ export function RemindersView({ clients }: { clients: ReminderClientRow[] }) {
         const body = (await response.json().catch(() => ({}))) as { message?: string; reminders?: SentReminder[] };
         if (cancelled) return;
         if (!response.ok) {
-          setHistoryError(body.message || "Could not load earlier reminders.");
+          set({ historyError: body.message || "Could not load earlier reminders." });
           return;
         }
-        setHistory(body.reminders ?? []);
+        set({ history: body.reminders ?? [] });
       })
       .catch(() => {
-        if (!cancelled) setHistoryError("Cannot reach the server.");
+        if (!cancelled) set({ historyError: "Cannot reach the server." });
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [set]);
 
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -147,7 +150,7 @@ export function RemindersView({ clients }: { clients: ReminderClientRow[] }) {
 
   function setChosen(next: string[]) {
     const phones = new Set(withPhone.map((client) => client.id));
-    setSelected(next.filter((id) => phones.has(id)));
+    set({ selected: next.filter((id) => phones.has(id)) });
   }
 
   function toggle(id: string) {
@@ -158,13 +161,13 @@ export function RemindersView({ clients }: { clients: ReminderClientRow[] }) {
     const snippet = `{${token}}`;
     const field = messageRef.current;
     if (!field) {
-      setMessage((current) => `${current}${snippet}`.slice(0, 480));
+      set(({ message: current }) => ({ message: `${current}${snippet}`.slice(0, 480) }));
       return;
     }
     const start = field.selectionStart ?? message.length;
     const end = field.selectionEnd ?? message.length;
     const next = `${message.slice(0, start)}${snippet}${message.slice(end)}`.slice(0, 480);
-    setMessage(next);
+    set({ message: next });
     requestAnimationFrame(() => {
       field.focus();
       const cursor = Math.min(start + snippet.length, next.length);
@@ -173,9 +176,7 @@ export function RemindersView({ clients }: { clients: ReminderClientRow[] }) {
   }
 
   async function send() {
-    setPending(true);
-    setError(null);
-    setSent(null);
+    set({ pending: true, error: null, sent: null });
     let response: Response;
     try {
       response = await fetch("/api/admin/reminders", {
@@ -184,19 +185,16 @@ export function RemindersView({ clients }: { clients: ReminderClientRow[] }) {
         body: JSON.stringify({ message, clientIds: selectedClients.map((client) => client.id) }),
       });
     } catch {
-      setError("Cannot reach the server.");
-      setPending(false);
+      set({ error: "Cannot reach the server.", pending: false });
       return;
     }
     const body = (await response.json().catch(() => ({}))) as { message?: string; reminders?: SentReminder[] };
     if (!response.ok || !body.reminders) {
-      setError(body.message || "Could not save the reminder.");
-      setPending(false);
+      set({ error: body.message || "Could not save the reminder.", pending: false });
       return;
     }
-    setHistory((current) => [...body.reminders!, ...current].slice(0, 80));
-    setSent(body.reminders);
-    setPending(false);
+    set(({ history: current }) => ({ history: [...body.reminders!, ...current].slice(0, 80) }));
+    set({ sent: body.reminders, pending: false });
   }
 
   const batches = useMemo(() => {
@@ -225,7 +223,7 @@ export function RemindersView({ clients }: { clients: ReminderClientRow[] }) {
             ref={messageRef}
             value={message}
             maxLength={480}
-            onChange={(event) => setMessage(event.target.value)}
+            onChange={(event) => set({ message: event.target.value })}
             className="mt-1.5 h-28 w-full resize-none rounded-xl border border-[#e7ebf5] bg-[#f8f9fd] px-3 py-2 text-sm leading-relaxed outline-none focus:border-[#b9cdfb] dark:border-white/10 dark:bg-white/5"
           />
         </label>
@@ -280,7 +278,7 @@ export function RemindersView({ clients }: { clients: ReminderClientRow[] }) {
               <h2 className={`font-semibold ${ink}`}>Phone numbers</h2>
               <p className={`text-sm ${muted}`}>{selectedClients.length} selected</p>
             </div>
-            <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search name or phone" className="h-9 w-full sm:w-56" aria-label="Search clients" />
+            <Input value={query} onChange={(event) => set({ query: event.target.value })} placeholder="Search name or phone" className="h-9 w-full sm:w-56" aria-label="Search clients" />
           </div>
           <div className="flex gap-2 overflow-x-auto px-5 py-3">
             {audiences.map((item) => {
@@ -289,7 +287,7 @@ export function RemindersView({ clients }: { clients: ReminderClientRow[] }) {
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setAudience(item.id)}
+                  onClick={() => set({ audience: item.id })}
                   className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold ${active ? "text-white" : `${muted} bg-[#f4f6fb] dark:bg-white/5`}`}
                   style={active ? { background: brandBlue } : undefined}
                 >

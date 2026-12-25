@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useMemo } from "react";
 import { confirmAction } from "@/components/confirm-dialog";
 import { CloseIcon, DataTable, FileIcon, FilterIcon, PlusIcon, RowMenu, ToolbarButton, ToolbarLink } from "@/components/data-table";
 import { FilterDrawer, drawerFieldClass } from "@/components/filter-drawer";
@@ -29,6 +29,7 @@ import { useAppearance } from "@/lib/appearance";
 import { downloadExcel, printTable } from "@/lib/export";
 import { saveSaleDraft } from "@/lib/sale-draft";
 import { cachedWarehouses, cachedCompanySettings, errorText, queryKeys, useInvalidate, usePeople, useQuotations, useWarehouses, forget } from "@/lib/queries";
+import { usePageStore } from "@/lib/use-page-store";
 
 type DraftLine = {
   productId: string;
@@ -53,9 +54,12 @@ export function QuotationList() {
   const access = useAccess();
   const { t } = useAppearance();
   const router = useRouter();
-  const [filterOpen, setFilterOpen] = useState(false);
-  const [draft, setDraft] = useState(emptyQuotationFilter);
-  const [applied, setApplied] = useState(emptyQuotationFilter);
+  const [{ filterOpen, draft, applied, actionError }, set] = usePageStore(() => ({
+    filterOpen: false,
+    draft: emptyQuotationFilter,
+    applied: emptyQuotationFilter,
+    actionError: null as string | null,
+  }));
   const quotationsQuery = useQuotations({
     partyId: applied.partyId || undefined,
     warehouseId: applied.warehouseId || undefined,
@@ -70,7 +74,6 @@ export function QuotationList() {
     access.canSeeRecord({ module: "quotations", warehouseId: row.warehouseId, createdById: row.createdById }),
   );
   const warehouses = (warehousesQuery.data ?? []).filter((warehouse) => access.allowsWarehouse(warehouse.id));
-  const [actionError, setActionError] = useState<string | null>(null);
   const error = actionError ?? errorText(quotationsQuery.error, t("couldNotLoadQuotations"));
 
   async function onDelete(row: Quotation) {
@@ -79,7 +82,7 @@ export function QuotationList() {
       await deleteQuotation(row.id);
       await refresh();
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : t("couldNotDeleteDocument"));
+      set({ actionError: cause instanceof Error ? cause.message : t("couldNotDeleteDocument") });
     }
   }
 
@@ -89,20 +92,18 @@ export function QuotationList() {
       <FilterDrawer
         open={filterOpen}
         title={t("filterQuotations")}
-        onClose={() => setFilterOpen(false)}
+        onClose={() => set({ filterOpen: false })}
         onFilter={() => {
-          setApplied(draft);
-          setFilterOpen(false);
+          set({ applied: draft, filterOpen: false });
         }}
         onReset={() => {
-          setDraft(emptyQuotationFilter);
-          setApplied(emptyQuotationFilter);
+          set({ draft: emptyQuotationFilter, applied: emptyQuotationFilter });
         }}
       >
         <SearchSelect
           label={t("customer")}
           value={draft.partyId}
-          onChange={(partyId) => setDraft({ ...draft, partyId })}
+          onChange={(partyId) => set({ draft: { ...draft, partyId } })}
           options={(peopleQuery.data ?? []).map((person) => ({ value: person.id, label: person.name }))}
           placeholder={t("chooseCustomer")}
           emptyLabel={t("all")}
@@ -113,7 +114,7 @@ export function QuotationList() {
           {t("warehouse")}
           <select
             value={draft.warehouseId}
-            onChange={(event) => setDraft({ ...draft, warehouseId: event.target.value })}
+            onChange={(event) => set({ draft: { ...draft, warehouseId: event.target.value } })}
             className={drawerFieldClass}
           >
             <option value="">{t("all")}</option>
@@ -128,7 +129,7 @@ export function QuotationList() {
           {t("status")}
           <select
             value={draft.status}
-            onChange={(event) => setDraft({ ...draft, status: event.target.value as "" | QuotationStatus })}
+            onChange={(event) => set({ draft: { ...draft, status: event.target.value as "" | QuotationStatus } })}
             className={drawerFieldClass}
           >
             <option value="">{t("all")}</option>
@@ -140,11 +141,11 @@ export function QuotationList() {
         </label>
         <label className="block text-sm text-zinc-500">
           {t("fromDate")}
-          <input type="date" value={draft.from} onChange={(event) => setDraft({ ...draft, from: event.target.value })} className={drawerFieldClass} />
+          <input type="date" value={draft.from} onChange={(event) => set({ draft: { ...draft, from: event.target.value } })} className={drawerFieldClass} />
         </label>
         <label className="block text-sm text-zinc-500">
           {t("toDate")}
-          <input type="date" value={draft.to} onChange={(event) => setDraft({ ...draft, to: event.target.value })} className={drawerFieldClass} />
+          <input type="date" value={draft.to} onChange={(event) => set({ draft: { ...draft, to: event.target.value } })} className={drawerFieldClass} />
         </label>
       </FilterDrawer>
       <DataTable
@@ -233,8 +234,7 @@ export function QuotationList() {
             <ToolbarButton
               tone="blue"
               onClick={() => {
-                setDraft(applied);
-                setFilterOpen(true);
+                set({ draft: applied, filterOpen: true });
               }}
             >
               <FilterIcon /> {t("filter")}
@@ -310,24 +310,29 @@ export function QuotationForm({ documentId }: { documentId?: string }) {
   const access = useAccess();
   const { t } = useAppearance();
   const router = useRouter();
-  const [customers, setCustomers] = useState<Person[]>([]);
-  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [reference, setReference] = useState("");
-  const [partyId, setPartyId] = useState("");
-  const [warehouseId, setWarehouseId] = useState("");
-  const [discount, setDiscount] = useState(0);
-  const [charges, setCharges] = useState(true);
-  const [validUntil, setValidUntil] = useState("");
-  const [notes, setNotes] = useState("");
-  const [customerOpen, setCustomerOpen] = useState(false);
-  const [customerName, setCustomerName] = useState("");
-  const [query, setQuery] = useState("");
-  const [lines, setLines] = useState<DraftLine[]>([]);
-  const [message, setMessage] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
-  const [ready, setReady] = useState(false);
-  const [owned, setOwned] = useState<Quotation | null>(null);
+  const [
+    { customers, warehouses, products, reference, partyId, warehouseId, discount, charges, validUntil, notes, customerOpen, customerName, query, lines, message, pending, ready, owned },
+    set,
+  ] = usePageStore(() => ({
+    customers: [] as Person[],
+    warehouses: [] as Warehouse[],
+    products: [] as Product[],
+    reference: "",
+    partyId: "",
+    warehouseId: "",
+    discount: 0,
+    charges: true,
+    validUntil: "",
+    notes: "",
+    customerOpen: false,
+    customerName: "",
+    query: "",
+    lines: [] as DraftLine[],
+    message: null as string | null,
+    pending: false,
+    ready: false,
+    owned: null as Quotation | null,
+  }));
 
   useEffect(() => {
     Promise.all([
@@ -339,21 +344,18 @@ export function QuotationForm({ documentId }: { documentId?: string }) {
     ])
       .then(([people, warehouseRows, productRows, extra, company]) => {
         const useCharges = company?.taxDiscountEnabled !== false;
-        setCharges(useCharges);
-        setCustomers(people);
-        setWarehouses(warehouseRows);
-        setProducts(productRows);
+        set({ charges: useCharges, customers: people, warehouses: warehouseRows, products: productRows });
         if (documentId) {
           const existing = extra as Quotation;
-          setOwned(existing);
-          setReference(existing.reference);
-          setPartyId(existing.partyId);
-          setWarehouseId(existing.warehouseId);
-          setDiscount(existing.discount);
-          setValidUntil(existing.validUntil ?? "");
-          setNotes(existing.notes ?? "");
-          setLines(
-            existing.lines.map((line) => ({
+          set({
+            owned: existing,
+            reference: existing.reference,
+            partyId: existing.partyId,
+            warehouseId: existing.warehouseId,
+            discount: existing.discount,
+            validUntil: existing.validUntil ?? "",
+            notes: existing.notes ?? "",
+            lines: existing.lines.map((line) => ({
               productId: line.productId,
               name: line.productName,
               code: line.productCode,
@@ -361,16 +363,18 @@ export function QuotationForm({ documentId }: { documentId?: string }) {
               unitPrice: line.unitPrice,
               discount: line.discount ?? 0,
             })),
-          );
+          });
         } else {
-          setPartyId(people.find((person) => person.id === company?.defaultCustomerId)?.id ?? people[0]?.id ?? "");
-          setWarehouseId(warehouseRows.find((warehouse) => warehouse.id === company?.defaultWarehouseId)?.id ?? warehouseRows[0]?.id ?? "");
-          setReference(extra.reference);
+          set({
+            partyId: people.find((person) => person.id === company?.defaultCustomerId)?.id ?? people[0]?.id ?? "",
+            warehouseId: warehouseRows.find((warehouse) => warehouse.id === company?.defaultWarehouseId)?.id ?? warehouseRows[0]?.id ?? "",
+            reference: extra.reference,
+          });
         }
-        setReady(true);
+        set({ ready: true });
       })
-      .catch((cause: unknown) => setMessage(cause instanceof Error ? cause.message : t("couldNotLoadForm")));
-  }, [documentId, t]);
+      .catch((cause: unknown) => set({ message: cause instanceof Error ? cause.message : t("couldNotLoadForm") }));
+  }, [documentId, t, set]);
 
   const matches = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -386,50 +390,46 @@ export function QuotationForm({ documentId }: { documentId?: string }) {
 
   function addProduct(product: Product) {
     if (lines.some((line) => line.productId === product.id)) {
-      setLines((current) => current.map((line) => (line.productId === product.id ? { ...line, qty: round2(line.qty + 1) } : line)));
+      set(({ lines: current }) => ({ lines: current.map((line) => (line.productId === product.id ? { ...line, qty: round2(line.qty + 1) } : line)) }));
     } else {
-      setLines((current) => [
+      set(({ lines: current }) => ({ lines: [
         ...current,
         { productId: product.id, name: product.name, code: product.code, qty: 1, unitPrice: product.price, discount: 0 },
-      ]);
+      ] }));
     }
-    setQuery("");
-    setMessage(null);
+    set({ query: "", message: null });
   }
 
   async function addCustomer() {
     const name = customerName.trim();
     if (!name) {
-      setMessage(t("enterCustomerName"));
+      set({ message: t("enterCustomerName") });
       return;
     }
     try {
       const person = await createPerson({ role: "customer", name, phone: null, email: null });
-      setCustomers((current) => [...current, person]);
+      set(({ customers: current }) => ({ customers: [...current, person] }));
       forget(["people"]);
-      setPartyId(person.id);
-      setCustomerName("");
-      setCustomerOpen(false);
-      setMessage(null);
+      set({ partyId: person.id, customerName: "", customerOpen: false, message: null });
     } catch (cause) {
-      setMessage(cause instanceof Error ? cause.message : t("couldNotAddCustomer"));
+      set({ message: cause instanceof Error ? cause.message : t("couldNotAddCustomer") });
     }
   }
 
   async function save() {
     if (!partyId) {
-      setMessage(t("chooseCustomer"));
+      set({ message: t("chooseCustomer") });
       return;
     }
     if (!warehouseId) {
-      setMessage(t("chooseWarehouse"));
+      set({ message: t("chooseWarehouse") });
       return;
     }
     if (!lines.length) {
-      setMessage(t("addAtLeastOneProduct"));
+      set({ message: t("addAtLeastOneProduct") });
       return;
     }
-    setPending(true);
+    set({ pending: true });
     try {
       const body = {
         partyId,
@@ -449,8 +449,7 @@ export function QuotationForm({ documentId }: { documentId?: string }) {
       router.push("/quotations");
       router.refresh();
     } catch (cause) {
-      setMessage(cause instanceof Error ? cause.message : t("couldNotSave"));
-      setPending(false);
+      set({ message: cause instanceof Error ? cause.message : t("couldNotSave"), pending: false });
     }
   }
 
@@ -477,13 +476,13 @@ export function QuotationForm({ documentId }: { documentId?: string }) {
         <div className="grid gap-4 lg:grid-cols-3">
           <label className="block">
             <span className="mb-1.5 block text-sm font-medium text-zinc-700">{t("validUntil")}</span>
-            <input type="date" value={validUntil} onChange={(event) => setValidUntil(event.target.value)} className="h-10 w-full rounded-md border border-[#e4e6ee] bg-white px-3 text-sm outline-none focus:border-[var(--theme)]" />
+            <input type="date" value={validUntil} onChange={(event) => set({ validUntil: event.target.value })} className="h-10 w-full rounded-md border border-[#e4e6ee] bg-white px-3 text-sm outline-none focus:border-[var(--theme)]" />
           </label>
           <div>
             <div className="flex items-end gap-2">
               <label className="block min-w-0 flex-1">
                 <span className="mb-1.5 block text-sm font-medium text-zinc-700">{t("customer")} <span className="text-rose-500">*</span></span>
-                <select value={partyId} onChange={(event) => setPartyId(event.target.value)} className="h-10 w-full rounded-md border border-[#e4e6ee] bg-white px-3 text-sm outline-none focus:border-[var(--theme)]">
+                <select value={partyId} onChange={(event) => set({ partyId: event.target.value })} className="h-10 w-full rounded-md border border-[#e4e6ee] bg-white px-3 text-sm outline-none focus:border-[var(--theme)]">
                   <option value="">{t("chooseCustomer")}</option>
                   {customers.map((customer) => (
                     <option key={customer.id} value={customer.id}>
@@ -495,7 +494,7 @@ export function QuotationForm({ documentId }: { documentId?: string }) {
               <button
                 type="button"
                 aria-label={t("addCustomer")}
-                onClick={() => setCustomerOpen((open) => !open)}
+                onClick={() => set(({ customerOpen: open }) => ({ customerOpen: !open }))}
                 className="mb-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-[var(--theme)] text-lg leading-none text-white"
               >
                 +
@@ -505,7 +504,7 @@ export function QuotationForm({ documentId }: { documentId?: string }) {
               <div className="mt-2 flex items-end gap-2">
                 <label className="block min-w-0 flex-1 text-sm">
                   {t("name")}
-                  <input value={customerName} onChange={(event) => setCustomerName(event.target.value)} placeholder={t("customerName")} className={fieldClass} />
+                  <input value={customerName} onChange={(event) => set({ customerName: event.target.value })} placeholder={t("customerName")} className={fieldClass} />
                 </label>
                 <ToolbarButton tone="blue" onClick={addCustomer}>
                   {t("save")}
@@ -515,7 +514,7 @@ export function QuotationForm({ documentId }: { documentId?: string }) {
           </div>
           <label className="block">
             <span className="mb-1.5 block text-sm font-medium text-zinc-700">{t("warehouse")} <span className="text-rose-500">*</span></span>
-            <select value={warehouseId} onChange={(event) => setWarehouseId(event.target.value)} className="h-10 w-full rounded-md border border-[#e4e6ee] bg-white px-3 text-sm outline-none focus:border-[var(--theme)]">
+            <select value={warehouseId} onChange={(event) => set({ warehouseId: event.target.value })} className="h-10 w-full rounded-md border border-[#e4e6ee] bg-white px-3 text-sm outline-none focus:border-[var(--theme)]">
               <option value="">{t("chooseWarehouse")}</option>
               {warehouses.filter((warehouse) => access.allowsWarehouse(warehouse.id)).map((warehouse) => (
                 <option key={warehouse.id} value={warehouse.id}>
@@ -532,7 +531,7 @@ export function QuotationForm({ documentId }: { documentId?: string }) {
               <circle cx="11" cy="11" r="6" />
               <path d="M16 16l4 4" />
             </svg>
-            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("scanSearchProduct")} className="h-full w-full bg-transparent text-sm outline-none placeholder:text-zinc-400" />
+            <input value={query} onChange={(event) => set({ query: event.target.value })} placeholder={t("scanSearchProduct")} className="h-full w-full bg-transparent text-sm outline-none placeholder:text-zinc-400" />
           </div>
           {matches.length ? (
             <ul className="absolute z-10 mt-1 max-h-64 w-full overflow-auto rounded-xl border border-zinc-200 bg-white shadow-lg">
@@ -592,7 +591,7 @@ export function QuotationForm({ documentId }: { documentId?: string }) {
                             min="0"
                             step="0.01"
                             value={line.unitPrice}
-                            onChange={(event) => updateLine(setLines, line.productId, { unitPrice: Number(event.target.value) })}
+                            onChange={(event) => set((state) => ({ lines: changeLine(state.lines, line.productId, { unitPrice: Number(event.target.value) }) }))}
                             className="h-9 w-28 rounded-md border border-[#e4e6ee] px-2"
                           />
                         </td>
@@ -603,7 +602,7 @@ export function QuotationForm({ documentId }: { documentId?: string }) {
                             min="0.01"
                             step="0.01"
                             value={line.qty}
-                            onChange={(event) => updateLine(setLines, line.productId, { qty: Number(event.target.value) })}
+                            onChange={(event) => set((state) => ({ lines: changeLine(state.lines, line.productId, { qty: Number(event.target.value) }) }))}
                             className="h-9 w-24 rounded-md border border-[#e4e6ee] px-2"
                           />
                         </td>
@@ -614,14 +613,14 @@ export function QuotationForm({ documentId }: { documentId?: string }) {
                               min="0"
                               step="0.01"
                               value={line.discount}
-                              onChange={(event) => updateLine(setLines, line.productId, { discount: Number(event.target.value) })}
+                              onChange={(event) => set((state) => ({ lines: changeLine(state.lines, line.productId, { discount: Number(event.target.value) }) }))}
                               className="h-9 w-24 rounded-md border border-[#e4e6ee] px-2"
                             />
                           </td>
                         ) : null}
                         <td className="px-3 py-2">{money(lineNet(line).net)}</td>
                         <td className="px-3 py-2 text-right">
-                          <button type="button" aria-label={t("remove")} onClick={() => setLines((current) => current.filter((item) => item.productId !== line.productId))} className="text-zinc-400 hover:text-rose-500">
+                          <button type="button" aria-label={t("remove")} onClick={() => set(({ lines: current }) => ({ lines: current.filter((item) => item.productId !== line.productId) }))} className="text-zinc-400 hover:text-rose-500">
                             <CloseIcon />
                           </button>
                         </td>
@@ -657,14 +656,14 @@ export function QuotationForm({ documentId }: { documentId?: string }) {
           <label className="block">
             <span className="mb-1.5 block text-sm font-medium text-zinc-700">{t("discount")}</span>
             <span className="flex h-10 overflow-hidden rounded-md border border-[#e4e6ee]">
-              <input type="number" min="0" step="0.01" value={discount} onChange={(event) => setDiscount(Number(event.target.value))} className="min-w-0 flex-1 px-3 text-sm outline-none" />
+              <input type="number" min="0" step="0.01" value={discount} onChange={(event) => set({ discount: Number(event.target.value) })} className="min-w-0 flex-1 px-3 text-sm outline-none" />
               <span className="flex w-10 items-center justify-center border-l border-[#e4e6ee] bg-[#f7f8fb] text-sm text-zinc-500">$</span>
             </span>
           </label>
         </div> : null}
         <label className="mt-4 block">
           <span className="mb-1.5 block text-sm font-medium text-zinc-700">{t("note")}</span>
-          <textarea value={notes} onChange={(event) => setNotes(event.target.value)} rows={4} placeholder={t("aFewWords")} className="w-full rounded-md border border-[#e4e6ee] bg-[#f7f8fb] px-3 py-2 text-sm outline-none focus:border-[var(--theme)]" />
+          <textarea value={notes} onChange={(event) => set({ notes: event.target.value })} rows={4} placeholder={t("aFewWords")} className="w-full rounded-md border border-[#e4e6ee] bg-[#f7f8fb] px-3 py-2 text-sm outline-none focus:border-[var(--theme)]" />
         </label>
         {message ? <p className="mt-3 text-sm text-rose-500">{message}</p> : null}
         <button type="button" disabled={pending} onClick={save} className="mt-4 rounded-md bg-[var(--theme)] px-4 py-2 text-sm font-medium text-white disabled:opacity-60">
@@ -678,21 +677,22 @@ export function QuotationForm({ documentId }: { documentId?: string }) {
 export function QuotationDetail({ id }: { id: string }) {
   const access = useAccess();
   const { t } = useAppearance();
-  const [row, setRow] = useState<Quotation | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [{ row, error }, set] = usePageStore(() => ({
+    row: null as Quotation | null,
+    error: null as string | null,
+  }));
 
   useEffect(() => {
     getQuotation(id)
-      .then(setRow)
-      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : t("couldNotLoadDocument")));
-  }, [id, t]);
+      .then((row) => set({ row }))
+      .catch((cause: unknown) => set({ error: cause instanceof Error ? cause.message : t("couldNotLoadDocument") }));
+  }, [id, t, set]);
 
   async function setStatus(status: QuotationStatus) {
     try {
-      setRow(await updateQuotationStatus(id, status));
-      setError(null);
+      set({ row: await updateQuotationStatus(id, status), error: null });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t("couldNotUpdateStatus"));
+      set({ error: cause instanceof Error ? cause.message : t("couldNotUpdateStatus") });
     }
   }
 
@@ -749,12 +749,8 @@ export function QuotationDetail({ id }: { id: string }) {
   );
 }
 
-function updateLine(
-  setLines: Dispatch<SetStateAction<DraftLine[]>>,
-  productId: string,
-  patch: Partial<DraftLine>,
-) {
-  setLines((current) => current.map((line) => (line.productId === productId ? { ...line, ...patch } : line)));
+function changeLine(lines: DraftLine[], productId: string, patch: Partial<DraftLine>) {
+  return lines.map((line) => (line.productId === productId ? { ...line, ...patch } : line));
 }
 
 function round2(value: number) {

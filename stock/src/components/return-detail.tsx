@@ -1,34 +1,37 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { DataTable } from "@/components/data-table";
 import { StatusPill } from "@/components/trade-list";
 import { NotAuthorized, useAccess } from "@/lib/access";
 import { useAppearance } from "@/lib/appearance";
 import { ReturnKind, StockReturn, getReturn, money } from "@/lib/api";
+import { usePageStore } from "@/lib/use-page-store";
 
 export function ReturnDetail({ kind, id }: { kind: ReturnKind; id: string }) {
   const { t } = useAppearance();
   const access = useAccess();
   const sale = kind === "sale";
   const listHref = sale ? "/sales-return" : "/purchases-return";
-  const [document, setDocument] = useState<StockReturn | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [{ document, error }, set] = usePageStore(() => ({
+    document: null as StockReturn | null,
+    error: null as string | null,
+  }));
 
   useEffect(() => {
     let active = true;
     getReturn(kind, id)
       .then((row) => {
-        if (active) setDocument(row);
+        if (active) set({ document: row });
       })
       .catch((cause: unknown) => {
-        if (active) setError(cause instanceof Error ? cause.message : t("couldNotLoadThisReturn"));
+        if (active) set({ error: cause instanceof Error ? cause.message : t("couldNotLoadThisReturn") });
       });
     return () => {
       active = false;
     };
-  }, [id, kind, t]);
+  }, [id, kind, t, set]);
 
   if (error) return <p className="text-sm text-rose-500">{error}</p>;
   if (!document || !access.ready) return <p className="text-sm text-zinc-400">{t("loading")}</p>;

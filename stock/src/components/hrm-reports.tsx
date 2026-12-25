@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { DateRange } from "@/components/date-range";
 import { DataTable, FileIcon, ToolbarButton } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,7 @@ import { useAppearance } from "@/lib/appearance";
 import { downloadExcel, printTable } from "@/lib/export";
 import { useAttendanceDays, useLeave, usePayrollReport } from "@/lib/hrm-queries";
 import { errorText } from "@/lib/queries";
+import { usePageStore } from "@/lib/use-page-store";
 
 function isoDate(date: Date) {
   const month = String(date.getMonth() + 1).padStart(2, "0");
@@ -18,14 +19,15 @@ function isoDate(date: Date) {
 }
 
 function useReportRange() {
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  const [{ from, to }, set] = usePageStore(() => ({
+    from: "",
+    to: "",
+  }));
   useEffect(() => {
     const today = new Date();
-    setFrom(`${today.getFullYear()}-01-01`);
-    setTo(isoDate(today));
-  }, []);
-  return { from, to, setFrom, setTo };
+    set({ from: `${today.getFullYear()}-01-01`, to: isoDate(today) });
+  }, [set]);
+  return { from, to, setFrom: (from: string) => set({ from }), setTo: (to: string) => set({ to }) };
 }
 
 function ReportShell({

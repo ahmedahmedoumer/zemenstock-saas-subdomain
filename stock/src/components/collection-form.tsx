@@ -3,7 +3,7 @@
 import { ChevronDown, ChevronUp, GripVertical, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 import { confirmAction } from "@/components/confirm-dialog";
 import {
   createStoreCollection,
@@ -18,6 +18,7 @@ import {
 import { useAccess } from "@/lib/access";
 import { useAppearance } from "@/lib/appearance";
 import { useProducts } from "@/lib/queries";
+import { usePageStore } from "@/lib/use-page-store";
 
 const fieldClass =
   "w-full rounded-xl border border-zinc-200 bg-white px-3 py-2.5 text-sm text-zinc-800 outline-none focus:border-[var(--theme)]";
@@ -49,19 +50,24 @@ export function CollectionEditor({ collectionId }: { collectionId?: string }) {
   const access = useAccess();
   const { t } = useAppearance();
   const productsQuery = useProducts();
-  const [title, setTitle] = useState("");
-  const [slug, setSlug] = useState("");
-  const [slugTouched, setSlugTouched] = useState(false);
-  const [description, setDescription] = useState("");
-  const [order, setOrder] = useState("0");
-  const [limit, setLimit] = useState("10");
-  const [selected, setSelected] = useState<string[]>([]);
-  const [search, setSearch] = useState("");
-  const [dragId, setDragId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [loading, setLoading] = useState(Boolean(collectionId));
-  const [saving, setSaving] = useState(false);
+  const [
+    { title, slug, slugTouched, description, order, limit, selected, search, dragId, error, notice, loading, saving },
+    set,
+  ] = usePageStore(() => ({
+    title: "",
+    slug: "",
+    slugTouched: false,
+    description: "",
+    order: "0",
+    limit: "10",
+    selected: [] as string[],
+    search: "",
+    dragId: null as string | null,
+    error: null as string | null,
+    notice: null as string | null,
+    loading: Boolean(collectionId),
+    saving: false,
+  }));
 
   useEffect(() => {
     if (!collectionId) return;
@@ -71,31 +77,30 @@ export function CollectionEditor({ collectionId }: { collectionId?: string }) {
         if (!active) return;
         const row = rows.find((item) => item.id === collectionId);
         if (!row) {
-          setError(t("collectionNotFound"));
-          setLoading(false);
+          set({ error: t("collectionNotFound"), loading: false });
           return;
         }
-        setTitle(row.name);
-        setSlug(row.slug);
-        setSlugTouched(true);
-        setDescription(row.description ?? "");
-        setOrder(String(row.sortOrder ?? 0));
-        setLimit(String(row.displayLimit ?? 10));
+        set({
+          title: row.name,
+          slug: row.slug,
+          slugTouched: true,
+          description: row.description ?? "",
+          order: String(row.sortOrder ?? 0),
+          limit: String(row.displayLimit ?? 10),
+        });
         const products = row.products?.length
           ? [...row.products].sort((left, right) => left.sortOrder - right.sortOrder)
           : row.productIds.map((productId, index) => ({ productId, sortOrder: index + 1 }));
-        setSelected(products.map((item) => item.productId));
-        setLoading(false);
+        set({ selected: products.map((item) => item.productId), loading: false });
       })
       .catch((cause: unknown) => {
         if (!active) return;
-        setError(cause instanceof Error ? cause.message : t("couldNotLoadCollection"));
-        setLoading(false);
+        set({ error: cause instanceof Error ? cause.message : t("couldNotLoadCollection"), loading: false });
       });
     return () => {
       active = false;
     };
-  }, [collectionId]);
+  }, [collectionId, set]);
 
   const catalog = productsQuery.data ?? [];
   const selectedIds = useMemo(() => new Set(selected), [selected]);
@@ -111,73 +116,66 @@ export function CollectionEditor({ collectionId }: { collectionId?: string }) {
   const canDelete = Boolean(collectionId) && access.can("store", "delete");
 
   function onTitle(value: string) {
-    setTitle(value);
-    if (!slugTouched) setSlug(slugify(value));
+    set({ title: value });
+    if (!slugTouched) set({ slug: slugify(value) });
   }
 
   function addProduct(productId: string) {
-    setSelected((current) => (current.includes(productId) ? current : [...current, productId]));
+    set(({ selected: current }) => ({ selected: current.includes(productId) ? current : [...current, productId] }));
   }
 
   function removeProduct(productId: string) {
-    setSelected((current) => current.filter((id) => id !== productId));
+    set(({ selected: current }) => ({ selected: current.filter((id) => id !== productId) }));
   }
 
   function moveProduct(productId: string, direction: -1 | 1) {
-    setSelected((current) => {
+    set(({ selected: current }) => {
       const index = current.indexOf(productId);
       const nextIndex = index + direction;
-      if (index < 0 || nextIndex < 0 || nextIndex >= current.length) return current;
+      if (index < 0 || nextIndex < 0 || nextIndex >= current.length) return { selected: current };
       const next = [...current];
       const [item] = next.splice(index, 1);
       next.splice(nextIndex, 0, item);
-      return next;
+      return { selected: next };
     });
   }
 
   function dropOn(productId: string) {
     if (!dragId || dragId === productId) return;
-    setSelected((current) => {
+    set(({ selected: current }) => {
       const from = current.indexOf(dragId);
       const to = current.indexOf(productId);
-      if (from < 0 || to < 0) return current;
+      if (from < 0 || to < 0) return { selected: current };
       const next = [...current];
       const [item] = next.splice(from, 1);
       next.splice(to, 0, item);
-      return next;
+      return { selected: next };
     });
-    setDragId(null);
+    set({ dragId: null });
   }
 
   function clearForm() {
-    setTitle("");
-    setSlug("");
-    setSlugTouched(false);
-    setDescription("");
-    setOrder("0");
-    setLimit("10");
-    setSelected([]);
-    setSearch("");
+    set({ title: "", slug: "", slugTouched: false, description: "", order: "0", limit: "10", selected: [], search: "" });
   }
 
   async function save(another: boolean) {
-    setNotice(null);
+    set({ notice: null });
     const name = title.trim();
     if (!name) {
-      setError(t("titleRequired"));
+      set({ error: t("titleRequired") });
       return;
     }
     const sortOrder = Number(order);
     const displayLimit = Number(limit);
     if (!Number.isInteger(sortOrder)) {
-      setError(t("orderWholeNumber"));
+      set({ error: t("orderWholeNumber") });
       return;
     }
     if (!Number.isInteger(displayLimit) || displayLimit < 1 || displayLimit > 48) {
-      setError(t("limitRange"));
+      set({ error: t("limitRange") });
       return;
     }
-    setSaving(true);
+    set({ saving: true });
     try {
       const body = {
         name,
@@ -189,26 +187,25 @@ export function CollectionEditor({ collectionId }: { collectionId?: string }) {
         products: selected.map((productId, index) => ({ productId, sortOrder: index + 1 })),
       };
       const saved = collectionId ? await updateStoreCollection(collectionId, body) : await createStoreCollection(body);
-      setError(null);
+      set({ error: null });
       if (another) {
         if (collectionId) {
           router.push("/store/collections/new");
           return;
         }
         clearForm();
-        setNotice(t("savedCreateAnother"));
+        set({ notice: t("savedCreateAnother") });
         return;
       }
       if (!collectionId) {
         router.replace(`/store/collections/${saved.id}`);
         return;
       }
-      setSlug(saved.slug);
-      setNotice(t("savedNotice"));
+      set({ slug: saved.slug, notice: t("savedNotice") });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t("couldNotSaveCollection"));
+      set({ error: cause instanceof Error ? cause.message : t("couldNotSaveCollection") });
     } finally {
-      setSaving(false);
+      set({ saving: false });
     }
   }
 
@@ -216,14 +213,12 @@ export function CollectionEditor({ collectionId }: { collectionId?: string }) {
     if (!collectionId) return;
     const name = title.trim() || "this collection";
     if (!(await confirmAction(t("deleteCollectionConfirm").replace("{name}", name), { title: t("deleteCollection"), confirmLabel: t("delete") }))) return;
-    setSaving(true);
-    setError(null);
+    set({ saving: true, error: null });
     try {
       await deleteStoreCollection(collectionId);
       router.push("/store/collections");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t("couldNotDeleteCollection"));
-      setSaving(false);
+      set({ error: cause instanceof Error ? cause.message : t("couldNotDeleteCollection"), saving: false });
     }
   }
 
@@ -279,7 +274,7 @@ export function CollectionEditor({ collectionId }: { collectionId?: string }) {
               <input value={title} onChange={(event) => onTitle(event.target.value)} required className={fieldClass} />
             </Field>
             <Field label={t("orderColumn")} required>
-              <input value={order} onChange={(event) => setOrder(event.target.value)} inputMode="numeric" className={fieldClass} />
+              <input value={order} onChange={(event) => set({ order: event.target.value })} inputMode="numeric" className={fieldClass} />
             </Field>
           </div>
           <p className="-mt-2 text-xs text-zinc-400">{t("collectionOrderHint")}</p>
@@ -289,8 +284,7 @@ export function CollectionEditor({ collectionId }: { collectionId?: string }) {
               <input
                 value={slug}
                 onChange={(event) => {
-                  setSlugTouched(true);
-                  setSlug(slugify(event.target.value));
+                  set({ slugTouched: true, slug: slugify(event.target.value) });
                 }}
                 className="min-w-0 flex-1 bg-white px-3 py-2.5 text-sm text-zinc-800 outline-none"
               />
@@ -299,7 +293,7 @@ export function CollectionEditor({ collectionId }: { collectionId?: string }) {
           <Field label={t("description")}>
             <textarea
               value={description}
-              onChange={(event) => setDescription(event.target.value)}
+              onChange={(event) => set({ description: event.target.value })}
               rows={3}
               placeholder={t("optional")}
               className={`${fieldClass} h-auto py-2`}
@@ -307,7 +301,7 @@ export function CollectionEditor({ collectionId }: { collectionId?: string }) {
           </Field>
           <div className="max-w-[160px]">
             <Field label={t("homepageLimit")}>
-              <input value={limit} onChange={(event) => setLimit(event.target.value)} inputMode="numeric" className={fieldClass} />
+              <input value={limit} onChange={(event) => set({ limit: event.target.value })} inputMode="numeric" className={fieldClass} />
             </Field>
             <p className="mt-1 text-xs text-zinc-400">{t("homepageLimitHint")}</p>
           </div>
@@ -323,7 +317,7 @@ export function CollectionEditor({ collectionId }: { collectionId?: string }) {
           <Field label={t("search")}>
             <input
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => set({ search: event.target.value })}
               placeholder={t("searchByNameOrCode")}
               className={fieldClass}
             />
@@ -371,7 +365,7 @@ export function CollectionEditor({ collectionId }: { collectionId?: string }) {
               <div
                 key={productId}
                 draggable
-                onDragStart={() => setDragId(productId)}
+                onDragStart={() => set({ dragId: productId })}
                 onDragOver={(event) => event.preventDefault()}
                 onDrop={() => dropOn(productId)}
                 className={`flex items-center gap-3 rounded-xl border bg-white px-3 py-2 ${dragId === productId ? "border-[var(--theme)]" : "border-zinc-200"}`}

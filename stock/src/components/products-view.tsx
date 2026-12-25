@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import {
   CloseIcon,
   DataTable,
@@ -28,6 +27,7 @@ import { pushAlert } from "@/lib/alerts";
 import { useAccess } from "@/lib/access";
 import { useAppearance } from "@/lib/appearance";
 import { errorText, queryKeys, useInvalidate, useProducts, useProductsPage } from "@/lib/queries";
+import { usePageStore } from "@/lib/use-page-store";
 
 const emptyProductFilter = { code: "", productId: "", category: "", brand: "" };
 
@@ -40,11 +40,17 @@ function uniqueNames(values: Array<string | null | undefined>) {
 export function ProductsView() {
   const access = useAccess();
   const { t } = useAppearance();
-  const [page, setPage] = useState(0);
-  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
-  const [filterOpen, setFilterOpen] = useState(false);
-  const [draft, setDraft] = useState(emptyProductFilter);
-  const [applied, setApplied] = useState(emptyProductFilter);
+  const [{ page, pageSize, filterOpen, draft, applied, importOpen, importing, importResult, actionError }, set] = usePageStore(() => ({
+    page: 0,
+    pageSize: DEFAULT_PAGE_SIZE,
+    filterOpen: false,
+    draft: emptyProductFilter,
+    applied: emptyProductFilter,
+    importOpen: false,
+    importing: false,
+    importResult: null as ImportResult | null,
+    actionError: null as string | null,
+  }));
   const productsQuery = useProductsPage({
     page: page + 1,
     limit: pageSize,
@@ -69,10 +75,6 @@ export function ProductsView() {
   );
   const total = productsQuery.data?.total ?? 0;
   const loading = productsQuery.isPending;
-  const [importOpen, setImportOpen] = useState(false);
-  const [importing, setImporting] = useState(false);
-  const [importResult, setImportResult] = useState<ImportResult | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
   const error = actionError ?? errorText(productsQuery.error, t("couldNotLoadProducts"));
 
   async function onDelete(product: Product) {
@@ -81,7 +83,7 @@ export function ProductsView() {
       await deleteProduct(product.id);
       await refresh();
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : t("somethingWrong"));
+      set({ actionError: cause instanceof Error ? cause.message : t("somethingWrong") });
     }
   }
 
@@ -91,26 +93,22 @@ export function ProductsView() {
       <FilterDrawer
         open={filterOpen}
         title={t("filterProducts")}
-        onClose={() => setFilterOpen(false)}
+        onClose={() => set({ filterOpen: false })}
         onFilter={() => {
-          setApplied(draft);
-          setPage(0);
-          setFilterOpen(false);
+          set({ applied: draft, page: 0, filterOpen: false });
         }}
         onReset={() => {
-          setDraft(emptyProductFilter);
-          setApplied(emptyProductFilter);
-          setPage(0);
+          set({ draft: emptyProductFilter, applied: emptyProductFilter, page: 0 });
         }}
       >
         <label className="block text-sm text-zinc-500">
           {t("code")}
-          <input value={draft.code} onChange={(event) => setDraft({ ...draft, code: event.target.value })} className={drawerFieldClass} />
+          <input value={draft.code} onChange={(event) => set({ draft: { ...draft, code: event.target.value } })} className={drawerFieldClass} />
         </label>
         <SearchSelect
           label={t("product")}
           value={draft.productId}
-          onChange={(productId) => setDraft({ ...draft, productId })}
+          onChange={(productId) => set({ draft: { ...draft, productId } })}
           options={productOptions}
           placeholder={t("chooseProduct")}
           emptyLabel={t("all")}
@@ -120,7 +118,7 @@ export function ProductsView() {
         <SearchSelect
           label={t("category")}
           value={draft.category}
-          onChange={(category) => setDraft({ ...draft, category })}
+          onChange={(category) => set({ draft: { ...draft, category } })}
           options={categoryOptions}
           placeholder={t("chooseCategory")}
           emptyLabel={t("all")}
@@ -130,7 +128,7 @@ export function ProductsView() {
         <SearchSelect
           label={t("brand")}
           value={draft.brand}
-          onChange={(brand) => setDraft({ ...draft, brand })}
+          onChange={(brand) => set({ draft: { ...draft, brand } })}
           options={brandOptions}
           placeholder={t("chooseBrand")}
           emptyLabel={t("all")}
@@ -152,10 +150,9 @@ export function ProductsView() {
           page,
           pageSize,
           total,
-          onPageChange: setPage,
+          onPageChange: (page) => set({ page }),
           onPageSizeChange: (size) => {
-            setPageSize(size);
-            setPage(0);
+            set({ pageSize: size, page: 0 });
           },
         }}
         columns={[
@@ -234,8 +231,7 @@ export function ProductsView() {
             <ToolbarButton
               tone="blue"
               onClick={() => {
-                setDraft(applied);
-                setFilterOpen(true);
+                set({ draft: applied, filterOpen: true });
               }}
             >
               <FilterIcon /> {t("filter")}
@@ -250,8 +246,7 @@ export function ProductsView() {
               <ToolbarButton
                 tone="blueSolid"
                 onClick={() => {
-                  setImportResult(null);
-                  setImportOpen(true);
+                  set({ importResult: null, importOpen: true });
                 }}
               >
                 <DownloadIcon /> {t("importProducts")}
@@ -283,15 +278,12 @@ export function ProductsView() {
         sampleCsv={productSample}
         pending={importing}
         result={importResult}
-        onClose={() => setImportOpen(false)}
+        onClose={() => set({ importOpen: false })}
         onImport={(file) => {
-          setImporting(true);
-          setActionError(null);
+          set({ importing: true, actionError: null });
           importProducts(file)
             .then((result) => {
-              setImporting(false);
-              setImportOpen(false);
-              setImportResult(null);
+              set({ importing: false, importOpen: false, importResult: null });
               void refresh();
               if (result.created > 0) {
                 const skipped = result.errors.length
@@ -303,8 +295,7 @@ export function ProductsView() {
               }
             })
             .catch((cause: unknown) => {
-              setActionError(cause instanceof Error ? cause.message : t("couldNotImportProducts"));
-              setImporting(false);
+              set({ actionError: cause instanceof Error ? cause.message : t("couldNotImportProducts"), importing: false });
             });
         }}
       />

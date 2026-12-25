@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { FormEvent, useEffect, useState, type ReactNode } from "react";
+import { FormEvent, useEffect, type ReactNode } from "react";
 import { CloseIcon, DataTable, FileIcon, PencilIcon, RowAction, ToolbarButton, ToolbarLink } from "@/components/data-table";
 import { FilterSelect } from "@/components/filter-select";
 import { Input } from "@/components/ui/input";
@@ -33,6 +33,7 @@ import { useAccess } from "@/lib/access";
 import { useAppearance } from "@/lib/appearance";
 import { useProducts } from "@/lib/queries";
 import { CollectionEditor } from "@/components/collection-form";
+import { usePageStore } from "@/lib/use-page-store";
 
 const fieldClass = "mt-1 h-10 w-full rounded-md border border-[#e6e6e6] bg-white px-3 text-sm text-[#222] outline-none focus:border-[#b9cdfb]";
 
@@ -60,16 +61,17 @@ const orderStatusTone: Record<StoreOrderRow["status"], string> = {
 export function CollectionsView() {
   const { t } = useAppearance();
   const access = useAccess();
-  const [rows, setRows] = useState<StoreCollection[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const [{ rows, error }, set] = usePageStore(() => ({
+    rows: [] as StoreCollection[],
+    error: null as string | null,
+  }));
 
   function load() {
     getStoreCollections()
       .then((collections) => {
-        setRows(collections);
-        setError(null);
+        set({ rows: collections, error: null });
       })
-      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : t("couldNotLoadCollections")));
+      .catch((cause: unknown) => set({ error: cause instanceof Error ? cause.message : t("couldNotLoadCollections") }));
   }
 
   useEffect(() => {
@@ -82,7 +84,7 @@ export function CollectionsView() {
       await deleteStoreCollection(row.id);
       load();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t("couldNotDeleteCollection"));
+      set({ error: cause instanceof Error ? cause.message : t("couldNotDeleteCollection") });
     }
   }
 
@@ -155,20 +157,21 @@ export function CollectionEditView({ collectionId }: { collectionId: string }) {
 
 export function OrdersView() {
   const { t } = useAppearance();
-  const [rows, setRows] = useState<StoreOrderRow[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [status, setStatus] = useState("");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  const [resetKey, setResetKey] = useState(0);
+  const [{ rows, error, status, from, to, resetKey }, set] = usePageStore(() => ({
+    rows: [] as StoreOrderRow[],
+    error: null as string | null,
+    status: "",
+    from: "",
+    to: "",
+    resetKey: 0,
+  }));
 
   function load() {
     getStoreOrders()
       .then((orders) => {
-        setRows(orders);
-        setError(null);
+        set({ rows: orders, error: null });
       })
-      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : t("couldNotLoadOrders")));
+      .catch((cause: unknown) => set({ error: cause instanceof Error ? cause.message : t("couldNotLoadOrders") }));
   }
 
   useEffect(() => {
@@ -176,10 +179,8 @@ export function OrdersView() {
   }, []);
 
   function clearFilters() {
-    setStatus("");
-    setFrom("");
-    setTo("");
-    setResetKey((value) => value + 1);
+    set({ status: "", from: "", to: "" });
+    set(({ resetKey: value }) => ({ resetKey: value + 1 }));
   }
 
   const rangeError = from && to && from > to ? t("dateRangeFromInvalid") : null;
@@ -245,7 +246,7 @@ export function OrdersView() {
           <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
             <FilterSelect
               value={status}
-              onValueChange={setStatus}
+              onValueChange={(status) => set({ status })}
               emptyLabel={t("allStatuses")}
               placeholder={t("allStatuses")}
               options={orderStatuses.map((item) => ({ value: item, label: orderStatusLabel(t, item) }))}
@@ -256,7 +257,7 @@ export function OrdersView() {
               aria-label={t("fromDate")}
               value={from}
               max={to || undefined}
-              onChange={(event) => setFrom(event.target.value)}
+              onChange={(event) => set({ from: event.target.value })}
               className="h-10 sm:w-40"
             />
             <Input
@@ -264,7 +265,7 @@ export function OrdersView() {
               aria-label={t("toDate")}
               value={to}
               min={from || undefined}
-              onChange={(event) => setTo(event.target.value)}
+              onChange={(event) => set({ to: event.target.value })}
               className="h-10 sm:w-40"
             />
             <ToolbarButton tone="blue" onClick={clearFilters}>
@@ -281,7 +282,9 @@ function OrderActions({ row, onDeleted, showView = true }: { row: StoreOrderRow;
   const { t } = useAppearance();
   const access = useAccess();
   const router = useRouter();
-  const [busy, setBusy] = useState(false);
+  const [{ busy }, set] = usePageStore(() => ({
+    busy: false,
+  }));
   const canConfirm = access.can("sales", "create") && row.status !== "cancelled";
   const canCancel = access.can("store", "delete");
 
@@ -300,13 +303,13 @@ function OrderActions({ row, onDeleted, showView = true }: { row: StoreOrderRow;
       confirmLabel: t("delete"),
     });
     if (!confirmed) return;
-    setBusy(true);
+    set({ busy: true });
     try {
       await deleteStoreOrder(row.id);
       pushAlert("success", t("orderWasDeleted").replace("{reference}", row.reference));
       onDeleted();
     } catch {
-      setBusy(false);
+      set({ busy: false });
     }
   }
 
@@ -336,25 +339,26 @@ function OrderActions({ row, onDeleted, showView = true }: { row: StoreOrderRow;
 export function OrderDetailView({ orderId }: { orderId: string }) {
   const { t } = useAppearance();
   const router = useRouter();
-  const [row, setRow] = useState<StoreOrderRow | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [{ row, error }, set] = usePageStore(() => ({
+    row: null as StoreOrderRow | null,
+    error: null as string | null,
+  }));
 
   useEffect(() => {
     let active = true;
     getStoreOrder(orderId)
       .then((order) => {
         if (!active) return;
-        setRow(order);
-        setError(null);
+        set({ row: order, error: null });
       })
       .catch((cause: unknown) => {
         if (!active) return;
-        setError(cause instanceof Error ? cause.message : t("couldNotLoadOrder"));
+        set({ error: cause instanceof Error ? cause.message : t("couldNotLoadOrder") });
       });
     return () => {
       active = false;
     };
-  }, [orderId]);
+  }, [orderId, set]);
 
   if (error) return <p className="text-sm text-rose-500">{error}</p>;
   if (!row) return <p className="text-sm text-zinc-400">{t("loadingOrder")}</p>;
@@ -503,18 +507,18 @@ export function OptionCreateView({ kind }: { kind: "categories" | "brands" | "un
 function CategoriesTable() {
   const { t } = useAppearance();
   const access = useAccess();
-  const [rows, setRows] = useState<StoreCategory[]>([]);
-  const [virtual, setVirtual] = useState<string[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const [{ rows, virtual, error }, set] = usePageStore(() => ({
+    rows: [] as StoreCategory[],
+    virtual: [] as string[],
+    error: null as string | null,
+  }));
 
   function load() {
     getStoreCategories()
       .then((result) => {
-        setRows(result.categories);
-        setVirtual(result.virtual);
-        setError(null);
+        set({ rows: result.categories, virtual: result.virtual, error: null });
       })
-      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : t("couldNotLoadStoreCategories")));
+      .catch((cause: unknown) => set({ error: cause instanceof Error ? cause.message : t("couldNotLoadStoreCategories") }));
   }
 
   useEffect(() => {
@@ -527,7 +531,7 @@ function CategoriesTable() {
       await deleteStoreCategory(row.id);
       load();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t("couldNotDeleteCategory"));
+      set({ error: cause instanceof Error ? cause.message : t("couldNotDeleteCategory") });
     }
   }
 
@@ -571,18 +575,18 @@ function CategoriesTable() {
 function BrandsTable() {
   const { t } = useAppearance();
   const access = useAccess();
-  const [rows, setRows] = useState<StoreBrand[]>([]);
-  const [virtual, setVirtual] = useState<string[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const [{ rows, virtual, error }, set] = usePageStore(() => ({
+    rows: [] as StoreBrand[],
+    virtual: [] as string[],
+    error: null as string | null,
+  }));
 
   function load() {
     getStoreBrands()
       .then((result) => {
-        setRows(result.brands);
-        setVirtual(result.virtual);
-        setError(null);
+        set({ rows: result.brands, virtual: result.virtual, error: null });
       })
-      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : t("couldNotLoadBrands")));
+      .catch((cause: unknown) => set({ error: cause instanceof Error ? cause.message : t("couldNotLoadBrands") }));
   }
 
   useEffect(() => {
@@ -595,7 +599,7 @@ function BrandsTable() {
       await deleteStoreBrand(row.id);
       load();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t("couldNotDeleteBrand"));
+      set({ error: cause instanceof Error ? cause.message : t("couldNotDeleteBrand") });
     }
   }
 
@@ -640,29 +644,31 @@ function UnitsTable() {
   const { t } = useAppearance();
   const access = useAccess();
   const products = useProducts();
-  const [rows, setRows] = useState<Array<{ id: string; name: string; shortName: string }>>([]);
-  const [error, setError] = useState<string | null>(null);
+  const [{ rows, error }, set] = usePageStore(() => ({
+    rows: [] as Array<{ id: string; name: string; shortName: string }>,
+    error: null as string | null,
+  }));
 
   useEffect(() => {
     getUnits()
-      .then(setRows)
-      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : t("couldNotLoadUnits")));
-  }, []);
+      .then((rows) => set({ rows }))
+      .catch((cause: unknown) => set({ error: cause instanceof Error ? cause.message : t("couldNotLoadUnits") }));
+  }, [set]);
 
   const virtual = [...new Set((products.data ?? []).map((product) => product.unit.trim()).filter((name) => name && !rows.some((row) => row.shortName === name || row.name.toLowerCase() === name.toLowerCase())))];
 
   async function onDelete(unit: { id: string; name: string; shortName: string }) {
     if (rows.length <= 1) {
-      setError(t("keepOneUnit"));
+      set({ error: t("keepOneUnit") });
       return;
     }
     if (!(await confirmAction(`Delete ${unit.name}?`, { title: t("deleteUnitTitle"), confirmLabel: t("delete") }))) return;
     try {
       await deleteUnit(unit.id);
-      setRows((current) => current.filter((item) => item.id !== unit.id));
-      setError(null);
+      set(({ rows: current }) => ({ rows: current.filter((item) => item.id !== unit.id) }));
+      set({ error: null });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t("couldNotDeleteUnit"));
+      set({ error: cause instanceof Error ? cause.message : t("couldNotDeleteUnit") });
     }
   }
 
@@ -705,7 +711,9 @@ function UnitsTable() {
 function UnitForm() {
   const { t } = useAppearance();
   const router = useRouter();
-  const [error, setError] = useState<string | null>(null);
+  const [{ error }, set] = usePageStore(() => ({
+    error: null as string | null,
+  }));
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -716,7 +724,7 @@ function UnitForm() {
       await createUnit({ name, shortName });
       router.push("/products/options?tab=units");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t("couldNotSaveUnit"));
+      set({ error: cause instanceof Error ? cause.message : t("couldNotSaveUnit") });
     }
   }
 
@@ -755,7 +763,9 @@ function NameForm({
 }) {
   const { t } = useAppearance();
   const router = useRouter();
-  const [error, setError] = useState<string | null>(null);
+  const [{ error }, set] = usePageStore(() => ({
+    error: null as string | null,
+  }));
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -768,7 +778,7 @@ function NameForm({
       });
       router.push(back);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t("couldNotSave"));
+      set({ error: cause instanceof Error ? cause.message : t("couldNotSave") });
     }
   }
 
@@ -803,7 +813,9 @@ function NameForm({
 function DiscountForm() {
   const { t } = useAppearance();
   const router = useRouter();
-  const [error, setError] = useState<string | null>(null);
+  const [{ error }, set] = usePageStore(() => ({
+    error: null as string | null,
+  }));
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -818,7 +830,7 @@ function DiscountForm() {
       });
       router.push("/products/options?tab=discounts");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t("couldNotSaveDiscount"));
+      set({ error: cause instanceof Error ? cause.message : t("couldNotSaveDiscount") });
     }
   }
 

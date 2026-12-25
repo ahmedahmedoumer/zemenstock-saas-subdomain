@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { PayslipLink } from "@/components/bank-payment-fields";
 import { DataTable, FileIcon, ToolbarButton } from "@/components/data-table";
 import { ExportColumnsDrawer } from "@/components/export-columns-drawer";
@@ -19,6 +19,7 @@ import { useAccess } from "@/lib/access";
 import { useAppearance } from "@/lib/appearance";
 import { downloadExcel, printTable } from "@/lib/export";
 import { errorText, useBanks, useTransactions } from "@/lib/queries";
+import { usePageStore } from "@/lib/use-page-store";
 
 const defaultColumns = accountExportColumns.filter((column) => column !== "payslip");
 
@@ -44,9 +45,11 @@ export default function BankDetailPage({ accountId }: { accountId?: string }) {
     }
     return transactionsForAccount([transaction], banks, id).length > 0;
   });
-  const [exportOpen, setExportOpen] = useState(false);
-  const [selected, setSelected] = useState<AccountExportColumn[]>([...defaultColumns]);
-  const [exportError, setExportError] = useState<string | null>(null);
+  const [{ exportOpen, selected, exportError }, set] = usePageStore(() => ({
+    exportOpen: false,
+    selected: [...defaultColumns] as AccountExportColumn[],
+    exportError: null as string | null,
+  }));
   const columns = useMemo(
     () => accountExportColumns.map((column) => ({ id: column, label: accountExportHeaders([column], t)[0] ?? column })),
     [t],
@@ -56,22 +59,20 @@ export default function BankDetailPage({ accountId }: { accountId?: string }) {
     errorText(transactionsQuery.error, t("couldNotLoadAccounting"));
 
   function toggle(column: string) {
-    setSelected((current) =>
-      current.includes(column as AccountExportColumn)
+    set(({ selected: current }) => ({ selected: current.includes(column as AccountExportColumn)
         ? current.filter((item) => item !== column)
-        : [...current, column as AccountExportColumn],
-    );
-    setExportError(null);
+        : [...current, column as AccountExportColumn] }));
+    set({ exportError: null });
   }
 
   function exportRows() {
     const chosen = accountExportColumns.filter((column) => selected.includes(column));
     if (!chosen.length) {
-      setExportError(t("chooseAtLeastOneColumn"));
+      set({ exportError: t("chooseAtLeastOneColumn") });
       return null;
     }
     if (!transactions.length) {
-      setExportError(t("noTransactionsToExport"));
+      set({ exportError: t("noTransactionsToExport") });
       return null;
     }
     return {
@@ -102,20 +103,20 @@ export default function BankDetailPage({ accountId }: { accountId?: string }) {
         columns={columns}
         selected={selected}
         error={exportError}
-        onClose={() => setExportOpen(false)}
+        onClose={() => set({ exportOpen: false })}
         onToggle={toggle}
-        onSelectAll={() => setSelected(selected.length === accountExportColumns.length ? [] : [...accountExportColumns])}
+        onSelectAll={() => set({ selected: selected.length === accountExportColumns.length ? [] : [...accountExportColumns] })}
         onPdf={() => {
           const payload = exportRows();
           if (!payload) return;
           printTable(`${bank?.name ?? t("account")} ${t("transactionsTitle")}`, payload.headers, payload.rows);
-          setExportOpen(false);
+          set({ exportOpen: false });
         }}
         onExcel={() => {
           const payload = exportRows();
           if (!payload) return;
           downloadExcel(`${(bank?.name ?? "account").toLowerCase().replace(/[^a-z0-9]+/gi, "-")}-transactions.xls`, payload.headers, payload.rows);
-          setExportOpen(false);
+          set({ exportOpen: false });
         }}
       />
       <DataTable
@@ -184,10 +185,10 @@ export default function BankDetailPage({ accountId }: { accountId?: string }) {
         ]}
         toolbar={() => (
           <>
-            <ToolbarButton tone="green" onClick={() => { setExportError(null); setExportOpen(true); }}>
+            <ToolbarButton tone="green" onClick={() => { set({ exportError: null, exportOpen: true }); }}>
               <FileIcon /> {t("pdf")}
             </ToolbarButton>
-            <ToolbarButton tone="red" onClick={() => { setExportError(null); setExportOpen(true); }}>
+            <ToolbarButton tone="red" onClick={() => { set({ exportError: null, exportOpen: true }); }}>
               <FileIcon /> {t("excel")}
             </ToolbarButton>
           </>

@@ -1,33 +1,36 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { DataTable } from "@/components/data-table";
 import { StatusPill } from "@/components/trade-list";
 import { NotAuthorized, useAccess } from "@/lib/access";
 import { useAppearance } from "@/lib/appearance";
 import { Trade, getPurchase, getSale, money } from "@/lib/api";
+import { usePageStore } from "@/lib/use-page-store";
 
 export function TradeDetail({ kind, id }: { kind: "purchase" | "sale"; id: string }) {
   const { t } = useAppearance();
   const access = useAccess();
   const purchase = kind === "purchase";
-  const [document, setDocument] = useState<Trade | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [{ document, error }, set] = usePageStore(() => ({
+    document: null as Trade | null,
+    error: null as string | null,
+  }));
 
   useEffect(() => {
     let active = true;
     (purchase ? getPurchase(id) : getSale(id))
       .then((row) => {
-        if (active) setDocument(row);
+        if (active) set({ document: row });
       })
       .catch((cause: unknown) => {
-        if (active) setError(cause instanceof Error ? cause.message : t("couldNotLoadThisRecord"));
+        if (active) set({ error: cause instanceof Error ? cause.message : t("couldNotLoadThisRecord") });
       });
     return () => {
       active = false;
     };
-  }, [id, purchase, t]);
+  }, [id, purchase, t, set]);
 
   if (error) return <p className="text-sm text-rose-500">{error}</p>;
   if (!document || !access.ready) return <p className="text-sm text-zinc-400">{t("loading")}</p>;

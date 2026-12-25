@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FormEvent, useState } from "react";
+import { FormEvent } from "react";
 import { useAppearance } from "@/lib/appearance";
 import { createPermissionGroup, updatePermissionGroup } from "@/lib/api";
 import { PermissionMap, blankPermissions, permissionCatalog, type PermissionGroup } from "@/lib/preferences";
 import { errorText, queryKeys, useInvalidate, usePermissionGroups } from "@/lib/queries";
+import { usePageStore } from "@/lib/use-page-store";
 
 const fieldClass = "mt-1 h-10 w-full rounded-md border border-[#e6e6e6] bg-white px-3 text-sm outline-none focus:border-[#b9cdfb]";
 
@@ -61,17 +62,19 @@ function RoleEditor({ group }: { group?: PermissionGroup }) {
   const router = useRouter();
   const { t } = useAppearance();
   const refresh = useInvalidate(queryKeys.permissionGroups, queryKeys.access);
-  const [name, setName] = useState(group?.name ?? "");
-  const [description, setDescription] = useState(group?.description ?? "");
-  const [permissions, setPermissions] = useState<PermissionMap>(group?.permissions ?? blankPermissions(false));
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [{ name, description, permissions, saving, error }, set] = usePageStore(() => ({
+    name: group?.name ?? "",
+    description: group?.description ?? "",
+    permissions: (group?.permissions ?? blankPermissions(false)) as PermissionMap,
+    saving: false,
+    error: null as string | null,
+  }));
 
   function toggle(moduleId: string, action: keyof PermissionMap[string]) {
-    setPermissions((current) => ({
+    set(({ permissions: current }) => ({ permissions: {
       ...current,
       [moduleId]: { ...current[moduleId], [action]: !current[moduleId][action] },
-    }));
+    } }));
   }
 
   function moduleLabel(id: string, fallback: string) {
@@ -84,16 +87,14 @@ function RoleEditor({ group }: { group?: PermissionGroup }) {
     const trimmed = name.trim();
     if (!trimmed || saving) return;
     const body = { name: trimmed, description: description.trim(), permissions };
-    setSaving(true);
-    setError(null);
+    set({ saving: true, error: null });
     try {
       if (group) await updatePermissionGroup(group.id, body);
       else await createPermissionGroup(body);
       await refresh();
       router.push("/settings?tab=permissions");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t("somethingWrong"));
-      setSaving(false);
+      set({ error: cause instanceof Error ? cause.message : t("somethingWrong"), saving: false });
     }
   }
 
@@ -104,11 +105,11 @@ function RoleEditor({ group }: { group?: PermissionGroup }) {
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <label className="block text-sm text-zinc-500">
             {t("roleName")}
-            <input value={name} onChange={(event) => setName(event.target.value)} required className={fieldClass} />
+            <input value={name} onChange={(event) => set({ name: event.target.value })} required className={fieldClass} />
           </label>
           <label className="block text-sm text-zinc-500">
             {t("description")}
-            <input value={description} onChange={(event) => setDescription(event.target.value)} className={fieldClass} />
+            <input value={description} onChange={(event) => set({ description: event.target.value })} className={fieldClass} />
           </label>
         </div>
       </section>

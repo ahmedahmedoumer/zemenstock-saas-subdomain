@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 import { confirmAction } from "@/components/confirm-dialog";
 import { CloseIcon, DataTable, FileIcon, FilterIcon, PlusIcon, RowMenu, ToolbarButton, ToolbarLink } from "@/components/data-table";
 import { FilterDrawer, drawerFieldClass } from "@/components/filter-drawer";
@@ -21,6 +21,7 @@ import { NotAuthorized, useAccess } from "@/lib/access";
 import { useAppearance } from "@/lib/appearance";
 import { downloadExcel, printTable } from "@/lib/export";
 import { cachedWarehouses, errorText, queryKeys, useAdjustments, useInvalidate, useWarehouses } from "@/lib/queries";
+import { usePageStore } from "@/lib/use-page-store";
 
 type DraftLine = {
   productId: string;
@@ -37,9 +38,12 @@ const emptyAdjustmentFilter = { warehouseId: "", from: "", to: "" };
 export function AdjustmentList() {
   const access = useAccess();
   const { t } = useAppearance();
-  const [filterOpen, setFilterOpen] = useState(false);
-  const [draft, setDraft] = useState(emptyAdjustmentFilter);
-  const [applied, setApplied] = useState(emptyAdjustmentFilter);
+  const [{ filterOpen, draft, applied, actionError }, set] = usePageStore(() => ({
+    filterOpen: false,
+    draft: emptyAdjustmentFilter,
+    applied: emptyAdjustmentFilter,
+    actionError: null as string | null,
+  }));
   const adjustmentsQuery = useAdjustments({
     warehouseId: applied.warehouseId || undefined,
     from: applied.from || undefined,
@@ -51,7 +55,6 @@ export function AdjustmentList() {
     access.canSeeRecord({ module: "adjustment", warehouseId: row.warehouseId, createdById: row.createdById }),
   );
   const warehouses = (warehousesQuery.data ?? []).filter((warehouse) => access.allowsWarehouse(warehouse.id));
-  const [actionError, setActionError] = useState<string | null>(null);
   const error = actionError ?? errorText(adjustmentsQuery.error, t("couldNotLoadAdjustments"));
 
   async function onDelete(row: StockAdjustment) {
@@ -66,7 +69,7 @@ export function AdjustmentList() {
       await deleteAdjustment(row.id);
       await refresh();
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : t("couldNotDeleteAdjustment"));
+      set({ actionError: cause instanceof Error ? cause.message : t("couldNotDeleteAdjustment") });
     }
   }
 
@@ -76,21 +79,19 @@ export function AdjustmentList() {
       <FilterDrawer
         open={filterOpen}
         title={t("filterAdjustments")}
-        onClose={() => setFilterOpen(false)}
+        onClose={() => set({ filterOpen: false })}
         onFilter={() => {
-          setApplied(draft);
-          setFilterOpen(false);
+          set({ applied: draft, filterOpen: false });
         }}
         onReset={() => {
-          setDraft(emptyAdjustmentFilter);
-          setApplied(emptyAdjustmentFilter);
+          set({ draft: emptyAdjustmentFilter, applied: emptyAdjustmentFilter });
         }}
       >
         <label className="block text-sm text-zinc-500">
           {t("warehouse")}
           <select
             value={draft.warehouseId}
-            onChange={(event) => setDraft({ ...draft, warehouseId: event.target.value })}
+            onChange={(event) => set({ draft: { ...draft, warehouseId: event.target.value } })}
             className={drawerFieldClass}
           >
             <option value="">{t("all")}</option>
@@ -103,11 +104,11 @@ export function AdjustmentList() {
         </label>
         <label className="block text-sm text-zinc-500">
           {t("fromDate")}
-          <input type="date" value={draft.from} onChange={(event) => setDraft({ ...draft, from: event.target.value })} className={drawerFieldClass} />
+          <input type="date" value={draft.from} onChange={(event) => set({ draft: { ...draft, from: event.target.value } })} className={drawerFieldClass} />
         </label>
         <label className="block text-sm text-zinc-500">
           {t("toDate")}
-          <input type="date" value={draft.to} onChange={(event) => setDraft({ ...draft, to: event.target.value })} className={drawerFieldClass} />
+          <input type="date" value={draft.to} onChange={(event) => set({ draft: { ...draft, to: event.target.value } })} className={drawerFieldClass} />
         </label>
       </FilterDrawer>
       <DataTable
@@ -175,8 +176,7 @@ export function AdjustmentList() {
             <ToolbarButton
               tone="blue"
               onClick={() => {
-                setDraft(applied);
-                setFilterOpen(true);
+                set({ draft: applied, filterOpen: true });
               }}
             >
               <FilterIcon /> {t("filter")}
@@ -229,33 +229,37 @@ export function AdjustmentForm({ documentId }: { documentId?: string }) {
   const access = useAccess();
   const { t } = useAppearance();
   const router = useRouter();
-  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [reference, setReference] = useState("");
-  const [warehouseId, setWarehouseId] = useState("");
-  const [notes, setNotes] = useState("");
-  const [date, setDate] = useState(todayInput);
-  const [query, setQuery] = useState("");
-  const [lines, setLines] = useState<DraftLine[]>([]);
-  const [message, setMessage] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
-  const [ready, setReady] = useState(false);
-  const [owned, setOwned] = useState<StockAdjustment | null>(null);
+  const [
+    { warehouses, products, reference, warehouseId, notes, date, query, lines, message, pending, ready, owned },
+    set,
+  ] = usePageStore(() => ({
+    warehouses: [] as Warehouse[],
+    products: [] as Product[],
+    reference: "",
+    warehouseId: "",
+    notes: "",
+    date: todayInput(),
+    query: "",
+    lines: [] as DraftLine[],
+    message: null as string | null,
+    pending: false,
+    ready: false,
+    owned: null as StockAdjustment | null,
+  }));
 
   useEffect(() => {
     Promise.all([cachedWarehouses(), getProducts(), documentId ? getAdjustment(documentId) : nextAdjustmentReference()])
       .then(([warehouseRows, productRows, extra]) => {
-        setWarehouses(warehouseRows);
-        setProducts(productRows);
+        set({ warehouses: warehouseRows, products: productRows });
         if (documentId) {
           const existing = extra as StockAdjustment;
-          setOwned(existing);
-          setReference(existing.reference);
-          setWarehouseId(existing.warehouseId);
-          setDate(existing.createdAt.slice(0, 10));
-          setNotes(existing.notes ?? "");
-          setLines(
-            existing.lines.map((line) => {
+          set({
+            owned: existing,
+            reference: existing.reference,
+            warehouseId: existing.warehouseId,
+            date: existing.createdAt.slice(0, 10),
+            notes: existing.notes ?? "",
+            lines: existing.lines.map((line) => {
               const product = productRows.find((item) => item.id === line.productId);
               const systemQty = product?.stocks.find((stock) => stock.warehouseId === existing.warehouseId)?.qty ?? line.systemQty;
               return {
@@ -266,26 +270,23 @@ export function AdjustmentForm({ documentId }: { documentId?: string }) {
                 actualQty: line.actualQty,
               };
             }),
-          );
+          });
         } else {
-          setWarehouseId(warehouseRows[0]?.id ?? "");
-          setReference(extra.reference);
+          set({ warehouseId: warehouseRows[0]?.id ?? "", reference: extra.reference });
         }
-        setReady(true);
+        set({ ready: true });
       })
-      .catch((cause: unknown) => setMessage(cause instanceof Error ? cause.message : "Could not load the adjustment form"));
-  }, [documentId]);
+      .catch((cause: unknown) => set({ message: cause instanceof Error ? cause.message : "Could not load the adjustment form" }));
+  }, [documentId, set]);
 
   useEffect(() => {
-    setLines((current) =>
-      current.map((line) => {
+    set(({ lines: current }) => ({ lines: current.map((line) => {
         const product = products.find((item) => item.id === line.productId);
         const systemQty = product?.stocks.find((stock) => stock.warehouseId === warehouseId)?.qty ?? 0;
         const unchanged = Math.abs(line.actualQty - line.systemQty) < 0.001;
         return { ...line, systemQty, actualQty: unchanged ? systemQty : line.actualQty };
-      }),
-    );
-  }, [warehouseId, products]);
+      }) }));
+  }, [warehouseId, products, set]);
 
   const matches = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -301,26 +302,26 @@ export function AdjustmentForm({ documentId }: { documentId?: string }) {
 
   function addProduct(product: Product) {
     if (lines.some((line) => line.productId === product.id)) {
-      setMessage(`${product.name} is already on this adjustment.`);
+      set({ message: `${product.name} is already on this adjustment.` });
       return;
     }
     const qty = systemQty(product);
-    setMessage(null);
-    setLines((current) => [...current, { productId: product.id, name: product.name, code: product.code, systemQty: qty, actualQty: qty }]);
-    setQuery("");
+    set({ message: null });
+    set(({ lines: current }) => ({ lines: [...current, { productId: product.id, name: product.name, code: product.code, systemQty: qty, actualQty: qty }] }));
+    set({ query: "" });
   }
 
   async function save() {
     const changed = lines.filter((line) => Math.abs(line.actualQty - line.systemQty) > 0.001);
     if (!warehouseId) {
-      setMessage("Choose a warehouse.");
+      set({ message: "Choose a warehouse." });
       return;
     }
     if (!changed.length) {
-      setMessage("Enter a counted quantity that is different from the system quantity.");
+      set({ message: "Enter a counted quantity that is different from the system quantity." });
       return;
     }
-    setPending(true);
+    set({ pending: true });
     try {
       const body = {
         warehouseId,
@@ -333,8 +334,7 @@ export function AdjustmentForm({ documentId }: { documentId?: string }) {
       router.push("/adjustment");
       router.refresh();
     } catch (cause) {
-      setMessage(cause instanceof Error ? cause.message : "Could not save the adjustment");
-      setPending(false);
+      set({ message: cause instanceof Error ? cause.message : "Could not save the adjustment", pending: false });
     }
   }
 
@@ -361,7 +361,7 @@ export function AdjustmentForm({ documentId }: { documentId?: string }) {
         <div className="grid gap-4 lg:grid-cols-2">
           <label className="block">
             <FieldLabel required>{t("warehouse")}</FieldLabel>
-            <select value={warehouseId} onChange={(event) => setWarehouseId(event.target.value)} className={fieldClass}>
+            <select value={warehouseId} onChange={(event) => set({ warehouseId: event.target.value })} className={fieldClass}>
               <option value="" disabled>
                 {t("chooseWarehouse")}
               </option>
@@ -374,7 +374,7 @@ export function AdjustmentForm({ documentId }: { documentId?: string }) {
           </label>
           <label className="block">
             <FieldLabel required>{t("date")}</FieldLabel>
-            <input type="date" value={date} onChange={(event) => setDate(event.target.value)} required className={fieldClass} />
+            <input type="date" value={date} onChange={(event) => set({ date: event.target.value })} required className={fieldClass} />
           </label>
         </div>
         <div className="relative mt-5">
@@ -383,7 +383,7 @@ export function AdjustmentForm({ documentId }: { documentId?: string }) {
             <SearchIcon />
             <input
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => set({ query: event.target.value })}
               placeholder={t("scanSearchProduct")}
               className="h-full w-full bg-transparent text-sm outline-none placeholder:text-zinc-400"
             />
@@ -441,7 +441,7 @@ export function AdjustmentForm({ documentId }: { documentId?: string }) {
                           value={line.actualQty}
                           onChange={(event) => {
                             const actualQty = Number(event.target.value);
-                            setLines((current) => current.map((item) => (item.productId === line.productId ? { ...item, actualQty } : item)));
+                            set(({ lines: current }) => ({ lines: current.map((item) => (item.productId === line.productId ? { ...item, actualQty } : item)) }));
                           }}
                           className="h-9 w-24 rounded-md border border-[#e4e6ee] px-2"
                         />
@@ -451,14 +451,12 @@ export function AdjustmentForm({ documentId }: { documentId?: string }) {
                           value={type}
                           onChange={(event) => {
                             const next = event.target.value;
-                            setLines((current) =>
-                              current.map((item) => {
+                            set(({ lines: current }) => ({ lines: current.map((item) => {
                                 if (item.productId !== line.productId) return item;
                                 const gap = Math.abs(item.actualQty - item.systemQty);
                                 const actualQty = next === "Subtraction" ? Math.max(item.systemQty - (gap || 1), 0) : item.systemQty + (gap || 1);
                                 return { ...item, actualQty };
-                              }),
-                            );
+                              }) }));
                           }}
                           className="h-9 rounded-md border border-[#e4e6ee] bg-white px-2"
                         >
@@ -470,7 +468,7 @@ export function AdjustmentForm({ documentId }: { documentId?: string }) {
                         <button
                           type="button"
                           aria-label={t("remove")}
-                          onClick={() => setLines((current) => current.filter((item) => item.productId !== line.productId))}
+                          onClick={() => set(({ lines: current }) => ({ lines: current.filter((item) => item.productId !== line.productId) }))}
                           className="text-zinc-400 hover:text-rose-500"
                         >
                           <CloseIcon />
@@ -487,7 +485,7 @@ export function AdjustmentForm({ documentId }: { documentId?: string }) {
           <FieldLabel>{t("note")}</FieldLabel>
           <textarea
             value={notes}
-            onChange={(event) => setNotes(event.target.value)}
+            onChange={(event) => set({ notes: event.target.value })}
             rows={3}
             placeholder={t("notePlaceholder")}
             className="w-full rounded-md border border-[#e4e6ee] bg-[#f7f8fb] px-3 py-2 text-sm outline-none focus:border-[var(--theme)]"
@@ -510,14 +508,16 @@ export function AdjustmentForm({ documentId }: { documentId?: string }) {
 export function AdjustmentDetail({ id }: { id: string }) {
   const access = useAccess();
   const { t } = useAppearance();
-  const [row, setRow] = useState<StockAdjustment | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [{ row, error }, set] = usePageStore(() => ({
+    row: null as StockAdjustment | null,
+    error: null as string | null,
+  }));
 
   useEffect(() => {
     getAdjustment(id)
-      .then(setRow)
-      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "Could not load this adjustment"));
-  }, [id]);
+      .then((row) => set({ row }))
+      .catch((cause: unknown) => set({ error: cause instanceof Error ? cause.message : "Could not load this adjustment" }));
+  }, [id, set]);
 
   if (error) return <p className="text-sm text-rose-500">{error}</p>;
   if (!row || !access.ready) return <p>{t("loading")}</p>;

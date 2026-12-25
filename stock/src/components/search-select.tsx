@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { drawerFieldClass } from "@/components/filter-drawer";
+import { usePageStore } from "@/lib/use-page-store";
 
 export function SearchSelect({
   label,
@@ -22,8 +23,10 @@ export function SearchSelect({
   searchLabel: string;
   noMatchLabel: string;
 }) {
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
+  const [{ open, query }, set] = usePageStore(() => ({
+    open: false,
+    query: "",
+  }));
   const root = useRef<HTMLDivElement>(null);
   const selected = options.find((option) => option.value === value);
   const visible = useMemo(() => {
@@ -35,11 +38,11 @@ export function SearchSelect({
   useEffect(() => {
     if (!open) return;
     function onPointer(event: MouseEvent) {
-      if (!root.current?.contains(event.target as Node)) setOpen(false);
+      if (!root.current?.contains(event.target as Node)) set({ open: false });
     }
     document.addEventListener("mousedown", onPointer);
     return () => document.removeEventListener("mousedown", onPointer);
-  }, [open]);
+  }, [open, set]);
 
   return (
     <div ref={root} className="relative block text-sm text-zinc-500">
@@ -48,8 +51,8 @@ export function SearchSelect({
         type="button"
         className={`${drawerFieldClass} flex items-center justify-between text-left`}
         onClick={() => {
-          setOpen((current) => !current);
-          setQuery("");
+          set(({ open: current }) => ({ open: !current }));
+          set({ query: "" });
         }}
       >
         <span className={selected ? "text-[#222]" : "text-zinc-400"}>{selected?.label ?? placeholder}</span>
@@ -59,7 +62,7 @@ export function SearchSelect({
         <div className="absolute z-20 mt-1 w-full rounded-md border border-[#e6e6e6] bg-white p-2 shadow-lg">
           <input
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => set({ query: event.target.value })}
             placeholder={searchLabel}
             className={drawerFieldClass}
             autoFocus
@@ -70,7 +73,7 @@ export function SearchSelect({
               className="block w-full rounded px-2 py-1.5 text-left text-sm text-[#222] hover:bg-[#f4f6fb]"
               onClick={() => {
                 onChange("");
-                setOpen(false);
+                set({ open: false });
               }}
             >
               {emptyLabel}
@@ -84,7 +87,7 @@ export function SearchSelect({
                 }`}
                 onClick={() => {
                   onChange(option.value);
-                  setOpen(false);
+                  set({ open: false });
                 }}
               >
                 {option.label}

@@ -1,9 +1,10 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect } from "react";
 import { useAccess } from "@/lib/access";
 import { useAppearance } from "@/lib/appearance";
 import { usePeople } from "@/lib/queries";
+import { usePageStore } from "@/lib/use-page-store";
 
 const storageKey = "zemen-sms-campaigns";
 
@@ -31,21 +32,23 @@ export function SmsView() {
   const access = useAccess();
   const people = usePeople("customer");
   const customers = (people.data ?? []).filter((person) => person.phone?.trim());
-  const [selected, setSelected] = useState<string[]>([]);
-  const [message, setMessage] = useState("");
-  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
-  const [saved, setSaved] = useState(false);
+  const [{ selected, message, campaigns, saved }, set] = usePageStore(() => ({
+    selected: [] as string[],
+    message: "",
+    campaigns: [] as Campaign[],
+    saved: false,
+  }));
 
   useEffect(() => {
-    setCampaigns(readCampaigns());
-  }, []);
+    set({ campaigns: readCampaigns() });
+  }, [set]);
 
   useEffect(() => {
-    setSelected(customers.map((person) => person.id));
-  }, [people.data]);
+    set({ selected: customers.map((person) => person.id) });
+  }, [people.data, set]);
 
   function toggle(id: string) {
-    setSelected((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
+    set(({ selected: current }) => ({ selected: current.includes(id) ? current.filter((item) => item !== id) : [...current, id] }));
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -59,9 +62,7 @@ export function SmsView() {
     };
     const rows = [next, ...readCampaigns()];
     localStorage.setItem(storageKey, JSON.stringify(rows));
-    setCampaigns(rows);
-    setMessage("");
-    setSaved(true);
+    set({ campaigns: rows, message: "", saved: true });
   }
 
   return (
@@ -72,13 +73,13 @@ export function SmsView() {
         {saved ? <p className="text-sm text-emerald-600">{t("campaignSaved")}</p> : null}
         <label className="block text-sm text-zinc-500">
           {t("message")}
-          <textarea value={message} onChange={(event) => setMessage(event.target.value)} required maxLength={480} className={`${fieldClass} mt-1 h-28 py-2`} />
+          <textarea value={message} onChange={(event) => set({ message: event.target.value })} required maxLength={480} className={`${fieldClass} mt-1 h-28 py-2`} />
         </label>
         <p className="text-xs text-zinc-400">{message.trim().length}/480</p>
         <div className="max-h-72 space-y-2 overflow-auto rounded-md border border-[#f0f0f0] p-3">
           <div className="flex items-center justify-between text-sm">
             <span className="font-medium text-zinc-700">{t("customersWithPhone")}</span>
-            <button type="button" className="text-[var(--theme)]" onClick={() => setSelected(selected.length === customers.length ? [] : customers.map((person) => person.id))}>
+            <button type="button" className="text-[var(--theme)]" onClick={() => set({ selected: selected.length === customers.length ? [] : customers.map((person) => person.id) })}>
               {selected.length === customers.length ? t("clearSelection") : t("selectAll")}
             </button>
           </div>
