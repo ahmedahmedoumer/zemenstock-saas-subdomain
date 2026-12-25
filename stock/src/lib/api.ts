@@ -1562,6 +1562,7 @@ export type CompanySettings = {
   address: string;
   taxDiscountEnabled: boolean;
   allowNegativeSale: boolean;
+  assistantEnabled: boolean;
   defaultCustomerId: string | null;
   defaultWarehouseId: string | null;
   language: string;
@@ -1573,6 +1574,10 @@ export function getCompanySettings() {
 
 export function saveCompanySettings(body: CompanySettings) {
   return request<CompanySettings>("/settings", { method: "PUT", headers: json, body: JSON.stringify(body) });
+}
+
+export function askAssistant(question: string, locale: string) {
+  return request<{ reply: string }>("/assistant/ask", { method: "POST", headers: json, body: JSON.stringify({ question, locale }) });
 }
 
 export type LocaleCatalog = { locale: string; version: number; strings: Record<string, string> };

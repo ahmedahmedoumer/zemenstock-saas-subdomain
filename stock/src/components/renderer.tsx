@@ -23,6 +23,7 @@ import { useHydrated } from "@/lib/use-hydrated";
 export function Renderer({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const access = useAccess();
+  const assistant = useCompanySettings().data?.assistantEnabled === true;
   const items = useMemo(() => visiblePrimaryNav().filter((item) => access.canOpenAny(item.modules)), [access]);
 
   if (!useHydrated()) return <PortalSkeleton />;
@@ -55,7 +56,7 @@ export function Renderer({ children }: { children: ReactNode }) {
           <Footer className="mx-8 max-md:hidden" />
         </div>
       </div>
-      {access.ready && access.inPackage("ai") ? <AssistantButton /> : null}
+      {access.ready && access.inPackage("ai") && assistant ? <AssistantButton /> : null}
       <MobileTabs pathname={pathname} items={items} />
     </div>
   );

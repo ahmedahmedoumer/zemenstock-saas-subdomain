@@ -217,7 +217,7 @@ signs it, so people see no warning, and it keeps the app up to date by itself.
 They name the rule that was broken. The usual ones for an app like this:
 
 - **"We could not sign in"**: the reviewers' login is wrong, its package ran out, or the server was down.
-- **"Broken or placeholder features"**: the assistant on the phone still answers with samples. See that it is finished
-  or hidden before you publish.
+- **"Broken or placeholder features"**: the AI assistant still gives one fixed answer. It is off until somebody turns it
+  on in Settings, so leave it off in the demo shop while the store looks at the app.
 - **"Payments"**: the app may not lead people to pay for a package outside the store. It only says to contact you. Do
   not add prices or payment details to it.

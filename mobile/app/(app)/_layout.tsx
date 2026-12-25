@@ -1,4 +1,4 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Redirect, Stack } from "expo-router";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
@@ -11,7 +11,7 @@ import { SignedOutBanner, SyncEffects } from "@/components/sync-banner";
 import { Loading } from "@/components/ui";
 import { useAccountStatus } from "@/lib/account-status";
 import { useActor } from "@/lib/actor";
-import { getAccess, getPeople, onPackageExpired } from "@/lib/api";
+import { getAccess, getCompanySettings, getPeople, onPackageExpired } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { tr } from "@/lib/i18n-text";
 import { startConnectivity } from "@/lib/offline/connectivity";
@@ -37,6 +37,7 @@ export default function AppLayout() {
   const entitlements = useEntitlements(signedIn && storeReady);
   const access = useAccess(signedIn && storeReady);
   const pack = usePackage();
+  const company = useQuery({ queryKey: ["company-settings"], queryFn: getCompanySettings, enabled: signedIn && storeReady });
   const switchedOff = useAccountStatus((state) => state.off);
   const expired = Boolean(entitlements.data?.expired);
 
@@ -132,7 +133,7 @@ export default function AppLayout() {
           <Loading />
         </View>
       ) : null}
-      {pack.has("ai") ? <Assistant /> : null}
+      {pack.has("ai") && company.data?.assistantEnabled ? <Assistant /> : null}
     </View>
     </View>
     </AppNotificationsProvider>

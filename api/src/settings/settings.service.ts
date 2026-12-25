@@ -16,6 +16,7 @@ export type CompanySettingsView = {
   address: string;
   taxDiscountEnabled: boolean;
   allowNegativeSale: boolean;
+  assistantEnabled: boolean;
   defaultCustomerId: string | null;
   defaultWarehouseId: string | null;
   language: string;
@@ -28,6 +29,7 @@ type CompanySettingsInput = {
   address?: string;
   taxDiscountEnabled?: boolean;
   allowNegativeSale?: boolean;
+  assistantEnabled?: boolean;
   defaultCustomerId?: string | null;
   defaultWarehouseId?: string | null;
   language?: string;
@@ -68,6 +70,7 @@ export class SettingsService {
       address: this.text(body.address, current?.address),
       taxDiscountEnabled: typeof body.taxDiscountEnabled === 'boolean' ? body.taxDiscountEnabled : current?.taxDiscountEnabled !== false,
       allowNegativeSale: typeof body.allowNegativeSale === 'boolean' ? body.allowNegativeSale : current?.allowNegativeSale === true,
+      assistantEnabled: typeof body.assistantEnabled === 'boolean' ? body.assistantEnabled : current?.assistantEnabled === true,
       defaultCustomerId: customerId,
       defaultWarehouseId: warehouseId,
       language: this.language(body.language, current?.language),
@@ -83,6 +86,7 @@ export class SettingsService {
       address: row?.address ?? '',
       taxDiscountEnabled: row?.taxDiscountEnabled !== false,
       allowNegativeSale: row?.allowNegativeSale === true,
+      assistantEnabled: row?.assistantEnabled === true,
       defaultCustomerId: row?.defaultCustomerId ?? null,
       defaultWarehouseId: row?.defaultWarehouseId ?? null,
       language: row?.language || DEFAULT_LANGUAGE,

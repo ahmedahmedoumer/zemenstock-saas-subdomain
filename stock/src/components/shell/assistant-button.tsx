@@ -2,22 +2,26 @@
 
 import { useEffect, useRef } from "react";
 import { create } from "zustand";
-import { useT } from "@/lib/appearance";
+import { askAssistant } from "@/lib/api";
+import { useAppearance, useT } from "@/lib/appearance";
+import { errorText } from "@/lib/queries";
 
 type Assistant = {
   open: boolean;
   draft: string;
   listening: boolean;
+  waiting: boolean;
   messages: { id: string; from: "you" | "assistant"; text: string }[];
 };
 
-const useAssistant = create<Assistant>()(() => ({ open: false, draft: "", listening: false, messages: [] }));
+const useAssistant = create<Assistant>()(() => ({ open: false, draft: "", listening: false, waiting: false, messages: [] }));
 
 const voiceSamples = ["voiceSampleLow", "voiceSampleSold", "voiceSampleWarehouse"] as const;
 
 export function AssistantButton() {
   const t = useT();
-  const { open, draft, listening, messages } = useAssistant();
+  const { open, draft, listening, waiting, messages } = useAssistant();
+  const language = useAppearance((state) => state.language);
   const listenTimer = useRef<number | null>(null);
   const sampleIndex = useRef(0);
 
@@ -40,25 +44,29 @@ export function AssistantButton() {
     useAssistant.setState({ listening: false });
   }
 
-  function pushExchange(text: string) {
-    const stamp = Date.now();
-    useAssistant.setState((state) => ({
-      messages: [
-        ...state.messages,
-        { id: `${stamp}-you`, from: "you", text },
-        { id: `${stamp}-ai`, from: "assistant", text: t("assistantReply") },
-      ],
-      draft: "",
-    }));
+  async function pushExchange(text: string) {
+    const id = `${Date.now()}`;
+    useAssistant.setState((state) => ({ messages: [...state.messages, { id: `${id}-you`, from: "you", text }], draft: "", waiting: true }));
+    const answer = await askAssistant(text, language).then(
+      ({ reply }) => reply,
+      (error: unknown) => errorText(error, t("assistantNoAnswer")) ?? t("assistantNoAnswer"),
+    );
+    // The chat is emptied when somebody else signs in, and this answer is not theirs.
+    useAssistant.setState((state) =>
+      state.messages.some((message) => message.id === `${id}-you`)
+        ? { messages: [...state.messages, { id: `${id}-ai`, from: "assistant", text: answer }], waiting: false }
+        : state,
+    );
   }
 
   function send() {
     const text = draft.trim();
-    if (!text || listening) return;
-    pushExchange(text);
+    if (!text || listening || waiting) return;
+    void pushExchange(text);
   }
 
   function speak() {
+    if (waiting) return;
     if (listening) {
       stopListening();
       return;
@@ -70,7 +78,7 @@ export function AssistantButton() {
     listenTimer.current = window.setTimeout(() => {
       useAssistant.setState({ draft: phrase });
       listenTimer.current = window.setTimeout(() => {
-        pushExchange(phrase);
+        void pushExchange(phrase);
         useAssistant.setState({ listening: false });
         listenTimer.current = null;
       }, 450);
@@ -98,6 +106,7 @@ export function AssistantButton() {
                 {message.text}
               </p>
             ))}
+            {waiting ? <p role="status" aria-label={t("loading")} className="w-fit animate-pulse rounded-2xl bg-[#f1f3f4] px-3 py-2 text-[#3c4043]">…</p> : null}
           </div>
           {listening ? (
             <p className="px-4 pb-1 text-[11px] font-medium text-[#d93025]" role="status">
@@ -135,7 +144,7 @@ export function AssistantButton() {
                 <path d="M9 21h6" strokeLinecap="round" />
               </svg>
             </button>
-            <button type="submit" disabled={listening} className="mb-1 shrink-0 rounded-lg px-3 py-1.5 text-sm font-medium text-[#1a73e8] disabled:opacity-40">
+            <button type="submit" disabled={listening || waiting} className="mb-1 shrink-0 rounded-lg px-3 py-1.5 text-sm font-medium text-[#1a73e8] disabled:opacity-40">
               {t("send")}
             </button>
           </form>

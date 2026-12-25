@@ -15,18 +15,21 @@ import Animated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BottomSheet, springy } from "@/components/motion";
+import { askAssistant } from "@/lib/api";
+import { trMessage } from "@/lib/i18n-text";
 import { useTheme } from "@/lib/theme";
+import { useWide } from "@/lib/use-wide";
 
 const brand = "#7c5cfc";
 const size = 48;
 const edge = 12;
 /** Room kept clear at the bottom for the tab bar. */
 const tabBar = 78;
+/** The menu beside the page in a wide window, see side-menu.tsx. */
+const sideMenu = 236;
 
 const greeting =
   "Hi — I'm your Zemen Stock assistant. Ask me anything about your inventory, sales, purchases, customers, suppliers, or profit. I can answer in Amharic or English.";
-const reply =
-  "Coming soon. This assistant will answer from your stock in everyday language — what is running low, what sold today, and which warehouse needs a count.";
 const suggestions = ["What is running low?", "What sold today?", "Who owes me money?"];
 const voiceSamples = ["What is running low?", "What sold today?", "Which warehouse needs a count?"];
 
@@ -35,7 +38,8 @@ type ChatMessage = { id: string; from: "you" | "assistant"; text: string };
 /** A floating assistant button that can be dragged anywhere and settles on the nearest side. */
 export function Assistant() {
   const insets = useSafeAreaInsets();
-  const { width, height } = useWindowDimensions();
+  const { width: windowWidth, height } = useWindowDimensions();
+  const width = useWide() ? windowWidth - sideMenu : windowWidth;
   const [open, setOpen] = useState(false);
   const bounds = useMemo(
     () => ({
@@ -130,7 +134,7 @@ function AssistantSheet({ visible, onClose }: { visible: boolean; onClose: () =>
   const [typing, setTyping] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([{ id: "greeting", from: "assistant", text: greeting }]);
   const list = useRef<ComponentRef<typeof ScrollView>>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const gone = useRef(false);
   const voiceTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const clock = useRef<ReturnType<typeof setInterval> | null>(null);
   const session = useRef(0);
@@ -155,7 +159,7 @@ function AssistantSheet({ visible, onClose }: { visible: boolean; onClose: () =>
 
   useEffect(
     () => () => {
-      if (timer.current) clearTimeout(timer.current);
+      gone.current = true;
       session.current += 1;
       clearVoice();
     },
@@ -171,21 +175,24 @@ function AssistantSheet({ visible, onClose }: { visible: boolean; onClose: () =>
     setElapsed(0);
   }, [visible]);
 
-  function post(question: string) {
+  async function post(question: string) {
     const stamp = Date.now();
     setMessages((current) => [...current, { id: `${stamp}-you`, from: "you", text: question }]);
     setDraft("");
     setTyping(true);
-    timer.current = setTimeout(() => {
-      setMessages((current) => [...current, { id: `${stamp}-ai`, from: "assistant", text: reply }]);
-      setTyping(false);
-    }, 900);
+    const answer = await askAssistant(question).then(
+      ({ reply }) => reply,
+      (error: Error) => trMessage(error.message),
+    );
+    if (gone.current) return;
+    setMessages((current) => [...current, { id: `${stamp}-ai`, from: "assistant", text: answer }]);
+    setTyping(false);
   }
 
   function send(text: string) {
     const question = text.trim();
     if (!question || typing || listening) return;
-    post(question);
+    void post(question);
   }
 
   function later(ms: number, run: () => void) {
@@ -226,7 +233,7 @@ function AssistantSheet({ visible, onClose }: { visible: boolean; onClose: () =>
       setListening(false);
       setElapsed(0);
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
-      post(phrase);
+      void post(phrase);
     });
   }
 
