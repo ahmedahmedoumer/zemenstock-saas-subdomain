@@ -148,7 +148,6 @@ export function ReportsView() {
             <ReportFilterBar />
         <DataTable
           key={active}
-          title={title}
           rows={loading ? [] : table.rows}
           minWidth={640}
           getRowId={(row) => String(row.id)}

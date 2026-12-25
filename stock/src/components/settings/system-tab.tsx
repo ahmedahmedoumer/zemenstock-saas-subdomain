@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import { create } from "zustand";
-import { CheckField, ColorField, ErrorLine, primaryButton, SelectField, TextField } from "@/components/settings/fields";
+import { CheckField, ColorField, ErrorLine, FieldGroup, primaryButton, SelectField, TextField } from "@/components/settings/fields";
 import { useAccess } from "@/lib/access";
 import {
   getStoreSettings,
@@ -112,28 +112,28 @@ export function SystemTab() {
 
   return (
     <form
-      className="space-y-4 rounded-lg border border-[#ececec] bg-white p-5"
+      className="space-y-8"
       onSubmit={(event) => {
         event.preventDefault();
         if (ready) save.mutate(form);
       }}
     >
-      <h2 className="font-semibold text-zinc-800">{t("systemSetting")}</h2>
-      <TextField label={t("companyName")} value={form.company} onChange={(company) => change({ company })} />
-      <TextField label={t("phone")} value={form.phone} onChange={(phone) => change({ phone })} />
-      <TextField label={t("email")} value={form.email} onChange={(email) => change({ email })} />
-      <TextField label={t("address")} value={form.address} onChange={(address) => change({ address })} />
-      <SelectField label={t("companyLanguage")} hint={t("companyLanguageHint")} value={form.language} options={languages} onChange={(language) => change({ language })} />
-      <TextField label={t("footerText")} value={form.footer} onChange={(footer) => change({ footer })} />
-      <div className="grid gap-3 sm:grid-cols-3">
+      <FieldGroup title={t("company")}>
+        <TextField label={t("companyName")} value={form.company} onChange={(company) => change({ company })} />
+        <TextField label={t("phone")} value={form.phone} onChange={(phone) => change({ phone })} />
+        <TextField label={t("email")} value={form.email} onChange={(email) => change({ email })} />
+        <TextField label={t("address")} value={form.address} onChange={(address) => change({ address })} />
+        <TextField label={t("footerText")} value={form.footer} onChange={(footer) => change({ footer })} />
+        <SelectField label={t("companyLanguage")} hint={t("companyLanguageHint")} value={form.language} options={languages} onChange={(language) => change({ language })} />
+      </FieldGroup>
+      <FieldGroup title={t("appearance")}>
         <ColorField label={t("themeColor")} value={form.theme} onChange={(theme) => change({ theme })} />
         <ColorField label={t("sidebarBackground")} value={form.sidebarBg} onChange={(sidebarBg) => change({ sidebarBg })} />
         <ColorField label={t("sidebarText")} value={form.sidebarText} onChange={(sidebarText) => change({ sidebarText })} />
-      </div>
-      <SelectField label={t("font")} value={form.font} options={appFonts.map((font) => ({ value: font.id, label: font.label }))} onChange={(font) => change({ font })} />
-      <CheckField label={t("useTaxDiscount")} checked={form.taxDiscountEnabled} onChange={(taxDiscountEnabled) => change({ taxDiscountEnabled })} />
-      <CheckField label={t("allowNegativeSale")} checked={form.allowNegativeSale} onChange={(allowNegativeSale) => change({ allowNegativeSale })} />
-      <div className="grid gap-3 sm:grid-cols-2">
+        <SelectField label={t("font")} value={form.font} options={appFonts.map((font) => ({ value: font.id, label: font.label }))} onChange={(font) => change({ font })} />
+        <LogoField logo={form.logo} />
+      </FieldGroup>
+      <FieldGroup title={t("salesDefaults")} note={t("companyPrintHint")}>
         <SelectField
           label={t("defaultCustomer")}
           value={form.defaultCustomerId ?? ""}
@@ -146,11 +146,13 @@ export function SystemTab() {
           options={[{ value: "", label: t("firstWarehouse") }, ...warehouseOptions]}
           onChange={(defaultWarehouseId) => change({ defaultWarehouseId })}
         />
-      </div>
-      <p className="text-xs text-zinc-400">{t("companyPrintHint")}</p>
+        <div className="space-y-3 xl:pt-6">
+          <CheckField label={t("useTaxDiscount")} checked={form.taxDiscountEnabled} onChange={(taxDiscountEnabled) => change({ taxDiscountEnabled })} />
+          <CheckField label={t("allowNegativeSale")} checked={form.allowNegativeSale} onChange={(allowNegativeSale) => change({ allowNegativeSale })} />
+        </div>
+      </FieldGroup>
       {online ? (
-        <div className="space-y-3 border-t border-[#f0f0f0] pt-4">
-          <h3 className="font-semibold text-zinc-800">{t("onlineSale")}</h3>
+        <FieldGroup title={t("onlineSale")} note={t("onlineSaleHint")}>
           <SelectField
             label={t("onlineWarehouse")}
             value={form.saleWarehouseId}
@@ -167,10 +169,8 @@ export function SystemTab() {
             ]}
             onChange={(saleStatus) => change({ saleStatus })}
           />
-          <p className="text-xs text-zinc-400">{t("onlineSaleHint")}</p>
-        </div>
+        </FieldGroup>
       ) : null}
-      <LogoField logo={form.logo} />
       {access.can("setting", "edit") ? (
         <button type="submit" disabled={!ready || save.isPending} className={primaryButton}>
           {save.isPending ? t("saving") : t("save")}
@@ -186,8 +186,9 @@ function LogoField({ logo }: { logo: string }) {
   const t = useT();
   const pick = useMutation({ mutationFn: fitLogo, onSuccess: (picture) => change({ logo: picture }) });
   return (
-    <div className="space-y-2">
+    <div className="space-y-2 sm:col-span-2">
       <p className="text-sm text-zinc-500">{t("logo")}</p>
+      <div className="flex flex-wrap items-center gap-3">
       <div className="flex h-20 w-48 items-center justify-center rounded-md border border-dashed border-[#e6e6e6] bg-[#fafafa] p-2">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         {logo ? <img src={logo} alt={t("logo")} className="max-h-16 max-w-full object-contain" /> : <span className="text-xs text-zinc-400">{t("logo")}</span>}
@@ -210,6 +211,7 @@ function LogoField({ logo }: { logo: string }) {
             {t("removeLogo")}
           </button>
         ) : null}
+      </div>
       </div>
       <ErrorLine>{errorText(pick.error, t("somethingWrong"))}</ErrorLine>
     </div>

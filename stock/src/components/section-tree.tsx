@@ -74,8 +74,8 @@ export function SectionTree({
                       }`
                     : `flex items-center gap-3 px-6 py-3 text-sm transition-colors ${
                         active
-                          ? "bg-[color-mix(in_srgb,var(--theme)_9%,transparent)] font-semibold text-[var(--theme)]"
-                          : "hover:bg-[color-mix(in_srgb,var(--theme)_7%,transparent)] hover:text-[var(--theme)]"
+                          ? "bg-[color-mix(in_srgb,var(--theme)_9%,transparent)] font-semibold text-[var(--side-active)]"
+                          : "hover:bg-[color-mix(in_srgb,var(--theme)_7%,transparent)] hover:text-[var(--side-active)]"
                       }`
                 }
               >

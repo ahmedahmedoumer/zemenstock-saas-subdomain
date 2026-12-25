@@ -15,6 +15,17 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
   );
 }
 
+/** Fields that belong together, under one name: one column on a phone, two on a tablet, three on a computer. */
+export function FieldGroup({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
+  return (
+    <fieldset className="border-t border-border pt-6 first:border-t-0 first:pt-0">
+      <legend className="float-left mb-4 w-full text-base font-semibold text-foreground">{title}</legend>
+      <div className="clear-both grid items-start gap-x-6 gap-y-5 sm:grid-cols-2 xl:grid-cols-3">{children}</div>
+      {note ? <p className="mt-4 max-w-4xl text-xs leading-relaxed text-muted-foreground">{note}</p> : null}
+    </fieldset>
+  );
+}
+
 export function TextField({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
   return (
     <Field label={label}>

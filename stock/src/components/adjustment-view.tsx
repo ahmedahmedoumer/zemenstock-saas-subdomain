@@ -22,6 +22,7 @@ import { useAppearance } from "@/lib/appearance";
 import { downloadExcel, printTable } from "@/lib/export";
 import { cachedWarehouses, errorText, queryKeys, useAdjustments, useInvalidate, useWarehouses } from "@/lib/queries";
 import { usePageStore } from "@/lib/use-page-store";
+import { PageHeading } from "@/components/page-heading";
 
 type DraftLine = {
   productId: string;
@@ -347,17 +348,8 @@ export function AdjustmentForm({ documentId }: { documentId?: string }) {
 
   return (
     <div>
-      <div className="mb-4 flex flex-wrap items-baseline gap-x-4 gap-y-1">
-        <h1 className="text-xl font-semibold text-[#2c2c2c]">{title}</h1>
-        <p className="text-sm text-zinc-400">
-          <Link href="/adjustment" className="hover:text-[var(--theme)]">
-            {t("allAdjustments")}
-          </Link>
-          <span className="mx-2 text-zinc-300">|</span>
-          <span>{title}</span>
-        </p>
-      </div>
-      <section className="rounded-md border border-[#e6e8ef] bg-white p-4 sm:p-5">
+      <PageHeading title={title} crumb={t("allAdjustments")} crumbHref="/adjustment" />
+      <section className="panel">
         <div className="grid gap-4 lg:grid-cols-2">
           <label className="block">
             <FieldLabel required>{t("warehouse")}</FieldLabel>
@@ -525,7 +517,7 @@ export function AdjustmentDetail({ id }: { id: string }) {
 
   return (
     <div className="space-y-4">
-      <section className="rounded-2xl border border-[#eef0f6] bg-white p-4 sm:p-6">
+      <section className="panel">
         <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <p className="text-sm text-zinc-400">{t("adjustment")}</p>

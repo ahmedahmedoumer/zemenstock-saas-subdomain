@@ -11,6 +11,7 @@ import { useAccess } from "@/lib/access";
 import { createWarehouse, deleteWarehouse, updateWarehouse, type Person, type Warehouse } from "@/lib/api";
 import { useT } from "@/lib/appearance";
 import { errorText, queryKeys, useInvalidate, usePeople, useWarehouses } from "@/lib/queries";
+import { ModalLayer } from "@/components/modal-layer";
 
 /** The warehouse in the form, "new" for an empty form, or null while it is closed. */
 const useEditor = create<{ editing: Warehouse | "new" | null }>()(() => ({ editing: null }));
@@ -112,7 +113,6 @@ export function WarehouseTab() {
       <ErrorLine>{error}</ErrorLine>
       <WarehouseForm onSaved={refresh} />
       <DataTable
-        title={t("warehouses")}
         rows={warehouses}
         minWidth={860}
         getRowId={rowId}
@@ -137,7 +137,7 @@ const WarehouseForm = memo(function WarehouseForm({ onSaved }: { onSaved: () => 
   if (!editing) return null;
   const draft = editing === "new" ? null : editing;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-900/30 p-4">
+    <ModalLayer>
       <section role="dialog" aria-modal="true" aria-label={draft ? t("edit") : t("createWarehouse")} className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-xl">
         <div className="mb-3 flex items-center justify-between">
           <h2 className="font-semibold text-zinc-800">{draft ? t("edit") : t("createWarehouse")}</h2>
@@ -147,7 +147,7 @@ const WarehouseForm = memo(function WarehouseForm({ onSaved }: { onSaved: () => 
         </div>
         <WarehouseFields key={draft?.id ?? "new"} draft={draft} onSaved={onSaved} />
       </section>
-    </div>
+    </ModalLayer>
   );
 });
 
@@ -183,23 +183,25 @@ function WarehouseFields({ draft, onSaved }: { draft: Warehouse | null; onSaved:
       <Field label={t("name")}>
         <input name="name" required autoFocus defaultValue={draft?.name ?? ""} className={fieldClass} />
       </Field>
-      <Field label={t("phone")}>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label={t("phone")}>
         <input name="phone" defaultValue={draft?.phone ?? ""} className={fieldClass} />
       </Field>
-      <Field label={t("email")}>
+        <Field label={t("email")}>
         <input name="email" type="email" defaultValue={draft?.email ?? ""} className={fieldClass} />
       </Field>
-      <div className="grid gap-3 sm:grid-cols-2">
+      </div>
+      <div className="grid gap-3 sm:grid-cols-3">
         <Field label={t("country")}>
           <input name="country" defaultValue={draft?.country ?? ""} className={fieldClass} />
         </Field>
         <Field label={t("city")}>
           <input name="city" defaultValue={draft?.city ?? ""} className={fieldClass} />
         </Field>
-      </div>
-      <Field label={t("zipCode")}>
+        <Field label={t("zipCode")}>
         <input name="zipCode" defaultValue={draft?.zipCode ?? ""} className={fieldClass} />
       </Field>
+      </div>
       <button type="submit" disabled={save.isPending} className={primaryButton}>
         {save.isPending ? t("saving") : t("saveWarehouse")}
       </button>

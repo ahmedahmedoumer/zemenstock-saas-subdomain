@@ -1,7 +1,9 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import {
+  And,
   Between,
+  Equal,
   ILike,
   In,
   IsNull,
@@ -9,6 +11,7 @@ import {
   type DataSource,
   type EntityManager,
   type EntityTarget,
+  type FindOperator,
   type FindOptionsOrder,
   type FindOptionsWhere,
 } from 'typeorm';
@@ -39,6 +42,8 @@ const statuses = new Set<PaymentStatus>(['pending', 'partial', 'paid']);
 export type TradeListQuery = {
   page?: number;
   limit?: number;
+  /** Any part of the reference, or of the customer's or supplier's name. */
+  search?: string;
   reference?: string;
   party?: string;
   partyId?: string;
@@ -266,15 +271,26 @@ export class TradeEngine<D extends TradeRecord, L extends TradeLineRecord> {
     if (query.onlyCreators) where.createdById = In(query.onlyCreators);
     if (query.status?.trim()) where.paymentStatus = query.status.trim();
     if (query.fulfillmentStatus?.trim()) where.fulfillmentStatus = query.fulfillmentStatus.trim();
+    let either = [where];
+    const words = query.search?.trim();
+    if (words) {
+      const people = await manager.find(Person, { where: { role: this.role(), name: ILike(contains(words)) }, select: { id: true } });
+      const named = In(people.map((person) => person.id));
+      // A filter on the same column still counts beside the words.
+      either = [
+        { ...where, reference: reference ? And(ILike(contains(reference)), ILike(contains(words))) : ILike(contains(words)) },
+        { ...where, partyId: where.partyId ? And(typeof where.partyId === 'string' ? Equal(where.partyId) : (where.partyId as FindOperator<string>), named) : named },
+      ];
+    }
     const { from, to } = dayRange(query.from, query.to);
     if (from || to) {
       // The day on the document counts, which is not always the day it was typed in. Old ones have none.
-      return [
-        { ...where, date: Between(from ?? '0001-01-01', to ?? '9999-12-31') },
-        { ...where, date: IsNull(), createdAt: madeBetween(from, to) },
-      ] as unknown as FindOptionsWhere<D>[];
+      either = either.flatMap((one) => [
+        { ...one, date: Between(from ?? '0001-01-01', to ?? '9999-12-31') },
+        { ...one, date: IsNull(), createdAt: madeBetween(from, to) },
+      ]);
     }
-    return where as FindOptionsWhere<D>;
+    return either as unknown as FindOptionsWhere<D>[];
   }
 
   some(ids: string[]) {

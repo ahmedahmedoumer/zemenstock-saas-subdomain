@@ -30,6 +30,7 @@ import { downloadExcel, printTable } from "@/lib/export";
 import { saveSaleDraft } from "@/lib/sale-draft";
 import { cachedWarehouses, cachedCompanySettings, errorText, queryKeys, useInvalidate, usePeople, useQuotations, useWarehouses, forget } from "@/lib/queries";
 import { usePageStore } from "@/lib/use-page-store";
+import { PageHeading } from "@/components/page-heading";
 
 type DraftLine = {
   productId: string;
@@ -462,17 +463,8 @@ export function QuotationForm({ documentId }: { documentId?: string }) {
 
   return (
     <div>
-      <div className="mb-4 flex flex-wrap items-baseline gap-x-4 gap-y-1">
-        <h1 className="text-xl font-semibold text-[#2c2c2c]">{title}</h1>
-        <p className="text-sm text-zinc-400">
-          <Link href="/quotations" className="hover:text-[var(--theme)]">
-            {t("allQuotations")}
-          </Link>
-          <span className="mx-2 text-zinc-300">|</span>
-          <span>{title}</span>
-        </p>
-      </div>
-      <section className="rounded-md border border-[#e6e8ef] bg-white p-4 sm:p-5">
+      <PageHeading title={title} crumb={t("allQuotations")} crumbHref="/quotations" />
+      <section className="panel">
         <div className="grid gap-4 lg:grid-cols-3">
           <label className="block">
             <span className="mb-1.5 block text-sm font-medium text-zinc-700">{t("validUntil")}</span>
@@ -702,7 +694,7 @@ export function QuotationDetail({ id }: { id: string }) {
 
   return (
     <div className="space-y-4">
-      <section className="rounded-2xl border border-[#eef0f6] bg-white p-4 sm:p-6">
+      <section className="panel">
         <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <p className="text-sm text-zinc-400">{t("quotations")}</p>

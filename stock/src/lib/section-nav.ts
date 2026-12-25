@@ -163,6 +163,16 @@ export function sectionLabel(key: string, translate: (key: string) => string) {
   return value === key ? key : value;
 }
 
+function flatten(nodes: SectionLink[]): SectionLink[] {
+  return nodes.flatMap((node) => [...(node.href ? [node] : []), ...flatten(node.children ?? [])]);
+}
+
+/** The child link that is open, or the nearest one when the address carries more, such as a chosen filter. */
+export function currentLink(nodes: SectionLink[], pathname: string, search: string) {
+  const links = flatten(nodes);
+  return links.find((node) => linkActive(node.href!, pathname, search)) ?? links.find((node) => node.href === toAppPath(pathname));
+}
+
 export function linkActive(href: string, pathname: string, search: string) {
   pathname = toAppPath(pathname);
   const [path, query = ""] = href.split("?");

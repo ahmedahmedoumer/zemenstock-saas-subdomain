@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, type ReactNode } from "react";
 import { CloseIcon, DataTable, ToolbarButton } from "@/components/data-table";
@@ -22,6 +21,7 @@ import { useAccess } from "@/lib/access";
 import { useAppearance } from "@/lib/appearance";
 import { cachedWarehouses, cachedCompanySettings, errorText, queryKeys, useInvalidate, usePeople, useTransfers, useWarehouses } from "@/lib/queries";
 import { usePageStore } from "@/lib/use-page-store";
+import { PageHeading } from "@/components/page-heading";
 
 type DraftLine = { productId: string; name: string; code: string; unitCost: number; qty: number; discount: number; tax: number };
 
@@ -433,17 +433,8 @@ export function TransferForm() {
 
   return (
     <div>
-      <div className="mb-4 flex flex-wrap items-baseline gap-x-4 gap-y-1">
-        <h1 className="text-xl font-semibold text-[#2c2c2c]">{t("createTransfer")}</h1>
-        <p className="text-sm text-zinc-400">
-          <Link href="/transfer" className="hover:text-[var(--theme)]">
-            {t("allTransfers")}
-          </Link>
-          <span className="mx-2 text-zinc-300">|</span>
-          <span>{t("createTransfer")}</span>
-        </p>
-      </div>
-    <section className="rounded-md border border-[#e6e8ef] bg-white p-4 sm:p-5">
+      <PageHeading title={t("createTransfer")} crumb={t("allTransfers")} crumbHref="/transfer" />
+    <section className="panel">
       <div className="grid gap-4 lg:grid-cols-3">
         <label className="block">
           <FormLabel required>{t("date")}</FormLabel>

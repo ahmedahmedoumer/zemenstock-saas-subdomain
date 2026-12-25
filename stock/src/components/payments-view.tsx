@@ -132,7 +132,6 @@ export function PaymentsView({ kind }: { kind: "purchase" | "sale" }) {
         people={people.filter((person) => person.role === "customer" || person.role === "supplier")}
       />
       <DataTable
-        title={purchase ? t("purchasePayments") : t("salesPayments")}
         rows={rows}
         getRowId={(payment) => payment.id}
         searchText={(payment) => `${payment.reference} ${payment.partyName} ${payment.method} ${payment.bankName ?? ""}`}
@@ -295,7 +294,7 @@ function PaymentForm({
   }
 
   return (
-    <section className="rounded-2xl border border-[#eef0f6] bg-white p-6">
+    <section className="panel">
       <h2 className="mb-4 text-lg font-semibold text-zinc-800">{t("addPayment")}</h2>
       {error ? <p className="mb-3 text-sm text-rose-500">{error}</p> : null}
       <div className="grid gap-4 sm:grid-cols-2">
@@ -498,7 +497,7 @@ function PaymentDocumentList({
   ];
 
   return (
-    <section className="rounded-lg border border-[#ececec] bg-white">
+    <section className="panel">
       <div className="flex flex-col gap-3 px-3 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-4 sm:py-4">
         <div className="min-w-0 flex-1">
           <h2 className="text-base font-semibold text-zinc-800 sm:text-lg">{title}</h2>

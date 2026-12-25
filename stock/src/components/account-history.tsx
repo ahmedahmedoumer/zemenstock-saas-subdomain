@@ -29,7 +29,7 @@ export function AccountHistory() {
   const time = new Intl.DateTimeFormat(language === "am" ? "am-ET" : "en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Addis_Ababa" });
   const error = errorText(query.error, t("somethingWrong"));
   return (
-    <section className="surface overflow-hidden">
+    <section className="panel overflow-hidden">
       <button
         type="button"
         aria-expanded={open}

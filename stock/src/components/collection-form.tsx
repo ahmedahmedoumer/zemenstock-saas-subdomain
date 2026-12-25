@@ -264,7 +264,7 @@ export function CollectionEditor({ collectionId }: { collectionId?: string }) {
         </div>
       </div>
 
-      <section className="rounded-2xl border border-[#eef0f6] bg-white p-6 shadow-[0_8px_24px_rgba(15,23,42,0.04)]">
+      <section className="panel">
         {loading ? <p className="mb-4 text-sm text-zinc-500">{t("loadingCollection")}</p> : null}
         {error ? <p className="mb-4 text-sm text-rose-500">{error}</p> : null}
         {notice ? <p className="mb-4 text-sm text-emerald-600">{notice}</p> : null}
@@ -308,7 +308,7 @@ export function CollectionEditor({ collectionId }: { collectionId?: string }) {
         </div>
       </section>
 
-      <section className="rounded-2xl border border-[#eef0f6] bg-white p-6 shadow-[0_8px_24px_rgba(15,23,42,0.04)]">
+      <section className="panel">
         <div className="mb-4 flex items-center justify-between gap-3">
           <h2 className="text-base font-semibold text-zinc-800">{t("productsSection")}</h2>
           <span className="text-sm text-zinc-400">{t("selectedCount").replace("{count}", String(selected.length))}</span>

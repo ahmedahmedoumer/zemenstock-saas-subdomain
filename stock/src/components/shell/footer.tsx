@@ -11,10 +11,10 @@ export const Footer = memo(function Footer({ className = "" }: { className?: str
   const localName = useAppearance((state) => state.settings.company);
   const company = useCompanySettings().data?.company || localName;
   return (
-    <footer className={`shrink-0 items-center justify-between gap-4 text-xs text-muted-foreground ${className}`}>
-      <p className="truncate font-semibold text-foreground">{text || t("footerTitle")}</p>
+    <footer className={`page-footer flex ${className}`}>
+      <p className="truncate font-bold">{text || t("footerTitle")}</p>
       <p className="truncate">
-        © {new Date().getFullYear()} {company} · {t("footerMadeBy")}
+        © {new Date().getFullYear()} {company} · {t("footerMadeBy")} · {t("allRightsReserved")}
       </p>
     </footer>
   );

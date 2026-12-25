@@ -8,6 +8,7 @@ import { createPermissionGroup, updatePermissionGroup } from "@/lib/api";
 import { PermissionMap, blankPermissions, permissionCatalog, type PermissionGroup } from "@/lib/preferences";
 import { errorText, queryKeys, useInvalidate, usePermissionGroups } from "@/lib/queries";
 import { usePageStore } from "@/lib/use-page-store";
+import { PageHeading } from "@/components/page-heading";
 
 const fieldClass = "mt-1 h-10 w-full rounded-md border border-[#e6e6e6] bg-white px-3 text-sm outline-none focus:border-[#b9cdfb]";
 
@@ -100,9 +101,9 @@ function RoleEditor({ group }: { group?: PermissionGroup }) {
 
   return (
     <form onSubmit={onSubmit} className="space-y-4">
-      <section className="rounded-2xl border border-[#ececec] bg-white p-5">
-        <h1 className="text-xl font-semibold text-zinc-800">{group ? t("editRole") : t("createRole")}</h1>
-        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+      <PageHeading title={group ? t("editRole") : t("createRole")} crumb={t("roles")} crumbHref="/settings?tab=permissions" />
+      <section className="panel">
+        <div className="grid gap-4 sm:grid-cols-2">
           <label className="block text-sm text-zinc-500">
             {t("roleName")}
             <input value={name} onChange={(event) => set({ name: event.target.value })} required className={fieldClass} />
@@ -113,7 +114,7 @@ function RoleEditor({ group }: { group?: PermissionGroup }) {
           </label>
         </div>
       </section>
-      <section className="overflow-hidden rounded-2xl border border-[#ececec] bg-white">
+      <section className="overflow-hidden panel">
         <h2 className="px-4 py-4 text-base font-semibold text-zinc-800 sm:px-5 sm:text-lg">{t("permissions")}</h2>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[640px] text-left text-sm">

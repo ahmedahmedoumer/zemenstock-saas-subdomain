@@ -18,6 +18,7 @@ import { useAppearance } from "@/lib/appearance";
 import { downloadExcel, printTable } from "@/lib/export";
 import { errorText, queryKeys, useExpenseCategories, useExpenses, useInvalidate, useWarehouses } from "@/lib/queries";
 import { usePageStore } from "@/lib/use-page-store";
+import { ModalLayer } from "@/components/modal-layer";
 
 const fieldClass = "h-10 w-full rounded-md border border-zinc-200 px-3 text-sm text-zinc-700";
 const emptyExpenseFilter = { categoryId: "", warehouseId: "", from: "", to: "", paymentMethod: "" };
@@ -133,7 +134,6 @@ export function ExpensesView() {
         </label>
       </FilterDrawer>
       <DataTable
-        title={t("expenses")}
         rows={expenses}
         minWidth={980}
         getRowId={(expense) => expense.id}
@@ -276,7 +276,6 @@ export function ExpenseCategoriesView() {
         onError={(actionError) => set({ actionError })}
       />
       <DataTable
-        title={t("expenseCategories")}
         rows={categories}
         minWidth={420}
         getRowId={(category) => category.id}
@@ -363,7 +362,7 @@ function CategoryModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-900/30 p-4">
+    <ModalLayer>
       <section className="w-full max-w-md rounded-lg bg-white p-5 shadow-xl">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-medium text-zinc-800">{t("createCategory")}</h2>
@@ -394,6 +393,6 @@ function CategoryModal({
           </div>
         </form>
       </section>
-    </div>
+    </ModalLayer>
   );
 }

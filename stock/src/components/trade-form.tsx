@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useMemo, useRef } from "react";
 import { BankPaymentFields } from "@/components/bank-payment-fields";
@@ -39,6 +38,7 @@ import { useAppearance } from "@/lib/appearance";
 import { takeSaleDraft } from "@/lib/sale-draft";
 import { storefrontEnabled } from "@/lib/storefront";
 import { usePageStore } from "@/lib/use-page-store";
+import { PageHeading } from "@/components/page-heading";
 
 type DraftLine = {
   productId: string;
@@ -501,18 +501,9 @@ export function TradeForm({
 
   return (
     <form onSubmit={onSubmit}>
-      <div className="mb-4 flex flex-wrap items-baseline gap-x-4 gap-y-1">
-        <h1 className="text-xl font-semibold text-[#2c2c2c]">{title}</h1>
-        <p className="text-sm text-zinc-400">
-          <Link href={listHref} className="hover:text-[var(--theme)]">
-            {listLabel}
-          </Link>
-          <span className="mx-2 text-zinc-300">|</span>
-          <span>{title}</span>
-        </p>
-      </div>
+      <PageHeading title={title} crumb={listLabel} crumbHref={listHref} />
       {orderId ? <p className="mb-3 text-sm text-zinc-500">{t("onlineSaleForOrder").replace("{reference}", reference)}</p> : null}
-      <section className="rounded-md border border-[#e6e8ef] bg-white p-4 sm:p-5">
+      <section className="panel">
         <div className="trade-fields grid gap-4 lg:grid-cols-3">
           <label className="block">
             <FieldLabel required>{t("date")}</FieldLabel>

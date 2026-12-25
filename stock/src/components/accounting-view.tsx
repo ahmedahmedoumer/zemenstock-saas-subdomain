@@ -20,6 +20,7 @@ import { useAppearance } from "@/lib/appearance";
 import { downloadExcel, printTable } from "@/lib/export";
 import { errorText, queryKeys, useBanks, useInvalidate, useTransactions } from "@/lib/queries";
 import { usePageStore } from "@/lib/use-page-store";
+import { ModalLayer } from "@/components/modal-layer";
 
 const defaultColumns = accountExportColumns.filter((column) => column !== "payslip");
 
@@ -151,7 +152,7 @@ export function AccountingView() {
         />
       </ExportColumnsDrawer>
       {open ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-900/30 p-4">
+        <ModalLayer>
           <form onSubmit={onCreate} className="w-full max-w-md space-y-3 rounded-2xl bg-white p-5 shadow-xl">
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-semibold text-zinc-800">{t("addBank")}</h2>
@@ -172,10 +173,9 @@ export function AccountingView() {
               {t("saveBank")}
             </button>
           </form>
-        </div>
+        </ModalLayer>
       ) : null}
       <DataTable
-        title={t("accounts")}
         rows={banks}
         minWidth={520}
         getRowId={(bank) => bank.id}

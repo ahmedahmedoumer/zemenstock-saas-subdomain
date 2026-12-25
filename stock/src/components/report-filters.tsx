@@ -25,7 +25,7 @@ export function ReportFilterBar({ dates = true, warehouse = true }: { dates?: bo
   const filters = useReportFilters();
   const warehouses = (useWarehouses().data ?? []).filter((row) => access.allowsWarehouse(row.id));
   return (
-    <section className="surface space-y-3 p-3 sm:p-4" aria-label={t("filter")}>
+    <section className="panel space-y-3" aria-label={t("filter")}>
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,16rem)] lg:items-end">
         {dates ? (
           <DateRange from={filters.from} to={filters.to} onFrom={(from) => from && filters.set({ from })} onTo={(to) => to && filters.set({ to })} />

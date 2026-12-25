@@ -34,6 +34,7 @@ import { useAppearance } from "@/lib/appearance";
 import { useProducts } from "@/lib/queries";
 import { CollectionEditor } from "@/components/collection-form";
 import { usePageStore } from "@/lib/use-page-store";
+import { PageHeading } from "@/components/page-heading";
 
 const fieldClass = "mt-1 h-10 w-full rounded-md border border-[#e6e6e6] bg-white px-3 text-sm text-[#222] outline-none focus:border-[#b9cdfb]";
 
@@ -92,7 +93,6 @@ export function CollectionsView() {
     <div className="space-y-3">
       {error ? <p className="text-sm text-rose-500">{error}</p> : null}
       <DataTable
-        title={t("collections")}
         rows={rows}
         getRowId={(row) => row.id}
         searchText={(row) => `${row.name} ${row.slug} ${row.description ?? ""}`}
@@ -369,7 +369,7 @@ export function OrderDetailView({ orderId }: { orderId: string }) {
 
   return (
     <div className="space-y-4">
-      <section className="rounded-2xl border border-[#eef0f6] bg-white p-6 shadow-[0_8px_24px_rgba(15,23,42,0.04)]">
+      <section className="panel">
         <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
           <div>
             <p className="text-sm text-zinc-400">Online order</p>
@@ -540,7 +540,6 @@ function CategoriesTable() {
       {error ? <p className="text-sm text-rose-500">{error}</p> : null}
       {virtual.length ? <p className="text-sm text-zinc-500">Used on products and not saved yet: {virtual.join(", ")}</p> : null}
       <DataTable
-        title={t("categories")}
         rows={rows}
         getRowId={(row) => row.id}
         searchText={(row) => `${row.name} ${row.slug}`}
@@ -608,7 +607,6 @@ function BrandsTable() {
       {error ? <p className="text-sm text-rose-500">{error}</p> : null}
       {virtual.length ? <p className="text-sm text-zinc-500">Used on products and not saved yet: {virtual.join(", ")}</p> : null}
       <DataTable
-        title={t("storeBrands")}
         rows={rows}
         getRowId={(row) => row.id}
         searchText={(row) => `${row.name} ${row.slug}`}
@@ -677,7 +675,6 @@ function UnitsTable() {
       {error ? <p className="text-sm text-rose-500">{error}</p> : null}
       {virtual.length ? <p className="text-sm text-zinc-500">Used on products and not saved yet: {virtual.join(", ")}</p> : null}
       <DataTable
-        title={t("storeUnits")}
         rows={rows}
         getRowId={(row) => row.id}
         searchText={(row) => `${row.name} ${row.shortName}`}
@@ -729,8 +726,8 @@ function UnitForm() {
   }
 
   return (
-    <form onSubmit={submit} className="max-w-lg space-y-3 rounded-lg border border-[#ececec] bg-white p-5">
-      <h1 className="text-lg font-semibold text-zinc-800">{t("createUnit")}</h1>
+    <form onSubmit={submit} className="panel space-y-4 [&>:not(.page-heading)]:max-w-3xl">
+      <PageHeading title={t("createUnit")} crumb={t("unit")} crumbHref="/products/options?tab=units" />
       {error ? <p className="text-sm text-rose-500">{error}</p> : null}
       <label className="block text-sm text-zinc-500">
         {t("name")}
@@ -783,8 +780,8 @@ function NameForm({
   }
 
   return (
-    <form onSubmit={submit} className="max-w-lg space-y-3 rounded-lg border border-[#ececec] bg-white p-5">
-      <h1 className="text-lg font-semibold text-zinc-800">{title}</h1>
+    <form onSubmit={submit} className="panel space-y-4 [&>:not(.page-heading)]:max-w-3xl">
+      <PageHeading title={title} crumb={t("products")} crumbHref="/products" />
       {error ? <p className="text-sm text-rose-500">{error}</p> : null}
       <label className="block text-sm text-zinc-500">
         {t("name")}
@@ -835,7 +832,7 @@ function DiscountForm() {
   }
 
   return (
-    <form onSubmit={submit} className="max-w-lg space-y-3 rounded-lg border border-[#ececec] bg-white p-5">
+    <form onSubmit={submit} className="panel space-y-4 [&>:not(.page-heading)]:max-w-3xl">
       <h1 className="text-lg font-semibold text-zinc-800">{t("createDiscount")}</h1>
       {error ? <p className="text-sm text-rose-500">{error}</p> : null}
       <label className="block text-sm text-zinc-500">

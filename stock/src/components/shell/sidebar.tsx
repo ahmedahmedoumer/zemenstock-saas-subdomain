@@ -50,7 +50,7 @@ export const Sidebar = memo(function Sidebar({ items }: { items: NavItem[] }) {
   return (
     <div ref={root} onPointerEnter={stay} onPointerLeave={leave} className="relative z-30 hidden h-full shrink-0 md:block">
       <aside
-        className={`side-tabs h-full overflow-x-hidden overflow-y-auto overscroll-contain border-border transition-[width] duration-200 ease-out ${open ? "w-[var(--side-width)] border-r" : "w-0"}`}
+        className={`side-tabs h-full overflow-x-hidden overflow-y-auto overscroll-contain transition-[width] duration-300 ease-out ${open ? "w-[var(--side-width)]" : "w-0"}`}
         inert={!open}
       >
         <nav>
@@ -133,7 +133,7 @@ function ChildPanel({ item, children }: { item: NavItem; children: React.ReactNo
     <nav
       id="child-tabs"
       aria-label={label}
-      className="unfold absolute inset-y-0 left-full w-56 overflow-y-auto overscroll-contain border-r border-border bg-card py-3 text-foreground shadow-[8px_0_24px_-12px_rgba(15,23,42,0.18)]"
+      className="unfold absolute inset-y-0 left-full w-56 overflow-y-auto overscroll-contain border-l border-[var(--side-line)] bg-[var(--sidebar-bg)] py-3 text-[var(--sidebar-text)] shadow-[8px_0_24px_-12px_rgba(15,23,42,0.18)]"
     >
       {children}
     </nav>

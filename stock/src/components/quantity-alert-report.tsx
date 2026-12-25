@@ -71,7 +71,6 @@ export function QuantityAlertReport({
     <div className="space-y-3">
       <ReportFilterBar dates={false} />
       <DataTable
-        title={t("productQuantityAlerts")}
         rows={loading ? [] : rows}
         minWidth={720}
         getRowId={(row) => row.id}

@@ -50,9 +50,9 @@ export default function PrintLabelsPage() {
   }
 
   return (
-    <form onSubmit={printLabels} className="space-y-4 rounded-2xl border border-[#eef0f6] bg-white p-6">
+    <form onSubmit={printLabels} className="space-y-4 panel">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold text-zinc-800">{t("printLabels")}</h1>
+        <p className="text-sm text-muted-foreground">{t("products")}</p>
         <button type="submit" className="rounded-md bg-[var(--theme)] px-4 py-2 text-sm text-white">
           {t("printCount").replace("{count}", chosen.length ? String(chosen.length) : "")}
         </button>

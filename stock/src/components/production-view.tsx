@@ -30,6 +30,7 @@ import { useAppearance } from "@/lib/appearance";
 import { downloadExcel, printTable } from "@/lib/export";
 import { cachedWarehouses, errorText, queryKeys, useInvalidate, useProductionReport, useProductions, useRecipes, useWarehouses } from "@/lib/queries";
 import { usePageStore } from "@/lib/use-page-store";
+import { PageHeading } from "@/components/page-heading";
 
 type DraftIngredient = {
   productId: string;
@@ -360,7 +361,7 @@ export function ProductionForm({ documentId }: { documentId?: string }) {
   return (
     <div>
       <PageHeading crumb={t("allProductions")} crumbHref="/production" title={title} />
-      <section className="rounded-md border border-[#e6e8ef] bg-white p-4 sm:p-5">
+      <section className="panel">
         <p className="mb-4 text-sm text-zinc-500">{t("productionStockHint")}</p>
         <div className="grid gap-4 lg:grid-cols-2">
           <label className="block">
@@ -498,7 +499,7 @@ export function ProductionDetail({ id }: { id: string }) {
         <Stat label={t("goodQty")} value={`+${qtyText(row.goodQty)}`} />
         <Stat label={t("ingredientWaste")} value={qtyText(row.ingredientWasteQty)} />
       </div>
-      <div className="overflow-x-auto rounded-md border border-[#e6e8ef] bg-white">
+      <div className="overflow-x-auto panel">
         <table className="w-full min-w-[720px] text-left text-sm">
           <thead>
             <tr className="bg-[#d5d8e0] text-zinc-700">
@@ -693,7 +694,7 @@ export function RecipeForm({ documentId }: { documentId?: string }) {
   return (
     <div>
       <PageHeading crumb={t("listRecipes")} crumbHref="/production/recipes" title={title} />
-      <section className="rounded-md border border-[#e6e8ef] bg-white p-4 sm:p-5">
+      <section className="panel">
         <p className="mb-4 text-sm text-zinc-500">{t("productionStockHint")}</p>
         <div className="grid gap-4 lg:grid-cols-2">
           <label className="block">
@@ -865,7 +866,7 @@ export function ProductionReport() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold text-[#2c2c2c]">{t("productionReport")}</h1>
+      <PageHeading title={t("productionReport")} crumb={t("allProductions")} crumbHref="/production" />
       <div className="grid gap-3 lg:grid-cols-[1fr_220px] lg:items-end">
         <DateRange from={from} to={to} onFrom={(from) => set({ from })} onTo={(to) => set({ to })} />
         <label className="block text-xs text-zinc-500 sm:text-sm">
@@ -979,21 +980,6 @@ function searchProducts(products: Product[], query: string, exclude: string[]) {
   return products
     .filter((product) => !skipped.has(product.id) && [product.name, product.code, product.genericName].filter(Boolean).join(" ").toLowerCase().includes(needle))
     .slice(0, 8);
-}
-
-function PageHeading({ title, crumb, crumbHref }: { title: string; crumb: string; crumbHref: string }) {
-  return (
-    <div className="mb-4 flex flex-wrap items-baseline gap-x-4 gap-y-1">
-      <h1 className="text-xl font-semibold text-[#2c2c2c]">{title}</h1>
-      <p className="text-sm text-zinc-400">
-        <Link href={crumbHref} className="hover:text-[var(--theme)]">
-          {crumb}
-        </Link>
-        <span className="mx-2 text-zinc-300">|</span>
-        <span>{title}</span>
-      </p>
-    </div>
-  );
 }
 
 function FieldLabel({ children, required }: { children: string; required?: boolean }) {
