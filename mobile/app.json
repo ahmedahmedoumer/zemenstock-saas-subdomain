@@ -12,7 +12,7 @@
       "bundleIdentifier": "com.zemenstocks.app"
     },
     "android": {
-      "package": "com.zemenstocks.app",
+      "package": "com.fortixtech.zemenstock",
       "adaptiveIcon": {
         "backgroundColor": "#0B3D91",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
