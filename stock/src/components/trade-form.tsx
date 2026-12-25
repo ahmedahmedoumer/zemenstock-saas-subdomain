@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef } from "react";
 import { BankPaymentFields } from "@/components/bank-payment-fields";
 import { NotAuthorized, useAccess } from "@/lib/access";
 import { CloseIcon } from "@/components/data-table";
@@ -38,6 +38,7 @@ import { cachedWarehouses, cachedBanks, cachedCompanySettings, forget, queryKeys
 import { useAppearance } from "@/lib/appearance";
 import { takeSaleDraft } from "@/lib/sale-draft";
 import { storefrontEnabled } from "@/lib/storefront";
+import { usePageStore } from "@/lib/use-page-store";
 
 type DraftLine = {
   productId: string;
@@ -85,44 +86,47 @@ export function TradeForm({
   const { t } = useAppearance();
   const purchase = kind === "purchase";
   const router = useRouter();
-  const [parties, setParties] = useState<Person[]>([]);
-  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
-  const [banks, setBanks] = useState<Bank[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [reference, setReference] = useState("");
-  const [partyId, setPartyId] = useState("");
-  const [warehouseId, setWarehouseId] = useState("");
-  const [lines, setLines] = useState<DraftLine[]>([]);
-  const [query, setQuery] = useState("");
-  const [discount, setDiscount] = useState(0);
-  const [charges, setCharges] = useState(true);
-  const [status, setStatus] = useState<PaymentStatus>("pending");
-  const [method, setMethod] = useState<PaymentMethod>("cash");
-  const [bankId, setBankId] = useState("");
-  const [payslip, setPayslip] = useState<File | null>(null);
-  const [legs, setLegs] = useState<PayLeg[]>([{ key: "pay-1", method: "cash", amount: "", bankId: "", file: null }]);
-  const [paidAmount, setPaidAmount] = useState(0);
-  const [recordedPaid, setRecordedPaid] = useState(0);
-  const [partyOpen, setPartyOpen] = useState(false);
-  const [warehouseOpen, setWarehouseOpen] = useState(false);
-  const [partyDraft, setPartyDraft] = useState({ name: "", phone: "", email: "" });
-  const [warehouseName, setWarehouseName] = useState("");
-  const [fulfillment, setFulfillment] = useState<"pending" | "ordered" | "delivered" | "completed" | "received">(
-    purchase ? "received" : "completed",
-  );
-  const [notes, setNotes] = useState("");
-  const [date, setDate] = useState(todayInput);
-  const [originalStocked, setOriginalStocked] = useState(false);
-  const [stockMessage, setStockMessage] = useState<string | null>(null);
+  const [
+    { parties, warehouses, banks, products, reference, partyId, warehouseId, lines, query, discount, charges, status, method, bankId, payslip, legs, paidAmount, recordedPaid, partyOpen, warehouseOpen, partyDraft, warehouseName, fulfillment, notes, date, originalStocked, stockMessage, allowNegativeSale, originalWarehouseId, originalQtys, error, pending, ready, owned, linkedSaleId },
+    set,
+  ] = usePageStore(() => ({
+    parties: [] as Person[],
+    warehouses: [] as Warehouse[],
+    banks: [] as Bank[],
+    products: [] as Product[],
+    reference: "",
+    partyId: "",
+    warehouseId: "",
+    lines: [] as DraftLine[],
+    query: "",
+    discount: 0,
+    charges: true,
+    status: "pending" as PaymentStatus,
+    method: "cash" as PaymentMethod,
+    bankId: "",
+    payslip: null as File | null,
+    legs: [{ key: "pay-1", method: "cash", amount: "", bankId: "", file: null }] as PayLeg[],
+    paidAmount: 0,
+    recordedPaid: 0,
+    partyOpen: false,
+    warehouseOpen: false,
+    partyDraft: { name: "", phone: "", email: "" },
+    warehouseName: "",
+    fulfillment: (purchase ? "received" : "completed") as "pending" | "ordered" | "delivered" | "completed" | "received",
+    notes: "",
+    date: todayInput(),
+    originalStocked: false,
+    stockMessage: null as string | null,
+    allowNegativeSale: false,
+    originalWarehouseId: "",
+    originalQtys: {} as Record<string, number>,
+    error: null as string | null,
+    pending: false,
+    ready: false,
+    owned: null as Trade | null,
+    linkedSaleId: null as string | null,
+  }));
   const overAlert = useRef("");
-  const [allowNegativeSale, setAllowNegativeSale] = useState(false);
-  const [originalWarehouseId, setOriginalWarehouseId] = useState("");
-  const [originalQtys, setOriginalQtys] = useState<Record<string, number>>({});
-  const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
-  const [ready, setReady] = useState(false);
-  const [owned, setOwned] = useState<Trade | null>(null);
-  const [linkedSaleId, setLinkedSaleId] = useState<string | null>(null);
   const editingId = documentId ?? linkedSaleId ?? undefined;
 
   useEffect(() => {
@@ -144,38 +148,32 @@ export function TradeForm({
     ])
       .then(async ([partyRows, warehouseRows, bankRows, productRows, next, company, existing]) => {
         if (!active) return;
-        setParties(partyRows);
-        setWarehouses(warehouseRows);
-        setBanks(bankRows);
-        setProducts(productRows);
+        set({ parties: partyRows, warehouses: warehouseRows, banks: bankRows, products: productRows });
         const useCharges = company?.taxDiscountEnabled !== false;
-        setCharges(useCharges);
-        setAllowNegativeSale(company?.allowNegativeSale === true);
+        set({ charges: useCharges, allowNegativeSale: company?.allowNegativeSale === true });
         const transferBank = bankRows.find((bank) => bank.kind !== "cash")?.id ?? "";
-        setBankId(transferBank);
-        setLegs((current) => current.map((leg) => ({ ...leg, bankId: leg.bankId || transferBank })));
+        set({ bankId: transferBank });
+        set(({ legs: current }) => ({ legs: current.map((leg) => ({ ...leg, bankId: leg.bankId || transferBank })) }));
         if (existing) {
-          if (!documentId && orderId) setLinkedSaleId(existing.id);
-          setOwned(existing);
-          setReference(existing.reference);
-          setPartyId(existing.partyId);
-          setWarehouseId(existing.warehouseId);
-          setDiscount(existing.discount);
-          setStatus(existing.paymentStatus);
-          setRecordedPaid(existing.paidAmount);
-          setMethod(existing.paymentMethod ?? "cash");
-          setFulfillment(existing.fulfillmentStatus === "delivered" ? "completed" : existing.fulfillmentStatus);
-          setNotes(existing.notes ?? "");
-          setDate(existing.date || existing.createdAt.slice(0, 10));
-          setOriginalStocked(
-            existing.fulfillmentStatus === "delivered" ||
+          if (!documentId && orderId) set({ linkedSaleId: existing.id });
+          set({
+            owned: existing,
+            reference: existing.reference,
+            partyId: existing.partyId,
+            warehouseId: existing.warehouseId,
+            discount: existing.discount,
+            status: existing.paymentStatus,
+            recordedPaid: existing.paidAmount,
+            method: existing.paymentMethod ?? "cash",
+            fulfillment: existing.fulfillmentStatus === "delivered" ? "completed" : existing.fulfillmentStatus,
+            notes: existing.notes ?? "",
+            date: existing.date || existing.createdAt.slice(0, 10),
+            originalStocked: existing.fulfillmentStatus === "delivered" ||
               existing.fulfillmentStatus === "completed" ||
               existing.fulfillmentStatus === "received",
-          );
-          setOriginalWarehouseId(existing.warehouseId);
-          setOriginalQtys(Object.fromEntries(existing.lines.map((line) => [line.productId, line.qty])));
-          setLines(
-            existing.lines.map((line) => {
+            originalWarehouseId: existing.warehouseId,
+            originalQtys: Object.fromEntries(existing.lines.map((line) => [line.productId, line.qty])),
+            lines: existing.lines.map((line) => {
               const product = productRows.find((item) => item.id === line.productId);
               return {
                 productId: line.productId,
@@ -191,18 +189,18 @@ export function TradeForm({
                 taxType: line.taxType === "inclusive" ? "inclusive" : "exclusive",
               };
             }),
-          );
+          });
         } else {
-          setReference(next.reference);
+          set({ reference: next.reference });
           const draft = purchase ? null : takeSaleDraft();
           const saleSettings = purchase || !storefrontEnabled() ? null : await getStoreSettings().catch(() => null);
-          if (!purchase) setFulfillment(initialFulfillment === "delivered" ? "completed" : initialFulfillment ?? "completed");
+          if (!purchase) set({ fulfillment: initialFulfillment === "delivered" ? "completed" : initialFulfillment ?? "completed" });
           if (draft) {
-            setPartyId(draft.partyId);
-            setWarehouseId(draft.warehouseId);
-            setDiscount(draft.discount);
-            setLines(
-              draft.lines.map((line) => {
+            set({
+              partyId: draft.partyId,
+              warehouseId: draft.warehouseId,
+              discount: draft.discount,
+              lines: draft.lines.map((line) => {
                 const product = productRows.find((item) => item.id === line.productId);
                 const priced = product ? lineTax(line.qty, line.unitPrice, line.discount, product, useCharges) : { tax: 0, taxType: "exclusive" as const };
                 return {
@@ -214,20 +212,20 @@ export function TradeForm({
                   taxType: priced.taxType,
                 };
               }),
-            );
+            });
           } else {
             const preferredCustomer = purchase ? null : company?.defaultCustomerId;
-            setPartyId(partyRows.find((person) => person.id === preferredCustomer)?.id ?? partyRows[0]?.id ?? "");
+            set({ partyId: partyRows.find((person) => person.id === preferredCustomer)?.id ?? partyRows[0]?.id ?? "" });
             const seedWarehouse = seedWarehouseId
               ? warehouseRows.find((warehouse) => warehouse.id === seedWarehouseId)
               : null;
             const preferred = seedWarehouse?.id || company?.defaultWarehouseId || saleSettings?.warehouse?.id;
             const match = warehouseRows.find((warehouse) => warehouse.id === preferred);
-            setWarehouseId(match?.id ?? warehouseRows[0]?.id ?? "");
+            set({ warehouseId: match?.id ?? warehouseRows[0]?.id ?? "" });
             const seedProduct = seedProductId ? productRows.find((item) => item.id === seedProductId) : null;
             if (seedProduct) {
               const unitPrice = purchase ? seedProduct.cost : seedProduct.price;
-              setLines([
+              set({ lines: [
                 {
                   productId: seedProduct.id,
                   name: seedProduct.name,
@@ -240,20 +238,20 @@ export function TradeForm({
                   discount: 0,
                   ...lineTax(1, unitPrice, 0, seedProduct, useCharges),
                 },
-              ]);
+              ] });
             }
           }
         }
-        setReady(true);
+        set({ ready: true });
       })
       .catch((cause: unknown) => {
         if (!active) return;
-        setError(cause instanceof Error ? cause.message : t("couldNotOpenForm"));
+        set({ error: cause instanceof Error ? cause.message : t("couldNotOpenForm") });
       });
     return () => {
       active = false;
     };
-  }, [documentId, initialFulfillment, orderId, purchase]);
+  }, [documentId, initialFulfillment, orderId, purchase, set]);
 
   const seenWarehouse = useRef<string | null>(null);
   useEffect(() => {
@@ -265,8 +263,7 @@ export function TradeForm({
     if (seenWarehouse.current === warehouseId) return;
     seenWarehouse.current = warehouseId;
     const blocked: string[] = [];
-    setLines((current) =>
-      current.flatMap((line) => {
+    set(({ lines: current }) => ({ lines: current.flatMap((line) => {
         const product = products.find((item) => item.id === line.productId);
         const available = product ? availableQty(product) : 0;
         if (available <= 0) {
@@ -276,19 +273,16 @@ export function TradeForm({
         if (line.qty <= available) return [line];
         const qty = available;
         return [{ ...line, qty, ...(product ? lineTax(qty, line.unitPrice, charges ? line.discount : 0, product, charges) : {}) }];
-      }),
-    );
+      }) }));
     if (blocked.length) {
-      setStockMessage(
-        (blocked.length === 1 ? t("stockRemovedSingular") : t("stockRemovedPlural"))
+      set({ stockMessage: (blocked.length === 1 ? t("stockRemovedSingular") : t("stockRemovedPlural"))
           .replace("{name}", blocked[0])
           .replace("{names}", blocked.join(", "))
-          .replace("{warehouse}", selectedWarehouseLabel()),
-      );
+          .replace("{warehouse}", selectedWarehouseLabel()) });
     } else {
-      setStockMessage(null);
+      set({ stockMessage: null });
     }
-  }, [allowNegativeSale, charges, purchase, ready, warehouseId]);
+  }, [allowNegativeSale, charges, purchase, ready, warehouseId, set]);
 
   const matches = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -327,40 +321,40 @@ export function TradeForm({
   function addProduct(product: Product) {
     if (!purchase) {
       if (!warehouseId) {
-        setStockMessage(t("chooseWarehouseFirst"));
+        set({ stockMessage: t("chooseWarehouseFirst") });
         return;
       }
       if (lines.some((line) => line.productId === product.id)) {
-        setStockMessage(t("productAlreadyOnSale").replace("{name}", product.name));
+        set({ stockMessage: t("productAlreadyOnSale").replace("{name}", product.name) });
         return;
       }
       if (!allowNegativeSale && availableQty(product) <= 0) {
         const message = t("productNoQtyInWarehouse").replace("{name}", product.name).replace("{warehouse}", selectedWarehouseLabel());
-        setStockMessage(message);
+        set({ stockMessage: message });
         window.alert(message);
         return;
       }
     }
-    setStockMessage(null);
-    setLines((current) => {
+    set({ stockMessage: null });
+    set(({ lines: current }) => {
       const existing = current.find((line) => line.productId === product.id);
       const max = !purchase && !allowNegativeSale ? Math.max(availableQty(product), 0) : Number.POSITIVE_INFINITY;
       if (existing) {
         const qty = Math.min(round2(existing.qty + 1), max);
         if (qty === existing.qty) {
           const message = t("onlyQtyAvailable").replace("{qty}", max.toFixed(2)).replace("{warehouse}", selectedWarehouseLabel());
-          setStockMessage(message);
+          set({ stockMessage: message });
           window.alert(message);
-          return current;
+          return { lines: current };
         }
-        return current.map((line) => {
+        return { lines: current.map((line) => {
           if (line.productId !== product.id) return line;
           return { ...line, qty, ...lineTax(qty, line.unitPrice, charges ? line.discount : 0, product, charges) };
-        });
+        }) };
       }
       const unitPrice = purchase ? product.cost : product.price;
       const qty = Math.min(1, max);
-      return [
+      return { lines: [
         ...current,
         {
           productId: product.id,
@@ -374,9 +368,9 @@ export function TradeForm({
           discount: 0,
           ...lineTax(qty, unitPrice, 0, product, charges),
         },
-      ];
+      ] };
     });
-    setQuery("");
+    set({ query: "" });
   }
 
   function changeSaleQty(productId: string, nextQty: number) {
@@ -384,29 +378,27 @@ export function TradeForm({
     if (!allowNegativeSale) {
       const available = product ? Math.max(availableQty(product), 0) : 0;
       if (!Number.isFinite(nextQty) || nextQty > available) {
-        setStockMessage(t("onlyQtyAvailable").replace("{qty}", available.toFixed(2)).replace("{warehouse}", selectedWarehouseLabel()));
+        set({ stockMessage: t("onlyQtyAvailable").replace("{qty}", available.toFixed(2)).replace("{warehouse}", selectedWarehouseLabel()) });
         nextQty = available;
       } else {
-        setStockMessage(null);
+        set({ stockMessage: null });
       }
     } else {
       if (!Number.isFinite(nextQty)) nextQty = 0;
-      setStockMessage(null);
+      set({ stockMessage: null });
     }
-    setLines((current) =>
-      current.map((item) =>
+    set(({ lines: current }) => ({ lines: current.map((item) =>
         item.productId === productId
           ? { ...item, qty: nextQty, ...(product ? lineTax(nextQty, item.unitPrice, charges ? item.discount : 0, product, charges) : {}) }
           : item,
-      ),
-    );
+      ) }));
   }
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
-    setError(null);
+    set({ error: null });
     if (!lines.length) {
-      setError(t("addAtLeastOneProduct"));
+      set({ error: t("addAtLeastOneProduct") });
       return;
     }
     if (!purchase && !allowNegativeSale && deductsStock(fulfillment)) {
@@ -417,15 +409,13 @@ export function TradeForm({
       if (over) {
         const product = products.find((item) => item.id === over.productId);
         const available = product ? availableQty(product) : 0;
-        setStockMessage(
-          available <= 0
+        set({ stockMessage: available <= 0
             ? t("productNoQtyInWarehouse").replace("{name}", over.name).replace("{warehouse}", selectedWarehouseLabel())
-            : t("productExceedsQty").replace("{name}", over.name).replace("{qty}", available.toFixed(2)).replace("{warehouse}", selectedWarehouseLabel()),
-        );
+            : t("productExceedsQty").replace("{name}", over.name).replace("{qty}", available.toFixed(2)).replace("{warehouse}", selectedWarehouseLabel()) });
         return;
       }
     }
-    setPending(true);
+    set({ pending: true });
     const body: Record<string, unknown> = {
       partyId,
       warehouseId,
@@ -483,8 +473,7 @@ export function TradeForm({
       router.push(purchase ? "/purchases" : "/sales");
       router.refresh();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t("couldNotSave"));
-      setPending(false);
+      set({ error: cause instanceof Error ? cause.message : t("couldNotSave"), pending: false });
     }
   }
 
@@ -527,13 +516,13 @@ export function TradeForm({
         <div className="trade-fields grid gap-4 lg:grid-cols-3">
           <label className="block">
             <FieldLabel required>{t("date")}</FieldLabel>
-            <input type="date" value={date} onChange={(event) => setDate(event.target.value)} required className={fieldClass} />
+            <input type="date" value={date} onChange={(event) => set({ date: event.target.value })} required className={fieldClass} />
           </label>
           <div>
             <div className="flex items-end gap-2">
               <label className="block min-w-0 flex-1">
                 <FieldLabel required>{purchase ? t("supplier") : t("customer")}</FieldLabel>
-                <select value={partyId} onChange={(event) => setPartyId(event.target.value)} required className={fieldClass}>
+                <select value={partyId} onChange={(event) => set({ partyId: event.target.value })} required className={fieldClass}>
                   <option value="" disabled>
                     {purchase ? t("chooseSupplier") : t("chooseCustomer")}
                   </option>
@@ -544,25 +533,25 @@ export function TradeForm({
                   ))}
                 </select>
               </label>
-              <AddButton label={purchase ? t("addSupplier") : t("addCustomer")} onClick={() => setPartyOpen((open) => !open)} />
+              <AddButton label={purchase ? t("addSupplier") : t("addCustomer")} onClick={() => set(({ partyOpen: open }) => ({ partyOpen: !open }))} />
             </div>
             {partyOpen ? (
               <div className="mt-2 grid gap-2">
                 <input
                   value={partyDraft.name}
-                  onChange={(event) => setPartyDraft((current) => ({ ...current, name: event.target.value }))}
+                  onChange={(event) => set(({ partyDraft: current }) => ({ partyDraft: { ...current, name: event.target.value } }))}
                   placeholder={t("name")}
                   className={fieldClass}
                 />
                 <input
                   value={partyDraft.phone}
-                  onChange={(event) => setPartyDraft((current) => ({ ...current, phone: event.target.value }))}
+                  onChange={(event) => set(({ partyDraft: current }) => ({ partyDraft: { ...current, phone: event.target.value } }))}
                   placeholder={t("phone")}
                   className={fieldClass}
                 />
                 <input
                   value={partyDraft.email}
-                  onChange={(event) => setPartyDraft((current) => ({ ...current, email: event.target.value }))}
+                  onChange={(event) => set(({ partyDraft: current }) => ({ partyDraft: { ...current, email: event.target.value } }))}
                   placeholder={t("email")}
                   className={fieldClass}
                 />
@@ -577,14 +566,12 @@ export function TradeForm({
                       email: partyDraft.email || null,
                     })
                       .then((person) => {
-                        setParties((current) => [...current, person]);
+                        set(({ parties: current }) => ({ parties: [...current, person] }));
                         forget(["people"]);
-                        setPartyId(person.id);
-                        setPartyDraft({ name: "", phone: "", email: "" });
-                        setPartyOpen(false);
+                        set({ partyId: person.id, partyDraft: { name: "", phone: "", email: "" }, partyOpen: false });
                       })
                       .catch((cause: unknown) => {
-                        setError(cause instanceof Error ? cause.message : t("couldNotAddPerson"));
+                        set({ error: cause instanceof Error ? cause.message : t("couldNotAddPerson") });
                       });
                   }}
                 >
@@ -597,7 +584,7 @@ export function TradeForm({
             <div className="flex items-end gap-2">
               <label className="block min-w-0 flex-1">
                 <FieldLabel required>{t("warehouse")}</FieldLabel>
-                <select value={warehouseId} onChange={(event) => setWarehouseId(event.target.value)} required className={fieldClass}>
+                <select value={warehouseId} onChange={(event) => set({ warehouseId: event.target.value })} required className={fieldClass}>
                   <option value="" disabled>
                     {t("chooseWarehouse")}
                   </option>
@@ -608,13 +595,13 @@ export function TradeForm({
                   ))}
                 </select>
               </label>
-              {purchase ? <AddButton label={t("addWarehouse")} onClick={() => setWarehouseOpen((open) => !open)} /> : null}
+              {purchase ? <AddButton label={t("addWarehouse")} onClick={() => set(({ warehouseOpen: open }) => ({ warehouseOpen: !open }))} /> : null}
             </div>
             {warehouseOpen ? (
               <div className="mt-2 grid gap-2">
                 <input
                   value={warehouseName}
-                  onChange={(event) => setWarehouseName(event.target.value)}
+                  onChange={(event) => set({ warehouseName: event.target.value })}
                   placeholder={t("warehouseName")}
                   className={fieldClass}
                 />
@@ -624,14 +611,12 @@ export function TradeForm({
                   onClick={() => {
                     createWarehouse({ name: warehouseName })
                       .then((warehouse) => {
-                        setWarehouses((current) => [...current, warehouse]);
+                        set(({ warehouses: current }) => ({ warehouses: [...current, warehouse] }));
                         forget(queryKeys.warehouses);
-                        setWarehouseId(warehouse.id);
-                        setWarehouseName("");
-                        setWarehouseOpen(false);
+                        set({ warehouseId: warehouse.id, warehouseName: "", warehouseOpen: false });
                       })
                       .catch((cause: unknown) => {
-                        setError(cause instanceof Error ? cause.message : t("couldNotAddWarehouse"));
+                        set({ error: cause instanceof Error ? cause.message : t("couldNotAddWarehouse") });
                       });
                   }}
                 >
@@ -647,7 +632,7 @@ export function TradeForm({
             <SearchIcon />
             <input
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => set({ query: event.target.value })}
               placeholder={t("scanSearchProduct")}
               className="h-full w-full bg-transparent text-sm text-zinc-800 outline-none placeholder:text-zinc-400"
             />
@@ -703,7 +688,7 @@ export function TradeForm({
                   <th className="px-3 py-2.5 font-medium">{t("subtotal")}</th>
                   <th className="w-10 px-3 py-2.5 text-right">
                     {lines.length ? (
-                      <button type="button" aria-label={t("clearItems")} onClick={() => setLines([])} className="text-zinc-500 hover:text-rose-500">
+                      <button type="button" aria-label={t("clearItems")} onClick={() => set({ lines: [] })} className="text-zinc-500 hover:text-rose-500">
                         <CloseIcon />
                       </button>
                     ) : null}
@@ -738,13 +723,11 @@ export function TradeForm({
                             value={line.unitPrice}
                             onChange={(event) => {
                               const unitPrice = Number(event.target.value);
-                              setLines((current) =>
-                                current.map((item) =>
+                              set(({ lines: current }) => ({ lines: current.map((item) =>
                                   item.productId === line.productId
                                     ? { ...item, unitPrice, ...(lineProduct ? lineTax(item.qty, unitPrice, charges ? item.discount : 0, lineProduct, charges) : {}) }
                                     : item,
-                                ),
-                              );
+                                ) }));
                             }}
                             className="h-9 w-28 rounded-md border border-[#e4e6ee] px-2"
                           />
@@ -768,7 +751,7 @@ export function TradeForm({
                                 changeSaleQty(line.productId, nextQty);
                                 if (over) {
                                   const message = t("onlyQtyAvailable").replace("{qty}", max.toFixed(2)).replace("{warehouse}", selectedWarehouseLabel());
-                                  setStockMessage(message);
+                                  set({ stockMessage: message });
                                   const mark = `${line.productId}:${max}`;
                                   if (overAlert.current !== mark) {
                                     overAlert.current = mark;
@@ -779,13 +762,11 @@ export function TradeForm({
                                 }
                               } else {
                                 const nextQty = Number.isFinite(typed) ? typed : 0;
-                                setLines((current) =>
-                                  current.map((item) =>
+                                set(({ lines: current }) => ({ lines: current.map((item) =>
                                     item.productId === line.productId
                                       ? { ...item, qty: nextQty, ...(lineProduct ? lineTax(nextQty, item.unitPrice, charges ? item.discount : 0, lineProduct, charges) : {}) }
                                       : item,
-                                  ),
-                                );
+                                  ) }));
                               }
                             }}
                             className="h-9 w-24 rounded-md border border-[#e4e6ee] px-2"
@@ -802,13 +783,11 @@ export function TradeForm({
                             value={line.discount}
                             onChange={(event) => {
                               const discount = Number(event.target.value);
-                              setLines((current) =>
-                                current.map((item) =>
+                              set(({ lines: current }) => ({ lines: current.map((item) =>
                                   item.productId === line.productId
                                     ? { ...item, discount, ...(lineProduct ? lineTax(item.qty, item.unitPrice, discount, lineProduct, charges) : {}) }
                                     : item,
-                                ),
-                              );
+                                ) }));
                             }}
                             className="h-9 w-24 rounded-md border border-[#e4e6ee] px-2"
                           />
@@ -820,11 +799,9 @@ export function TradeForm({
                             step="0.01"
                             value={line.tax}
                             onChange={(event) =>
-                              setLines((current) =>
-                                current.map((item) =>
+                              set(({ lines: current }) => ({ lines: current.map((item) =>
                                   item.productId === line.productId ? { ...item, tax: Number(event.target.value) } : item,
-                                ),
-                              )
+                                ) }))
                             }
                             className="h-9 w-24 rounded-md border border-[#e4e6ee] px-2"
                           />
@@ -835,7 +812,7 @@ export function TradeForm({
                           <button
                             type="button"
                             aria-label={t("remove")}
-                            onClick={() => setLines((current) => current.filter((item) => item.productId !== line.productId))}
+                            onClick={() => set(({ lines: current }) => ({ lines: current.filter((item) => item.productId !== line.productId) }))}
                             className="text-zinc-400 hover:text-rose-500"
                           >
                             <CloseIcon />
@@ -869,7 +846,7 @@ export function TradeForm({
                 min="0"
                 step="0.01"
                 value={discount}
-                onChange={(event) => setDiscount(Number(event.target.value))}
+                onChange={(event) => set({ discount: Number(event.target.value) })}
                 className="min-w-0 flex-1 px-3 text-sm outline-none"
               />
               <span className="flex w-10 items-center justify-center border-l border-[#e4e6ee] bg-[#f7f8fb] text-sm text-zinc-500">$</span>
@@ -879,7 +856,7 @@ export function TradeForm({
             <FieldLabel required>{t("status")}</FieldLabel>
             <select
               value={fulfillment}
-              onChange={(event) => setFulfillment(event.target.value as typeof fulfillment)}
+              onChange={(event) => set({ fulfillment: event.target.value as typeof fulfillment })}
               className={fieldClass}
             >
               {purchase ? <option value="received">{t("received")}</option> : <option value="completed">{t("completed")}</option>}
@@ -894,7 +871,7 @@ export function TradeForm({
             <FieldLabel>{t("paymentStatus")}</FieldLabel>
             <select
               value={status}
-              onChange={(event) => setStatus(event.target.value as PaymentStatus)}
+              onChange={(event) => set({ status: event.target.value as PaymentStatus })}
               className={fieldClass}
             >
               <option value="pending">{t("pending")}</option>
@@ -908,7 +885,7 @@ export function TradeForm({
               <span className="mb-1.5 block text-sm text-zinc-500">{t("paymentMethod")}</span>
               <select
                 value={method}
-                onChange={(event) => setMethod(event.target.value as PaymentMethod)}
+                onChange={(event) => set({ method: event.target.value as PaymentMethod })}
                 className={fieldClass}
               >
                 <option value="cash">{t("cash")}</option>
@@ -918,7 +895,7 @@ export function TradeForm({
           ) : null}
           {!editingId && purchase && status !== "pending" && method === "bank" ? (
             <div className="sm:col-span-2">
-              <BankPaymentFields banks={banks} bankId={bankId} onBankId={setBankId} onFile={setPayslip} />
+              <BankPaymentFields banks={banks} bankId={bankId} onBankId={(bankId) => set({ bankId })} onFile={(payslip) => set({ payslip })} />
             </div>
           ) : null}
           {!editingId && !purchase && status !== "pending" ? (
@@ -929,10 +906,10 @@ export function TradeForm({
                   type="button"
                   className="text-sm font-medium text-[var(--theme)]"
                   onClick={() =>
-                    setLegs((current) => [
+                    set(({ legs: current }) => ({ legs: [
                       ...current,
                       { key: `pay-${Date.now()}`, method: "bank", amount: "", bankId: banks.find((bank) => bank.kind !== "cash")?.id ?? "", file: null },
-                    ])
+                    ] }))
                   }
                 >
                   {t("addAnotherPayment")}
@@ -945,9 +922,7 @@ export function TradeForm({
                     <select
                       value={leg.method}
                       onChange={(event) =>
-                        setLegs((current) =>
-                          current.map((item) => (item.key === leg.key ? { ...item, method: event.target.value as PaymentMethod } : item)),
-                        )
+                        set(({ legs: current }) => ({ legs: current.map((item) => (item.key === leg.key ? { ...item, method: event.target.value as PaymentMethod } : item)) }))
                       }
                       className={fieldClass}
                     >
@@ -964,7 +939,7 @@ export function TradeForm({
                       value={status === "paid" && legs.length === 1 ? grandTotal : leg.amount}
                       readOnly={status === "paid" && legs.length === 1}
                       onChange={(event) =>
-                        setLegs((current) => current.map((item) => (item.key === leg.key ? { ...item, amount: event.target.value } : item)))
+                        set(({ legs: current }) => ({ legs: current.map((item) => (item.key === leg.key ? { ...item, amount: event.target.value } : item)) }))
                       }
                       className={fieldClass}
                     />
@@ -974,8 +949,8 @@ export function TradeForm({
                       <BankPaymentFields
                         banks={banks}
                         bankId={leg.bankId}
-                        onBankId={(id) => setLegs((current) => current.map((item) => (item.key === leg.key ? { ...item, bankId: id } : item)))}
-                        onFile={(file) => setLegs((current) => current.map((item) => (item.key === leg.key ? { ...item, file } : item)))}
+                        onBankId={(id) => set(({ legs: current }) => ({ legs: current.map((item) => (item.key === leg.key ? { ...item, bankId: id } : item)) }))}
+                        onFile={(file) => set(({ legs: current }) => ({ legs: current.map((item) => (item.key === leg.key ? { ...item, file } : item)) }))}
                       />
                     </div>
                   ) : null}
@@ -983,7 +958,7 @@ export function TradeForm({
                     <button
                       type="button"
                       className="text-left text-sm text-rose-500"
-                      onClick={() => setLegs((current) => current.filter((item) => item.key !== leg.key))}
+                      onClick={() => set(({ legs: current }) => ({ legs: current.filter((item) => item.key !== leg.key) }))}
                     >
                       {t("removePayment")}
                     </button>
@@ -1000,7 +975,7 @@ export function TradeForm({
                 min="0.01"
                 step="0.01"
                 value={paidAmount}
-                onChange={(event) => setPaidAmount(Number(event.target.value))}
+                onChange={(event) => set({ paidAmount: Number(event.target.value) })}
                 className={fieldClass}
               />
             </label>
@@ -1010,7 +985,7 @@ export function TradeForm({
           <FieldLabel>{t("note")}</FieldLabel>
           <textarea
             value={notes}
-            onChange={(event) => setNotes(event.target.value)}
+            onChange={(event) => set({ notes: event.target.value })}
             rows={4}
             placeholder={t("notePlaceholder")}
             className="w-full rounded-md border border-[#e4e6ee] bg-[#f7f8fb] px-3 py-2 text-sm text-zinc-800 outline-none focus:border-[var(--theme)]"

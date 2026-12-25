@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { BankPaymentFields } from "@/components/bank-payment-fields";
 import { useAccess } from "@/lib/access";
@@ -17,6 +17,7 @@ import {
     getExpenseCategories,
     withPayslip,
 } from "@/lib/api";
+import { usePageStore } from "@/lib/use-page-store";
 
 const fieldClass = "h-10 w-full rounded-md border border-zinc-200 px-3 text-sm text-zinc-700";
 
@@ -24,42 +25,39 @@ export function ExpenseForm() {
   const access = useAccess();
   const { t } = useAppearance();
   const router = useRouter();
-  const [categories, setCategories] = useState<ExpenseCategory[]>([]);
-  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
-  const [banks, setBanks] = useState<Bank[]>([]);
-  const [schedule, setSchedule] = useState<ExpenseSchedule>("fixed");
-  const [method, setMethod] = useState<PaymentMethod>("cash");
-  const [bankId, setBankId] = useState("");
-  const [payslip, setPayslip] = useState<File | null>(null);
-  const [pending, setPending] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [{ categories, warehouses, banks, schedule, method, bankId, payslip, pending, loading, error }, set] = usePageStore(() => ({
+    categories: [] as ExpenseCategory[],
+    warehouses: [] as Warehouse[],
+    banks: [] as Bank[],
+    schedule: "fixed" as ExpenseSchedule,
+    method: "cash" as PaymentMethod,
+    bankId: "",
+    payslip: null as File | null,
+    pending: false,
+    loading: true,
+    error: null as string | null,
+  }));
 
   useEffect(() => {
     Promise.all([getExpenseCategories(), cachedWarehouses(), cachedBanks()])
       .then(([categoryRows, warehouseRows, bankRows]) => {
-        setCategories(categoryRows);
-        setWarehouses(warehouseRows);
-        setBanks(bankRows);
-        setBankId(bankRows[0]?.id ?? "");
-        setError(null);
+        set({ categories: categoryRows, warehouses: warehouseRows, banks: bankRows, bankId: bankRows[0]?.id ?? "", error: null });
       })
       .catch((cause: unknown) => {
-        setError(cause instanceof Error ? cause.message : t("couldNotOpenExpenseForm"));
+        set({ error: cause instanceof Error ? cause.message : t("couldNotOpenExpenseForm") });
       })
-      .finally(() => setLoading(false));
-  }, [t]);
+      .finally(() => set({ loading: false }));
+  }, [t, set]);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const amount = Number(form.get("amount"));
     if (!Number.isFinite(amount) || amount <= 0) {
-      setError(t("amountGreaterThanZero"));
+      set({ error: t("amountGreaterThanZero") });
       return;
     }
-    setPending(true);
-    setError(null);
+    set({ pending: true, error: null });
     try {
       await createExpense(
         await withPayslip(method, payslip, {
@@ -77,8 +75,7 @@ export function ExpenseForm() {
       );
       router.push("/expenses");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t("couldNotSaveExpense"));
-      setPending(false);
+      set({ error: cause instanceof Error ? cause.message : t("couldNotSaveExpense"), pending: false });
     }
   }
 
@@ -127,7 +124,7 @@ export function ExpenseForm() {
           <select
             name="paymentMethod"
             value={method}
-            onChange={(event) => setMethod(event.target.value as PaymentMethod)}
+            onChange={(event) => set({ method: event.target.value as PaymentMethod })}
             className={`${fieldClass} mt-1`}
           >
             <option value="cash">{t("cash")}</option>
@@ -136,7 +133,7 @@ export function ExpenseForm() {
         </label>
         {method === "bank" ? (
           <div className="md:col-span-2">
-            <BankPaymentFields banks={banks} bankId={bankId} onBankId={setBankId} onFile={setPayslip} />
+            <BankPaymentFields banks={banks} bankId={bankId} onBankId={(bankId) => set({ bankId })} onFile={(payslip) => set({ payslip })} />
           </div>
         ) : null}
         <label className="block text-sm text-zinc-500">
@@ -144,7 +141,7 @@ export function ExpenseForm() {
           <select
             name="schedule"
             value={schedule}
-            onChange={(event) => setSchedule(event.target.value as ExpenseSchedule)}
+            onChange={(event) => set({ schedule: event.target.value as ExpenseSchedule })}
             className={`${fieldClass} mt-1`}
           >
             <option value="fixed">{t("fixedDate")}</option>

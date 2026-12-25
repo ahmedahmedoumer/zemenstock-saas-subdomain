@@ -1,7 +1,7 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, type ReactNode } from "react";
 import { confirmAction } from "@/components/confirm-dialog";
 import { DataTable, ToolbarButton } from "@/components/data-table";
 import { FilterDrawer, drawerFieldClass } from "@/components/filter-drawer";
@@ -34,6 +34,7 @@ import { useAppearance } from "@/lib/appearance";
 import { downloadExcel, printTable } from "@/lib/export";
 import { useAttendanceRecords, useHolidays, useLeave, useLeaveTypes, usePayroll, usePayrollRuns, usePayslips, useSalaries } from "@/lib/hrm-queries";
 import { errorText, queryKeys, useInvalidate } from "@/lib/queries";
+import { usePageStore } from "@/lib/use-page-store";
 
 const fieldClass = "h-10 w-full rounded-md border border-[#e4e6ee] bg-white px-3 text-sm text-[#222] outline-none focus:border-[var(--theme)]";
 const primaryClass = "h-10 rounded-md bg-[var(--theme)] px-4 text-sm font-medium text-white disabled:opacity-60";
@@ -104,7 +105,9 @@ function StaffSearch({
   onPick: (person: { personId: string; personName: string } | null) => void;
 }) {
   const { t } = useAppearance();
-  const [query, setQuery] = useState("");
+  const [{ query }, set] = usePageStore(() => ({
+    query: "",
+  }));
   const matches = people.filter((person) => {
     if (exclude?.has(person.personId) && person.personId !== personId) return false;
     const needle = query.trim().toLowerCase();
@@ -118,7 +121,7 @@ function StaffSearch({
           className={`${fieldClass} mt-1`}
           value={query}
           placeholder={t("name")}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => set({ query: event.target.value })}
         />
       </label>
       {personId ? <p className="text-sm font-medium text-[#222]">{personName}</p> : null}
@@ -132,7 +135,7 @@ function StaffSearch({
               type="button"
               onClick={() => {
                 onPick(person);
-                setQuery("");
+                set({ query: "" });
               }}
             >
               {person.personName}
@@ -191,16 +194,18 @@ function AttendanceCreateModal({
   const { t } = useAppearance();
   const salaries = useSalaries(open && (access.can("hrm", "create") || access.can("hrm", "edit") || access.canOpen("hrm")));
   const refresh = useInvalidate(queryKeys.attendanceRecords, queryKeys.attendanceDays, ["hrm", "attendance"]);
-  const [date, setDate] = useState(day);
-  const [slots, setSlots] = useState<AttendanceSlot[]>([newAttendanceSlot()]);
-  const [saving, setSaving] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [{ date, slots, saving, actionError }, set] = usePageStore(() => ({
+    date: day,
+    slots: [newAttendanceSlot()] as AttendanceSlot[],
+    saving: false,
+    actionError: null as string | null,
+  }));
 
   useEffect(() => {
     if (!open) return;
-    setDate(editing?.day || day || todayInput());
-    setSlots(
-      editing
+    set({
+      date: editing?.day || day || todayInput(),
+      slots: editing
         ? [{
             key: editing.id,
             personId: editing.personId,
@@ -210,9 +215,9 @@ function AttendanceCreateModal({
             clockOut: editing.clockOut ?? "",
           }]
         : [newAttendanceSlot()],
-    );
-    setActionError(null);
-  }, [open, day, editing]);
+      actionError: null,
+    });
+  }, [open, day, editing, set]);
 
   const people = salaries.data ?? [];
   const chosen = new Set(slots.map((slot) => slot.personId).filter(Boolean));
@@ -220,11 +225,10 @@ function AttendanceCreateModal({
   async function onSave() {
     const lines = slots.filter((slot) => slot.personId);
     if (!lines.length) {
-      setActionError(t("searchPerson"));
+      set({ actionError: t("searchPerson") });
       return;
     }
-    setSaving(true);
-    setActionError(null);
+    set({ saving: true, actionError: null });
     try {
       await saveAttendance({
         day: date,
@@ -238,9 +242,9 @@ function AttendanceCreateModal({
       await refresh();
       onClose();
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : t("couldNotSaveHrm"));
+      set({ actionError: error instanceof Error ? error.message : t("couldNotSaveHrm") });
     } finally {
-      setSaving(false);
+      set({ saving: false });
     }
   }
 
@@ -259,7 +263,7 @@ function AttendanceCreateModal({
       {actionError ? <p className="text-sm text-red-600">{actionError}</p> : null}
       <label className="block text-sm text-zinc-600">
         {t("date")}
-        <input className={`${fieldClass} mt-1`} type="date" value={date} disabled={Boolean(editing)} onChange={(event) => setDate(event.target.value)} />
+        <input className={`${fieldClass} mt-1`} type="date" value={date} disabled={Boolean(editing)} onChange={(event) => set({ date: event.target.value })} />
       </label>
       {slots.map((slot) => (
         <div key={slot.key} className="space-y-2 rounded-md border border-[#ececec] p-3">
@@ -272,13 +276,11 @@ function AttendanceCreateModal({
               personName={slot.personName}
               exclude={chosen}
               onPick={(person) =>
-                setSlots((current) =>
-                  current.map((item) =>
+                set(({ slots: current }) => ({ slots: current.map((item) =>
                     item.key === slot.key
                       ? { ...item, personId: person?.personId ?? "", personName: person?.personName ?? "" }
                       : item,
-                  ),
-                )
+                  ) }))
               }
             />
           )}
@@ -289,7 +291,7 @@ function AttendanceCreateModal({
                 className={`${fieldClass} mt-1`}
                 value={slot.status}
                 onChange={(event) =>
-                  setSlots((current) => current.map((item) => (item.key === slot.key ? { ...item, status: event.target.value as AttendanceStatus } : item)))
+                  set(({ slots: current }) => ({ slots: current.map((item) => (item.key === slot.key ? { ...item, status: event.target.value as AttendanceStatus } : item)) }))
                 }
               >
                 {statuses.map((status) => (
@@ -305,7 +307,7 @@ function AttendanceCreateModal({
                 className={`${fieldClass} mt-1`}
                 type="time"
                 value={slot.clockIn}
-                onChange={(event) => setSlots((current) => current.map((item) => (item.key === slot.key ? { ...item, clockIn: event.target.value } : item)))}
+                onChange={(event) => set(({ slots: current }) => ({ slots: current.map((item) => (item.key === slot.key ? { ...item, clockIn: event.target.value } : item)) }))}
               />
             </label>
             <label className="block text-sm text-zinc-600">
@@ -314,12 +316,12 @@ function AttendanceCreateModal({
                 className={`${fieldClass} mt-1`}
                 type="time"
                 value={slot.clockOut}
-                onChange={(event) => setSlots((current) => current.map((item) => (item.key === slot.key ? { ...item, clockOut: event.target.value } : item)))}
+                onChange={(event) => set(({ slots: current }) => ({ slots: current.map((item) => (item.key === slot.key ? { ...item, clockOut: event.target.value } : item)) }))}
               />
             </label>
           </div>
           {!editing && slots.length > 1 ? (
-            <button className="text-sm text-red-600" type="button" onClick={() => setSlots((current) => current.filter((item) => item.key !== slot.key))}>
+            <button className="text-sm text-red-600" type="button" onClick={() => set(({ slots: current }) => ({ slots: current.filter((item) => item.key !== slot.key) }))}>
               {t("delete")}
             </button>
           ) : null}
@@ -327,7 +329,7 @@ function AttendanceCreateModal({
       ))}
       {salaries.isSuccess && people.length === 0 ? <p className="text-sm text-zinc-500">{t("noUsersForAttendance")}</p> : null}
       {!editing ? (
-        <button className="text-sm text-[var(--theme)]" type="button" onClick={() => setSlots((current) => [...current, newAttendanceSlot()])}>
+        <button className="text-sm text-[var(--theme)]" type="button" onClick={() => set(({ slots: current }) => ({ slots: [...current, newAttendanceSlot()] }))}>
           {t("addPerson")}
         </button>
       ) : null}
@@ -340,23 +342,24 @@ export function AttendanceList({ startCreate = false }: { startCreate?: boolean 
   const { t } = useAppearance();
   const requested = useSearchParams().get("day") ?? "";
   const records = useAttendanceRecords(access.canOpen("hrm"));
-  const [createOpen, setCreateOpen] = useState(startCreate);
-  const [createDay, setCreateDay] = useState("");
-  const [editing, setEditing] = useState<AttendanceRecord | null>(null);
-  const [filterOpen, setFilterOpen] = useState(false);
-  const [draft, setDraft] = useState(emptyAttendanceFilter);
-  const [applied, setApplied] = useState(emptyAttendanceFilter);
+  const [{ createOpen, createDay, editing, filterOpen, draft, applied }, set] = usePageStore(() => ({
+    createOpen: startCreate,
+    createDay: "",
+    editing: null as AttendanceRecord | null,
+    filterOpen: false,
+    draft: emptyAttendanceFilter,
+    applied: emptyAttendanceFilter,
+  }));
 
   useEffect(() => {
-    if (startCreate) setCreateOpen(true);
-  }, [startCreate]);
+    if (startCreate) set({ createOpen: true });
+  }, [startCreate, set]);
 
   useEffect(() => {
     if (/^\d{4}-\d{2}-\d{2}$/.test(requested)) {
-      setCreateDay(requested);
-      setCreateOpen(true);
+      set({ createDay: requested, createOpen: true });
     }
-  }, [requested]);
+  }, [requested, set]);
 
   const visible = useMemo(() => {
     return (records.data ?? []).filter((row) => {
@@ -386,15 +389,13 @@ export function AttendanceList({ startCreate = false }: { startCreate?: boolean 
               <ToolbarButton
                 tone="purpleSolid"
                 onClick={() => {
-                  setEditing(null);
-                  setCreateDay(todayInput());
-                  setCreateOpen(true);
+                  set({ editing: null, createDay: todayInput(), createOpen: true });
                 }}
               >
                 {t("createAttendance")}
               </ToolbarButton>
             ) : null}
-            <ToolbarButton tone="blue" onClick={() => { setDraft(applied); setFilterOpen(true); }}>
+            <ToolbarButton tone="blue" onClick={() => { set({ draft: applied, filterOpen: true }); }}>
               {t("filter")}
             </ToolbarButton>
             <ToolbarButton tone="green" onClick={() => printTable(t("listAttendance"), headers, list.map((row) => attendanceCells(row, t)))}>
@@ -427,9 +428,7 @@ export function AttendanceList({ startCreate = false }: { startCreate?: boolean 
                   className="text-sm text-[var(--theme)]"
                   type="button"
                   onClick={() => {
-                    setEditing(row);
-                    setCreateDay(row.day);
-                    setCreateOpen(true);
+                    set({ editing: row, createDay: row.day, createOpen: true });
                   }}
                 >
                   {t("edit")}
@@ -441,31 +440,29 @@ export function AttendanceList({ startCreate = false }: { startCreate?: boolean 
       <FilterDrawer
         open={filterOpen}
         title={t("filter")}
-        onClose={() => setFilterOpen(false)}
+        onClose={() => set({ filterOpen: false })}
         onFilter={() => {
-          setApplied(draft);
-          setFilterOpen(false);
+          set({ applied: draft, filterOpen: false });
         }}
         onReset={() => {
-          setDraft(emptyAttendanceFilter);
-          setApplied(emptyAttendanceFilter);
+          set({ draft: emptyAttendanceFilter, applied: emptyAttendanceFilter });
         }}
       >
         <label className="block text-sm text-zinc-500">
           {t("from")}
-          <input className={drawerFieldClass} type="date" value={draft.from} onChange={(event) => setDraft({ ...draft, from: event.target.value })} />
+          <input className={drawerFieldClass} type="date" value={draft.from} onChange={(event) => set({ draft: { ...draft, from: event.target.value } })} />
         </label>
         <label className="block text-sm text-zinc-500">
           {t("to")}
-          <input className={drawerFieldClass} type="date" value={draft.to} onChange={(event) => setDraft({ ...draft, to: event.target.value })} />
+          <input className={drawerFieldClass} type="date" value={draft.to} onChange={(event) => set({ draft: { ...draft, to: event.target.value } })} />
         </label>
         <label className="block text-sm text-zinc-500">
           {t("name")}
-          <input className={drawerFieldClass} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
+          <input className={drawerFieldClass} value={draft.name} onChange={(event) => set({ draft: { ...draft, name: event.target.value } })} />
         </label>
         <label className="block text-sm text-zinc-500">
           {t("status")}
-          <select className={drawerFieldClass} value={draft.status} onChange={(event) => setDraft({ ...draft, status: event.target.value })}>
+          <select className={drawerFieldClass} value={draft.status} onChange={(event) => set({ draft: { ...draft, status: event.target.value } })}>
             <option value="">{t("status")}</option>
             {statuses.map((status) => (
               <option key={status} value={status}>
@@ -480,8 +477,7 @@ export function AttendanceList({ startCreate = false }: { startCreate?: boolean 
         day={createDay}
         editing={editing}
         onClose={() => {
-          setCreateOpen(false);
-          setEditing(null);
+          set({ createOpen: false, editing: null });
         }}
       />
     </div>
@@ -496,36 +492,39 @@ export function LeaveForm({ onSaved, initial }: { onSaved?: () => void; initial?
   const access = useAccess();
   const { t } = useAppearance();
   const refresh = useInvalidate(queryKeys.leave);
-  const [personId, setPersonId] = useState(initial?.personId ?? "");
-  const [personName, setPersonName] = useState(initial?.personName ?? "");
-  const [from, setFrom] = useState(initial?.from ?? "");
-  const [to, setTo] = useState(initial?.to ?? "");
-  const [reason, setReason] = useState(initial?.reason ?? "");
-  const [leaveTypeId, setLeaveTypeId] = useState(initial?.leaveTypeId ?? "");
-  const [saving, setSaving] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [{ personId, personName, from, to, reason, leaveTypeId, saving, actionError }, set] = usePageStore(() => ({
+    personId: initial?.personId ?? "",
+    personName: initial?.personName ?? "",
+    from: initial?.from ?? "",
+    to: initial?.to ?? "",
+    reason: initial?.reason ?? "",
+    leaveTypeId: initial?.leaveTypeId ?? "",
+    saving: false,
+    actionError: null as string | null,
+  }));
   const salaries = useSalaries(access.can("hrm", "create") || access.can("hrm", "edit") || access.canOpen("hrm"));
   const leaveTypes = useLeaveTypes(access.can("hrm", "create") || access.can("hrm", "edit") || access.canOpen("hrm"));
   const selectedType = (leaveTypes.data ?? []).find((item) => item.id === leaveTypeId);
 
   useEffect(() => {
     const today = todayInput();
-    setPersonId(initial?.personId ?? "");
-    setPersonName(initial?.personName ?? "");
-    setFrom(initial?.from || today);
-    setTo(initial?.to || today);
-    setReason(initial?.reason ?? "");
-    setLeaveTypeId(initial?.leaveTypeId ?? "");
-    setActionError(null);
-  }, [initial]);
+    set({
+      personId: initial?.personId ?? "",
+      personName: initial?.personName ?? "",
+      from: initial?.from || today,
+      to: initial?.to || today,
+      reason: initial?.reason ?? "",
+      leaveTypeId: initial?.leaveTypeId ?? "",
+      actionError: null,
+    });
+  }, [initial, set]);
 
   async function onCreate() {
     if (!personId) {
-      setActionError(t("searchPerson"));
+      set({ actionError: t("searchPerson") });
       return;
     }
-    setSaving(true);
-    setActionError(null);
+    set({ saving: true, actionError: null });
     try {
       const body = { personId, from, to, reason, leaveTypeId: leaveTypeId || undefined };
       if (initial) await updateLeave(initial.id, body);
@@ -533,9 +532,9 @@ export function LeaveForm({ onSaved, initial }: { onSaved?: () => void; initial?
       await refresh();
       onSaved?.();
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : t("couldNotSaveHrm"));
+      set({ actionError: error instanceof Error ? error.message : t("couldNotSaveHrm") });
     } finally {
-      setSaving(false);
+      set({ saving: false });
     }
   }
 
@@ -550,13 +549,12 @@ export function LeaveForm({ onSaved, initial }: { onSaved?: () => void; initial?
         personId={personId}
         personName={personName}
         onPick={(person) => {
-          setPersonId(person?.personId ?? "");
-          setPersonName(person?.personName ?? "");
+          set({ personId: person?.personId ?? "", personName: person?.personName ?? "" });
         }}
       />
       <label className="block text-sm text-zinc-600">
         {t("leaveType")}
-        <select className={`${fieldClass} mt-1`} value={leaveTypeId} onChange={(event) => setLeaveTypeId(event.target.value)}>
+        <select className={`${fieldClass} mt-1`} value={leaveTypeId} onChange={(event) => set({ leaveTypeId: event.target.value })}>
           <option value="">{t("leaveType")}</option>
           {(leaveTypes.data ?? []).map((item) => (
             <option key={item.id} value={item.id}>
@@ -573,15 +571,15 @@ export function LeaveForm({ onSaved, initial }: { onSaved?: () => void; initial?
       <div className="grid gap-3 md:grid-cols-2">
         <label className="block text-sm text-zinc-600">
           {t("from")}
-          <input className={`${fieldClass} mt-1`} type="date" value={from} onChange={(event) => setFrom(event.target.value)} />
+          <input className={`${fieldClass} mt-1`} type="date" value={from} onChange={(event) => set({ from: event.target.value })} />
         </label>
         <label className="block text-sm text-zinc-600">
           {t("to")}
-          <input className={`${fieldClass} mt-1`} type="date" value={to} onChange={(event) => setTo(event.target.value)} />
+          <input className={`${fieldClass} mt-1`} type="date" value={to} onChange={(event) => set({ to: event.target.value })} />
         </label>
         <label className="block text-sm text-zinc-600 md:col-span-2">
           {t("leaveReason")}
-          <input className={`${fieldClass} mt-1`} value={reason} onChange={(event) => setReason(event.target.value)} />
+          <input className={`${fieldClass} mt-1`} value={reason} onChange={(event) => set({ reason: event.target.value })} />
         </label>
       </div>
       <button className={primaryClass} type="button" disabled={saving || !personId} onClick={() => void onCreate()}>
@@ -596,35 +594,37 @@ export function LeaveList({ startCreate = false }: { startCreate?: boolean }) {
   const { t } = useAppearance();
   const leave = useLeave(access.canOpen("hrm"));
   const refresh = useInvalidate(queryKeys.leave, queryKeys.attendanceDays, queryKeys.attendanceRecords);
-  const [tab, setTab] = useState<"leave" | "types" | "holiday">("leave");
-  const [createOpen, setCreateOpen] = useState(startCreate);
-  const [editing, setEditing] = useState<LeaveRequest | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [{ tab, createOpen, editing, actionError }, set] = usePageStore(() => ({
+    tab: "leave" as "leave" | "types" | "holiday",
+    createOpen: startCreate,
+    editing: null as LeaveRequest | null,
+    actionError: null as string | null,
+  }));
 
   useEffect(() => {
-    if (startCreate) setCreateOpen(true);
-  }, [startCreate]);
+    if (startCreate) set({ createOpen: true });
+  }, [startCreate, set]);
 
   if (access.ready && !access.canOpen("hrm")) return <NotAuthorized />;
 
   async function onDecide(row: LeaveRequest, status: "approved" | "rejected") {
-    setActionError(null);
+    set({ actionError: null });
     try {
       await decideLeave(row.id, status);
       await refresh();
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : t("couldNotSaveHrm"));
+      set({ actionError: error instanceof Error ? error.message : t("couldNotSaveHrm") });
     }
   }
 
   async function onDelete(row: LeaveRequest) {
     if (!(await confirmAction(row.reason, { title: t("delete"), confirmLabel: t("delete") }))) return;
-    setActionError(null);
+    set({ actionError: null });
     try {
       await deleteLeave(row.id);
       await refresh();
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : t("couldNotSaveHrm"));
+      set({ actionError: error instanceof Error ? error.message : t("couldNotSaveHrm") });
     }
   }
 
@@ -643,7 +643,7 @@ export function LeaveList({ startCreate = false }: { startCreate?: boolean }) {
           <button
             key={item.id}
             type="button"
-            onClick={() => setTab(item.id)}
+            onClick={() => set({ tab: item.id })}
             className={`rounded-full px-3 py-1.5 text-sm ${tab === item.id ? "bg-[var(--theme)] font-medium text-white" : "border border-[#ececec] bg-white text-[#4a4a4a]"}`}
           >
             {item.label}
@@ -665,8 +665,7 @@ export function LeaveList({ startCreate = false }: { startCreate?: boolean }) {
             <ToolbarButton
               tone="purpleSolid"
               onClick={() => {
-                setEditing(null);
-                setCreateOpen(true);
+                set({ editing: null, createOpen: true });
               }}
             >
               {t("createLeave")}
@@ -693,8 +692,7 @@ export function LeaveList({ startCreate = false }: { startCreate?: boolean }) {
                         className="text-sm text-[var(--theme)]"
                         type="button"
                         onClick={() => {
-                          setEditing(row);
-                          setCreateOpen(true);
+                          set({ editing: row, createOpen: true });
                         }}
                       >
                         {t("edit")}
@@ -721,15 +719,13 @@ export function LeaveList({ startCreate = false }: { startCreate?: boolean }) {
         open={createOpen}
         title={editing ? t("edit") : t("createLeave")}
         onClose={() => {
-          setCreateOpen(false);
-          setEditing(null);
+          set({ createOpen: false, editing: null });
         }}
       >
         <LeaveForm
           initial={editing}
           onSaved={() => {
-            setCreateOpen(false);
-            setEditing(null);
+            set({ createOpen: false, editing: null });
           }}
         />
       </HrmModal>
@@ -744,57 +740,47 @@ function LeaveTypeList() {
   const { t } = useAppearance();
   const types = useLeaveTypes(access.canOpen("hrm"));
   const refresh = useInvalidate(queryKeys.leaveTypes);
-  const [creating, setCreating] = useState(false);
-  const [editing, setEditing] = useState<LeaveType | null>(null);
-  const [name, setName] = useState("");
-  const [paid, setPaid] = useState(true);
-  const [maxDays, setMaxDays] = useState("30");
-  const [saving, setSaving] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [{ creating, editing, name, paid, maxDays, saving, actionError }, set] = usePageStore(() => ({
+    creating: false,
+    editing: null as LeaveType | null,
+    name: "",
+    paid: true,
+    maxDays: "30",
+    saving: false,
+    actionError: null as string | null,
+  }));
 
   function openCreate() {
-    setEditing(null);
-    setName("");
-    setPaid(true);
-    setMaxDays("30");
-    setActionError(null);
-    setCreating(true);
+    set({ editing: null, name: "", paid: true, maxDays: "30", actionError: null, creating: true });
   }
 
   function openEdit(row: LeaveType) {
-    setEditing(row);
-    setName(row.name);
-    setPaid(row.paid);
-    setMaxDays(String(row.maxDays || 30));
-    setActionError(null);
-    setCreating(true);
+    set({ editing: row, name: row.name, paid: row.paid, maxDays: String(row.maxDays || 30), actionError: null, creating: true });
   }
 
   async function onSave() {
-    setSaving(true);
-    setActionError(null);
+    set({ saving: true, actionError: null });
     try {
       const body = { name, paid, maxDays: Number(maxDays) };
       if (editing) await updateLeaveType(editing.id, body);
       else await createLeaveType(body);
-      setCreating(false);
-      setEditing(null);
+      set({ creating: false, editing: null });
       await refresh();
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : t("couldNotSaveHrm"));
+      set({ actionError: error instanceof Error ? error.message : t("couldNotSaveHrm") });
     } finally {
-      setSaving(false);
+      set({ saving: false });
     }
   }
 
   async function onDelete(row: { id: string; name: string }) {
     if (!(await confirmAction(row.name, { title: t("delete"), confirmLabel: t("delete") }))) return;
-    setActionError(null);
+    set({ actionError: null });
     try {
       await deleteLeaveType(row.id);
       await refresh();
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : t("couldNotSaveHrm"));
+      set({ actionError: error instanceof Error ? error.message : t("couldNotSaveHrm") });
     }
   }
 
@@ -843,8 +829,7 @@ function LeaveTypeList() {
         open={creating}
         title={editing ? t("edit") : t("createLeaveType")}
         onClose={() => {
-          setCreating(false);
-          setEditing(null);
+          set({ creating: false, editing: null });
         }}
         footer={
           <button className={primaryClass} type="button" disabled={saving || name.trim().length < 2} onClick={() => void onSave()}>
@@ -856,14 +841,14 @@ function LeaveTypeList() {
         {actionError ? <p className="text-sm text-red-600">{actionError}</p> : null}
         <label className="block text-sm text-zinc-600">
           {t("leaveType")}
-          <input className={`${fieldClass} mt-1`} value={name} onChange={(event) => setName(event.target.value)} />
+          <input className={`${fieldClass} mt-1`} value={name} onChange={(event) => set({ name: event.target.value })} />
         </label>
         <label className="block text-sm text-zinc-600">
           {t("maxDays")}
-          <input className={`${fieldClass} mt-1`} type="number" min={1} max={62} value={maxDays} onChange={(event) => setMaxDays(event.target.value)} />
+          <input className={`${fieldClass} mt-1`} type="number" min={1} max={62} value={maxDays} onChange={(event) => set({ maxDays: event.target.value })} />
         </label>
         <label className="flex items-center gap-2 text-sm text-zinc-600">
-          <input type="checkbox" checked={paid} onChange={(event) => setPaid(event.target.checked)} />
+          <input type="checkbox" checked={paid} onChange={(event) => set({ paid: event.target.checked })} />
           {t("paidLeave")}
         </label>
       </HrmModal>
@@ -875,32 +860,30 @@ function HolidayForm({ onSaved, initial }: { onSaved: () => void; initial?: { id
   const access = useAccess();
   const { t } = useAppearance();
   const refresh = useInvalidate(queryKeys.holidays, queryKeys.attendanceDays, ["hrm", "attendance"]);
-  const [name, setName] = useState(initial?.name ?? "");
-  const [from, setFrom] = useState(initial?.day ?? "");
-  const [to, setTo] = useState(initial?.day ?? "");
-  const [saving, setSaving] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [{ name, from, to, saving, actionError }, set] = usePageStore(() => ({
+    name: initial?.name ?? "",
+    from: initial?.day ?? "",
+    to: initial?.day ?? "",
+    saving: false,
+    actionError: null as string | null,
+  }));
 
   useEffect(() => {
     const today = todayInput();
-    setName(initial?.name ?? "");
-    setFrom(initial?.day || today);
-    setTo(initial?.day || today);
-    setActionError(null);
-  }, [initial]);
+    set({ name: initial?.name ?? "", from: initial?.day || today, to: initial?.day || today, actionError: null });
+  }, [initial, set]);
 
   async function onCreate() {
-    setSaving(true);
-    setActionError(null);
+    set({ saving: true, actionError: null });
     try {
       if (initial) await updateHoliday(initial.id, { name, from });
       else await createHoliday({ name, from, to });
       await refresh();
       onSaved();
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : t("couldNotSaveHrm"));
+      set({ actionError: error instanceof Error ? error.message : t("couldNotSaveHrm") });
     } finally {
-      setSaving(false);
+      set({ saving: false });
     }
   }
 
@@ -912,17 +895,17 @@ function HolidayForm({ onSaved, initial }: { onSaved: () => void; initial?: { id
       {actionError ? <p className="text-sm text-red-600">{actionError}</p> : null}
       <label className="block text-sm text-zinc-600">
         {t("holidayName")}
-        <input className={`${fieldClass} mt-1`} value={name} onChange={(event) => setName(event.target.value)} />
+        <input className={`${fieldClass} mt-1`} value={name} onChange={(event) => set({ name: event.target.value })} />
       </label>
       <div className="grid gap-3 md:grid-cols-2">
         <label className="block text-sm text-zinc-600">
           {initial ? t("date") : t("from")}
-          <input className={`${fieldClass} mt-1`} type="date" value={from} onChange={(event) => setFrom(event.target.value)} />
+          <input className={`${fieldClass} mt-1`} type="date" value={from} onChange={(event) => set({ from: event.target.value })} />
         </label>
         {initial ? null : (
           <label className="block text-sm text-zinc-600">
             {t("to")}
-            <input className={`${fieldClass} mt-1`} type="date" value={to} onChange={(event) => setTo(event.target.value)} />
+            <input className={`${fieldClass} mt-1`} type="date" value={to} onChange={(event) => set({ to: event.target.value })} />
           </label>
         )}
       </div>
@@ -938,18 +921,20 @@ function HolidayList() {
   const { t } = useAppearance();
   const holidays = useHolidays(access.canOpen("hrm"));
   const refresh = useInvalidate(queryKeys.holidays, queryKeys.attendanceDays, ["hrm", "attendance"]);
-  const [creating, setCreating] = useState(false);
-  const [editing, setEditing] = useState<{ id: string; name: string; day: string } | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [{ creating, editing, actionError }, set] = usePageStore(() => ({
+    creating: false,
+    editing: null as { id: string; name: string; day: string } | null,
+    actionError: null as string | null,
+  }));
 
   async function onDelete(row: { id: string; name: string }) {
     if (!(await confirmAction(row.name, { title: t("delete"), confirmLabel: t("delete") }))) return;
-    setActionError(null);
+    set({ actionError: null });
     try {
       await deleteHoliday(row.id);
       await refresh();
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : t("couldNotSaveHrm"));
+      set({ actionError: error instanceof Error ? error.message : t("couldNotSaveHrm") });
     }
   }
 
@@ -967,8 +952,7 @@ function HolidayList() {
             <ToolbarButton
               tone="purpleSolid"
               onClick={() => {
-                setEditing(null);
-                setCreating(true);
+                set({ editing: null, creating: true });
               }}
             >
               {t("createHoliday")}
@@ -989,8 +973,7 @@ function HolidayList() {
                     className="text-sm text-[var(--theme)]"
                     type="button"
                     onClick={() => {
-                      setEditing(row);
-                      setCreating(true);
+                      set({ editing: row, creating: true });
                     }}
                   >
                     {t("edit")}
@@ -1010,15 +993,13 @@ function HolidayList() {
         open={creating}
         title={editing ? t("edit") : t("createHoliday")}
         onClose={() => {
-          setCreating(false);
-          setEditing(null);
+          set({ creating: false, editing: null });
         }}
       >
         <HolidayForm
           initial={editing}
           onSaved={() => {
-            setCreating(false);
-            setEditing(null);
+            set({ creating: false, editing: null });
           }}
         />
       </HrmModal>
@@ -1057,50 +1038,50 @@ export function PayrollForm({ onSaved }: { onSaved?: () => void }) {
   const { t } = useAppearance();
   const salariesQuery = useSalaries(access.canOpen("hrm"));
   const refresh = useInvalidate(queryKeys.salaries, queryKeys.payroll, queryKeys.payslips);
-  const [month, setMonth] = useState("");
-  const [amounts, setAmounts] = useState<{ personId: string; personName: string; monthlySalary: string }[]>([]);
-  const [saving, setSaving] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [{ month, amounts, saving, actionError }, set] = usePageStore(() => ({
+    month: "",
+    amounts: [] as { personId: string; personName: string; monthlySalary: string }[],
+    saving: false,
+    actionError: null as string | null,
+  }));
 
   useEffect(() => {
-    setMonth((current) => current || thisMonth());
-  }, []);
+    set(({ month: current }) => ({ month: current || thisMonth() }));
+  }, [set]);
 
   useEffect(() => {
     const incoming = salariesQuery.data ?? [];
-    setAmounts((current) => {
-      if (current.length === incoming.length && current.every((row, index) => row.personId === incoming[index]?.personId)) return current;
-      return incoming.map((row) => ({ personId: row.personId, personName: row.personName, monthlySalary: String(row.monthlySalary) }));
+    set(({ amounts: current }) => {
+      if (current.length === incoming.length && current.every((row, index) => row.personId === incoming[index]?.personId)) return { amounts: current };
+      return { amounts: incoming.map((row) => ({ personId: row.personId, personName: row.personName, monthlySalary: String(row.monthlySalary) })) };
     });
-  }, [salariesQuery.data]);
+  }, [salariesQuery.data, set]);
 
   if (access.ready && !access.can("hrm", "create")) return <NotAuthorized />;
 
   async function onSaveSalaries() {
-    setSaving(true);
-    setActionError(null);
+    set({ saving: true, actionError: null });
     try {
       const saved = await saveSalaries(amounts.map((row) => ({ personId: row.personId, monthlySalary: Number(row.monthlySalary) })));
-      setAmounts(saved.map((row) => ({ personId: row.personId, personName: row.personName, monthlySalary: String(row.monthlySalary) })));
+      set({ amounts: saved.map((row) => ({ personId: row.personId, personName: row.personName, monthlySalary: String(row.monthlySalary) })) });
       await refresh();
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : t("couldNotSaveHrm"));
+      set({ actionError: error instanceof Error ? error.message : t("couldNotSaveHrm") });
     } finally {
-      setSaving(false);
+      set({ saving: false });
     }
   }
 
   async function onGenerate() {
-    setSaving(true);
-    setActionError(null);
+    set({ saving: true, actionError: null });
     try {
       await generatePayroll(month);
       await refresh();
       onSaved?.();
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : t("couldNotSaveHrm"));
+      set({ actionError: error instanceof Error ? error.message : t("couldNotSaveHrm") });
     } finally {
-      setSaving(false);
+      set({ saving: false });
     }
   }
 
@@ -1130,9 +1111,7 @@ export function PayrollForm({ onSaved }: { onSaved?: () => void }) {
                     inputMode="decimal"
                     value={row.monthlySalary}
                     onChange={(event) =>
-                      setAmounts((current) =>
-                        current.map((item) => (item.personId === row.personId ? { ...item, monthlySalary: event.target.value } : item)),
-                      )
+                      set(({ amounts: current }) => ({ amounts: current.map((item) => (item.personId === row.personId ? { ...item, monthlySalary: event.target.value } : item)) }))
                     }
                   />
                 ),
@@ -1147,7 +1126,7 @@ export function PayrollForm({ onSaved }: { onSaved?: () => void }) {
         </button>
         <label className="block text-sm text-zinc-600">
           {t("payMonth")}
-          <input className={`${fieldClass} mt-1 w-44`} type="month" value={month} onChange={(event) => setMonth(event.target.value)} />
+          <input className={`${fieldClass} mt-1 w-44`} type="month" value={month} onChange={(event) => set({ month: event.target.value })} />
         </label>
         <button className={primaryClass} type="button" disabled={saving} onClick={() => void onGenerate()}>
           {t("generatePayroll")}
@@ -1162,49 +1141,49 @@ export function PayrollList({ startCreate = false }: { startCreate?: boolean }) 
   const { t } = useAppearance();
   const runs = usePayrollRuns(access.canOpen("hrm"));
   const refresh = useInvalidate(queryKeys.payroll, queryKeys.payslips);
-  const [selected, setSelected] = useState("");
-  const [createOpen, setCreateOpen] = useState(startCreate);
-  const [saving, setSaving] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [{ selected, createOpen, saving, actionError }, set] = usePageStore(() => ({
+    selected: "",
+    createOpen: startCreate,
+    saving: false,
+    actionError: null as string | null,
+  }));
   const detail = usePayroll(selected, access.canOpen("hrm"));
 
   useEffect(() => {
-    if (startCreate) setCreateOpen(true);
-  }, [startCreate]);
+    if (startCreate) set({ createOpen: true });
+  }, [startCreate, set]);
 
   useEffect(() => {
-    if (!selected && runs.data?.[0]) setSelected(runs.data[0].id);
-  }, [runs.data, selected]);
+    if (!selected && runs.data?.[0]) set({ selected: runs.data[0].id });
+  }, [runs.data, selected, set]);
 
   if (access.ready && !access.canOpen("hrm")) return <NotAuthorized />;
 
   async function onPay() {
     if (!selected) return;
-    setSaving(true);
-    setActionError(null);
+    set({ saving: true, actionError: null });
     try {
       await payPayroll(selected);
       await refresh();
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : t("couldNotSaveHrm"));
+      set({ actionError: error instanceof Error ? error.message : t("couldNotSaveHrm") });
     } finally {
-      setSaving(false);
+      set({ saving: false });
     }
   }
 
   async function onDelete() {
     if (!selected || detail.data?.status !== "draft") return;
     if (!(await confirmAction(detail.data.month, { title: t("delete"), confirmLabel: t("delete") }))) return;
-    setSaving(true);
-    setActionError(null);
+    set({ saving: true, actionError: null });
     try {
       await deletePayroll(selected);
-      setSelected("");
+      set({ selected: "" });
       await refresh();
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : t("couldNotSaveHrm"));
+      set({ actionError: error instanceof Error ? error.message : t("couldNotSaveHrm") });
     } finally {
-      setSaving(false);
+      set({ saving: false });
     }
   }
 
@@ -1220,7 +1199,7 @@ export function PayrollList({ startCreate = false }: { startCreate?: boolean }) 
         empty={t("listPayroll")}
         toolbar={() =>
           access.can("hrm", "create") ? (
-            <ToolbarButton tone="purpleSolid" onClick={() => setCreateOpen(true)}>
+            <ToolbarButton tone="purpleSolid" onClick={() => set({ createOpen: true })}>
               {t("createPayroll")}
             </ToolbarButton>
           ) : null
@@ -1235,7 +1214,7 @@ export function PayrollList({ startCreate = false }: { startCreate?: boolean }) 
             header: t("action"),
             card: "action",
             cell: (row) => (
-              <button className="text-sm text-[var(--theme)]" type="button" onClick={() => setSelected(row.id)}>
+              <button className="text-sm text-[var(--theme)]" type="button" onClick={() => set({ selected: row.id })}>
                 {t("payslips")}
               </button>
             ),
@@ -1291,10 +1270,10 @@ export function PayrollList({ startCreate = false }: { startCreate?: boolean }) 
           </div>
         </section>
       ) : null}
-      <HrmModal open={createOpen} title={t("createPayroll")} onClose={() => setCreateOpen(false)}>
+      <HrmModal open={createOpen} title={t("createPayroll")} onClose={() => set({ createOpen: false })}>
         <PayrollForm
           onSaved={() => {
-            setCreateOpen(false);
+            set({ createOpen: false });
             void refresh();
           }}
         />

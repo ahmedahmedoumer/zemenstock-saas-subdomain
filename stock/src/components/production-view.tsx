@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 import { confirmAction } from "@/components/confirm-dialog";
 import { DataTable, FileIcon, FilterIcon, PlusIcon, RowMenu, ToolbarButton, ToolbarLink } from "@/components/data-table";
 import { FilterDrawer, drawerFieldClass } from "@/components/filter-drawer";
@@ -29,6 +29,7 @@ import { NotAuthorized, useAccess } from "@/lib/access";
 import { useAppearance } from "@/lib/appearance";
 import { downloadExcel, printTable } from "@/lib/export";
 import { cachedWarehouses, errorText, queryKeys, useInvalidate, useProductionReport, useProductions, useRecipes, useWarehouses } from "@/lib/queries";
+import { usePageStore } from "@/lib/use-page-store";
 
 type DraftIngredient = {
   productId: string;
@@ -68,9 +69,12 @@ export function ProductionList() {
   const access = useAccess();
   const { t } = useAppearance();
   const emptyProductionFilter = { warehouseId: "", from: "", to: "" };
-  const [filterOpen, setFilterOpen] = useState(false);
-  const [draft, setDraft] = useState(emptyProductionFilter);
-  const [applied, setApplied] = useState(emptyProductionFilter);
+  const [{ filterOpen, draft, applied, actionError }, set] = usePageStore(() => ({
+    filterOpen: false,
+    draft: emptyProductionFilter,
+    applied: emptyProductionFilter,
+    actionError: null as string | null,
+  }));
   const productionsQuery = useProductions(true, {
     warehouseId: applied.warehouseId || undefined,
     from: applied.from || undefined,
@@ -82,7 +86,6 @@ export function ProductionList() {
     access.canSeeRecord({ module: "production", warehouseId: row.warehouseId, createdById: row.createdById }),
   );
   const warehouses = (warehousesQuery.data ?? []).filter((warehouse) => access.allowsWarehouse(warehouse.id));
-  const [actionError, setActionError] = useState<string | null>(null);
   const error = actionError ?? errorText(productionsQuery.error, t("couldNotLoadProduction"));
 
   async function onDelete(row: ProductionRun) {
@@ -97,7 +100,7 @@ export function ProductionList() {
       await deleteProduction(row.id);
       await refresh();
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : t("couldNotDeleteProduction"));
+      set({ actionError: cause instanceof Error ? cause.message : t("couldNotDeleteProduction") });
     }
   }
 
@@ -109,21 +112,19 @@ export function ProductionList() {
       <FilterDrawer
         open={filterOpen}
         title={t("filterProduction")}
-        onClose={() => setFilterOpen(false)}
+        onClose={() => set({ filterOpen: false })}
         onFilter={() => {
-          setApplied(draft);
-          setFilterOpen(false);
+          set({ applied: draft, filterOpen: false });
         }}
         onReset={() => {
-          setDraft(emptyProductionFilter);
-          setApplied(emptyProductionFilter);
+          set({ draft: emptyProductionFilter, applied: emptyProductionFilter });
         }}
       >
         <label className="block text-sm text-zinc-500">
           {t("warehouse")}
           <select
             value={draft.warehouseId}
-            onChange={(event) => setDraft({ ...draft, warehouseId: event.target.value })}
+            onChange={(event) => set({ draft: { ...draft, warehouseId: event.target.value } })}
             className={drawerFieldClass}
           >
             <option value="">{t("all")}</option>
@@ -136,11 +137,11 @@ export function ProductionList() {
         </label>
         <label className="block text-sm text-zinc-500">
           {t("fromDate")}
-          <input type="date" value={draft.from} onChange={(event) => setDraft({ ...draft, from: event.target.value })} className={drawerFieldClass} />
+          <input type="date" value={draft.from} onChange={(event) => set({ draft: { ...draft, from: event.target.value } })} className={drawerFieldClass} />
         </label>
         <label className="block text-sm text-zinc-500">
           {t("toDate")}
-          <input type="date" value={draft.to} onChange={(event) => setDraft({ ...draft, to: event.target.value })} className={drawerFieldClass} />
+          <input type="date" value={draft.to} onChange={(event) => set({ draft: { ...draft, to: event.target.value } })} className={drawerFieldClass} />
         </label>
       </FilterDrawer>
       <DataTable
@@ -186,8 +187,7 @@ export function ProductionList() {
             <ToolbarButton
               tone="blue"
               onClick={() => {
-                setDraft(applied);
-                setFilterOpen(true);
+                set({ draft: applied, filterOpen: true });
               }}
             >
               <FilterIcon /> {t("filter")}
@@ -233,20 +233,25 @@ export function ProductionForm({ documentId }: { documentId?: string }) {
   const { t } = useAppearance();
   const router = useRouter();
   const refresh = useInvalidate(queryKeys.productions, queryKeys.products);
-  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [recipes, setRecipes] = useState<RecipeFormula[]>([]);
-  const [reference, setReference] = useState("");
-  const [recipeId, setRecipeId] = useState("");
-  const [warehouseId, setWarehouseId] = useState("");
-  const [date, setDate] = useState(todayInput);
-  const [batches, setBatches] = useState("1");
-  const [outputWaste, setOutputWaste] = useState("0");
-  const [notes, setNotes] = useState("");
-  const [message, setMessage] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
-  const [ready, setReady] = useState(false);
-  const [owned, setOwned] = useState<ProductionRun | null>(null);
+  const [
+    { warehouses, products, recipes, reference, recipeId, warehouseId, date, batches, outputWaste, notes, message, pending, ready, owned },
+    set,
+  ] = usePageStore(() => ({
+    warehouses: [] as Warehouse[],
+    products: [] as Product[],
+    recipes: [] as RecipeFormula[],
+    reference: "",
+    recipeId: "",
+    warehouseId: "",
+    date: todayInput(),
+    batches: "1",
+    outputWaste: "0",
+    notes: "",
+    message: null as string | null,
+    pending: false,
+    ready: false,
+    owned: null as ProductionRun | null,
+  }));
 
   useEffect(() => {
     Promise.all([
@@ -256,28 +261,26 @@ export function ProductionForm({ documentId }: { documentId?: string }) {
       documentId ? getProduction(documentId) : nextProductionReference(),
     ])
       .then(([warehouseRows, productRows, recipeRows, extra]) => {
-        setWarehouses(warehouseRows);
-        setProducts(productRows);
-        setRecipes(recipeRows);
+        set({ warehouses: warehouseRows, products: productRows, recipes: recipeRows });
         if (documentId) {
           const existing = extra as ProductionRun;
-          setOwned(existing);
-          setReference(existing.reference);
-          setRecipeId(existing.recipeId);
-          setWarehouseId(existing.warehouseId);
-          setDate(existing.date || existing.createdAt.slice(0, 10));
-          setBatches(String(existing.batches));
-          setOutputWaste(String(existing.outputWasteQty));
-          setNotes(existing.notes ?? "");
+          set({
+            owned: existing,
+            reference: existing.reference,
+            recipeId: existing.recipeId,
+            warehouseId: existing.warehouseId,
+            date: existing.date || existing.createdAt.slice(0, 10),
+            batches: String(existing.batches),
+            outputWaste: String(existing.outputWasteQty),
+            notes: existing.notes ?? "",
+          });
         } else {
-          setWarehouseId(warehouseRows[0]?.id ?? "");
-          setRecipeId(recipeRows[0]?.id ?? "");
-          setReference(extra.reference);
+          set({ warehouseId: warehouseRows[0]?.id ?? "", recipeId: recipeRows[0]?.id ?? "", reference: extra.reference });
         }
-        setReady(true);
+        set({ ready: true });
       })
-      .catch((cause: unknown) => setMessage(cause instanceof Error ? cause.message : t("couldNotLoadProduction")));
-  }, [documentId]);
+      .catch((cause: unknown) => set({ message: cause instanceof Error ? cause.message : t("couldNotLoadProduction") }));
+  }, [documentId, set]);
 
   const recipe = recipes.find((item) => item.id === recipeId) ?? null;
   const batchCount = Number(batches);
@@ -315,20 +318,19 @@ export function ProductionForm({ documentId }: { documentId?: string }) {
 
   async function save() {
     if (!recipeId || !warehouseId) {
-      setMessage(t("chooseRecipe"));
+      set({ message: t("chooseRecipe") });
       return;
     }
     if (!preview || preview.goodQty < -0.001) {
-      setMessage(t("outputWasteTooHigh"));
+      set({ message: t("outputWasteTooHigh") });
       return;
     }
     const short = preview.lines.find((line) => available(line.productId) + 0.001 < line.deductQty);
     if (short) {
-      setMessage(`${short.productName} does not have enough stock in this warehouse`);
+      set({ message: `${short.productName} does not have enough stock in this warehouse` });
       return;
     }
-    setPending(true);
-    setMessage(null);
+    set({ pending: true, message: null });
     const body = {
       recipeId,
       warehouseId,
@@ -344,8 +346,7 @@ export function ProductionForm({ documentId }: { documentId?: string }) {
       router.push("/production");
       router.refresh();
     } catch (cause) {
-      setMessage(cause instanceof Error ? cause.message : t("couldNotSaveProduction"));
-      setPending(false);
+      set({ message: cause instanceof Error ? cause.message : t("couldNotSaveProduction"), pending: false });
     }
   }
 
@@ -368,11 +369,11 @@ export function ProductionForm({ documentId }: { documentId?: string }) {
           </label>
           <label className="block">
             <FieldLabel required>{t("date")}</FieldLabel>
-            <input type="date" value={date} onChange={(event) => setDate(event.target.value)} className={fieldClass} />
+            <input type="date" value={date} onChange={(event) => set({ date: event.target.value })} className={fieldClass} />
           </label>
           <label className="block">
             <FieldLabel required>{t("recipeFormula")}</FieldLabel>
-            <select value={recipeId} onChange={(event) => setRecipeId(event.target.value)} className={fieldClass}>
+            <select value={recipeId} onChange={(event) => set({ recipeId: event.target.value })} className={fieldClass}>
               <option value="" disabled>
                 {t("chooseRecipe")}
               </option>
@@ -385,7 +386,7 @@ export function ProductionForm({ documentId }: { documentId?: string }) {
           </label>
           <label className="block">
             <FieldLabel required>{t("warehouse")}</FieldLabel>
-            <select value={warehouseId} onChange={(event) => setWarehouseId(event.target.value)} className={fieldClass}>
+            <select value={warehouseId} onChange={(event) => set({ warehouseId: event.target.value })} className={fieldClass}>
               <option value="" disabled>
                 {t("chooseWarehouse")}
               </option>
@@ -398,11 +399,11 @@ export function ProductionForm({ documentId }: { documentId?: string }) {
           </label>
           <label className="block">
             <FieldLabel required>{t("batches")}</FieldLabel>
-            <input type="number" min="0.01" step="0.01" value={batches} onChange={(event) => setBatches(event.target.value)} className={fieldClass} />
+            <input type="number" min="0.01" step="0.01" value={batches} onChange={(event) => set({ batches: event.target.value })} className={fieldClass} />
           </label>
           <label className="block">
             <FieldLabel>{t("outputWaste")}</FieldLabel>
-            <input type="number" min="0" step="0.01" value={outputWaste} onChange={(event) => setOutputWaste(event.target.value)} className={fieldClass} />
+            <input type="number" min="0" step="0.01" value={outputWaste} onChange={(event) => set({ outputWaste: event.target.value })} className={fieldClass} />
           </label>
         </div>
         {!recipes.length ? (
@@ -455,7 +456,7 @@ export function ProductionForm({ documentId }: { documentId?: string }) {
         ) : null}
         <label className="mt-4 block">
           <FieldLabel>{t("note")}</FieldLabel>
-          <textarea value={notes} onChange={(event) => setNotes(event.target.value)} rows={3} className="w-full rounded-md border border-[#e4e6ee] bg-[#f7f8fb] px-3 py-2 text-sm outline-none focus:border-[var(--theme)]" />
+          <textarea value={notes} onChange={(event) => set({ notes: event.target.value })} rows={3} className="w-full rounded-md border border-[#e4e6ee] bg-[#f7f8fb] px-3 py-2 text-sm outline-none focus:border-[var(--theme)]" />
         </label>
         {message ? <p className="mt-3 text-sm text-rose-500">{message}</p> : null}
         <button type="button" disabled={pending || !recipe} onClick={save} className="mt-4 rounded-md bg-[var(--theme)] px-4 py-2 text-sm font-medium text-white disabled:opacity-60">
@@ -469,14 +470,16 @@ export function ProductionForm({ documentId }: { documentId?: string }) {
 export function ProductionDetail({ id }: { id: string }) {
   const access = useAccess();
   const { t } = useAppearance();
-  const [row, setRow] = useState<ProductionRun | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [{ row, error }, set] = usePageStore(() => ({
+    row: null as ProductionRun | null,
+    error: null as string | null,
+  }));
 
   useEffect(() => {
     getProduction(id)
-      .then(setRow)
-      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : t("couldNotLoadProduction")));
-  }, [id]);
+      .then((row) => set({ row }))
+      .catch((cause: unknown) => set({ error: cause instanceof Error ? cause.message : t("couldNotLoadProduction") }));
+  }, [id, set]);
 
   if (error) return <p className="text-sm text-rose-500">{error}</p>;
   if (!row || !access.ready) return <p>{t("loading")}</p>;
@@ -540,7 +543,9 @@ export function RecipeList() {
   const recipesQuery = useRecipes();
   const refresh = useInvalidate(queryKeys.recipes);
   const rows = recipesQuery.data ?? [];
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [{ actionError }, set] = usePageStore(() => ({
+    actionError: null as string | null,
+  }));
   const error = actionError ?? errorText(recipesQuery.error, t("couldNotLoadRecipes"));
 
   async function onDelete(row: RecipeFormula) {
@@ -549,7 +554,7 @@ export function RecipeList() {
       await deleteRecipe(row.id);
       await refresh();
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : t("couldNotDeleteRecipe"));
+      set({ actionError: cause instanceof Error ? cause.message : t("couldNotDeleteRecipe") });
     }
   }
 
@@ -596,30 +601,32 @@ export function RecipeForm({ documentId }: { documentId?: string }) {
   const { t } = useAppearance();
   const router = useRouter();
   const refresh = useInvalidate(queryKeys.recipes);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [name, setName] = useState("");
-  const [productId, setProductId] = useState("");
-  const [yieldQty, setYieldQty] = useState("1");
-  const [notes, setNotes] = useState("");
-  const [lines, setLines] = useState<DraftIngredient[]>([]);
-  const [query, setQuery] = useState("");
-  const [outputQuery, setOutputQuery] = useState("");
-  const [message, setMessage] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
-  const [ready, setReady] = useState(false);
+  const [{ products, name, productId, yieldQty, notes, lines, query, outputQuery, message, pending, ready }, set] = usePageStore(() => ({
+    products: [] as Product[],
+    name: "",
+    productId: "",
+    yieldQty: "1",
+    notes: "",
+    lines: [] as DraftIngredient[],
+    query: "",
+    outputQuery: "",
+    message: null as string | null,
+    pending: false,
+    ready: false,
+  }));
 
   useEffect(() => {
     Promise.all([getProducts(), documentId ? getRecipe(documentId) : Promise.resolve(null)])
       .then(([productRows, existing]) => {
-        setProducts(productRows);
+        set({ products: productRows });
         if (existing) {
-          setName(existing.name);
-          setProductId(existing.productId);
-          setYieldQty(String(existing.yieldQty));
-          setNotes(existing.notes ?? "");
-          setOutputQuery(existing.productName);
-          setLines(
-            existing.lines.map((line) => ({
+          set({
+            name: existing.name,
+            productId: existing.productId,
+            yieldQty: String(existing.yieldQty),
+            notes: existing.notes ?? "",
+            outputQuery: existing.productName,
+            lines: existing.lines.map((line) => ({
               productId: line.productId,
               name: line.productName,
               code: line.productCode,
@@ -628,12 +635,12 @@ export function RecipeForm({ documentId }: { documentId?: string }) {
               qty: String(line.qty),
               wastePercent: String(line.wastePercent),
             })),
-          );
+          });
         }
-        setReady(true);
+        set({ ready: true });
       })
-      .catch((cause: unknown) => setMessage(cause instanceof Error ? cause.message : t("couldNotLoadRecipes")));
-  }, [documentId]);
+      .catch((cause: unknown) => set({ message: cause instanceof Error ? cause.message : t("couldNotLoadRecipes") }));
+  }, [documentId, set]);
 
   const output = products.find((item) => item.id === productId) ?? null;
   const matches = useMemo(() => searchProducts(products, query, [productId, ...lines.map((line) => line.productId)]), [products, query, productId, lines]);
@@ -650,12 +657,11 @@ export function RecipeForm({ documentId }: { documentId?: string }) {
   );
 
   function addIngredient(product: Product) {
-    setLines((current) => [
+    set(({ lines: current }) => ({ lines: [
       ...current,
       { productId: product.id, name: product.name, code: product.code, unit: product.unit, cost: product.cost, qty: "1", wastePercent: "0" },
-    ]);
-    setQuery("");
-    setMessage(null);
+    ] }));
+    set({ query: "", message: null });
   }
 
   async function save() {
@@ -665,10 +671,10 @@ export function RecipeForm({ documentId }: { documentId?: string }) {
       wastePercent: Number(line.wastePercent || 0),
     }));
     if (!name.trim() || !productId || !Number.isFinite(yieldCount) || yieldCount <= 0 || !parsed.length) {
-      setMessage(t("couldNotSaveRecipe"));
+      set({ message: t("couldNotSaveRecipe") });
       return;
     }
-    setPending(true);
+    set({ pending: true });
     const body = { name: name.trim(), productId, yieldQty: yieldCount, notes: notes.trim() || null, lines: parsed };
     try {
       if (documentId) await updateRecipe(documentId, body);
@@ -677,8 +683,7 @@ export function RecipeForm({ documentId }: { documentId?: string }) {
       router.push("/production/recipes");
       router.refresh();
     } catch (cause) {
-      setMessage(cause instanceof Error ? cause.message : t("couldNotSaveRecipe"));
-      setPending(false);
+      set({ message: cause instanceof Error ? cause.message : t("couldNotSaveRecipe"), pending: false });
     }
   }
 
@@ -693,11 +698,11 @@ export function RecipeForm({ documentId }: { documentId?: string }) {
         <div className="grid gap-4 lg:grid-cols-2">
           <label className="block">
             <FieldLabel required>{t("recipeName")}</FieldLabel>
-            <input value={name} onChange={(event) => setName(event.target.value)} className={fieldClass} />
+            <input value={name} onChange={(event) => set({ name: event.target.value })} className={fieldClass} />
           </label>
           <label className="block">
             <FieldLabel required>{t("yieldPerBatch")}</FieldLabel>
-            <input type="number" min="0.01" step="0.01" value={yieldQty} onChange={(event) => setYieldQty(event.target.value)} className={fieldClass} />
+            <input type="number" min="0.01" step="0.01" value={yieldQty} onChange={(event) => set({ yieldQty: event.target.value })} className={fieldClass} />
           </label>
         </div>
         <div className="relative mt-4">
@@ -705,8 +710,7 @@ export function RecipeForm({ documentId }: { documentId?: string }) {
           <input
             value={outputQuery}
             onChange={(event) => {
-              setOutputQuery(event.target.value);
-              setProductId("");
+              set({ outputQuery: event.target.value, productId: "" });
             }}
             placeholder={t("scanSearchProduct")}
             className={fieldClass}
@@ -718,9 +722,8 @@ export function RecipeForm({ documentId }: { documentId?: string }) {
                   <button
                     type="button"
                     onClick={() => {
-                      setProductId(product.id);
-                      setOutputQuery(product.name);
-                      setLines((current) => current.filter((line) => line.productId !== product.id));
+                      set({ productId: product.id, outputQuery: product.name });
+                      set(({ lines: current }) => ({ lines: current.filter((line) => line.productId !== product.id) }));
                     }}
                     className="flex w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-[#f7f8fb]"
                   >
@@ -736,7 +739,7 @@ export function RecipeForm({ documentId }: { documentId?: string }) {
         </div>
         <div className="relative mt-5">
           <FieldLabel>{t("ingredient")}</FieldLabel>
-          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("scanSearchProduct")} className={fieldClass} />
+          <input value={query} onChange={(event) => set({ query: event.target.value })} placeholder={t("scanSearchProduct")} className={fieldClass} />
           {matches.length ? (
             <ul className="absolute z-10 mt-1 max-h-64 w-full overflow-auto rounded-md border border-[#e4e6ee] bg-white shadow-lg">
               {matches.map((product) => (
@@ -782,7 +785,7 @@ export function RecipeForm({ documentId }: { documentId?: string }) {
                         min="0.01"
                         step="0.01"
                         value={line.qty}
-                        onChange={(event) => setLines((current) => current.map((item) => (item.productId === line.productId ? { ...item, qty: event.target.value } : item)))}
+                        onChange={(event) => set(({ lines: current }) => ({ lines: current.map((item) => (item.productId === line.productId ? { ...item, qty: event.target.value } : item)) }))}
                         className="h-9 w-24 rounded-md border border-[#e4e6ee] px-2"
                       />
                     </td>
@@ -794,14 +797,14 @@ export function RecipeForm({ documentId }: { documentId?: string }) {
                         step="0.01"
                         value={line.wastePercent}
                         onChange={(event) =>
-                          setLines((current) => current.map((item) => (item.productId === line.productId ? { ...item, wastePercent: event.target.value } : item)))
+                          set(({ lines: current }) => ({ lines: current.map((item) => (item.productId === line.productId ? { ...item, wastePercent: event.target.value } : item)) }))
                         }
                         className="h-9 w-24 rounded-md border border-[#e4e6ee] px-2"
                       />
                     </td>
                     <td className="px-3 py-2">{money(line.cost)}</td>
                     <td className="px-3 py-2 text-right">
-                      <button type="button" onClick={() => setLines((current) => current.filter((item) => item.productId !== line.productId))} className="text-sm text-rose-500">
+                      <button type="button" onClick={() => set(({ lines: current }) => ({ lines: current.filter((item) => item.productId !== line.productId) }))} className="text-sm text-rose-500">
                         {t("remove")}
                       </button>
                     </td>
@@ -818,7 +821,7 @@ export function RecipeForm({ documentId }: { documentId?: string }) {
         </div>
         <label className="mt-4 block">
           <FieldLabel>{t("note")}</FieldLabel>
-          <textarea value={notes} onChange={(event) => setNotes(event.target.value)} rows={3} className="w-full rounded-md border border-[#e4e6ee] bg-[#f7f8fb] px-3 py-2 text-sm outline-none focus:border-[var(--theme)]" />
+          <textarea value={notes} onChange={(event) => set({ notes: event.target.value })} rows={3} className="w-full rounded-md border border-[#e4e6ee] bg-[#f7f8fb] px-3 py-2 text-sm outline-none focus:border-[var(--theme)]" />
         </label>
         {message ? <p className="mt-3 text-sm text-rose-500">{message}</p> : null}
         <button type="button" disabled={pending} onClick={save} className="mt-4 rounded-md bg-[var(--theme)] px-4 py-2 text-sm font-medium text-white disabled:opacity-60">
@@ -832,10 +835,12 @@ export function RecipeForm({ documentId }: { documentId?: string }) {
 export function ProductionReport() {
   const access = useAccess();
   const { t } = useAppearance();
-  const [from, setFrom] = useState(yearStart);
-  const [to, setTo] = useState(todayInput);
-  const [warehouseId, setWarehouseId] = useState("");
-  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
+  const [{ from, to, warehouseId, warehouses }, set] = usePageStore(() => ({
+    from: yearStart(),
+    to: todayInput(),
+    warehouseId: "",
+    warehouses: [] as Warehouse[],
+  }));
   const report = useProductionReport({ from, to, warehouseId: warehouseId || undefined });
   const rows = (report.data?.rows ?? []).filter((row) =>
     access.canSeeRecord({ module: "production", warehouseId: row.warehouseId, createdById: row.createdById }),
@@ -854,18 +859,18 @@ export function ProductionReport() {
 
   useEffect(() => {
     cachedWarehouses()
-      .then(setWarehouses)
-      .catch(() => setWarehouses([]));
-  }, []);
+      .then((warehouses) => set({ warehouses }))
+      .catch(() => set({ warehouses: [] }));
+  }, [set]);
 
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-semibold text-[#2c2c2c]">{t("productionReport")}</h1>
       <div className="grid gap-3 lg:grid-cols-[1fr_220px] lg:items-end">
-        <DateRange from={from} to={to} onFrom={setFrom} onTo={setTo} />
+        <DateRange from={from} to={to} onFrom={(from) => set({ from })} onTo={(to) => set({ to })} />
         <label className="block text-xs text-zinc-500 sm:text-sm">
           {t("warehouse")}
-          <select value={warehouseId} onChange={(event) => setWarehouseId(event.target.value)} className={`${fieldClass} mt-1`}>
+          <select value={warehouseId} onChange={(event) => set({ warehouseId: event.target.value })} className={`${fieldClass} mt-1`}>
             <option value="">{t("all")}</option>
             {warehouses.filter((warehouse) => access.allowsWarehouse(warehouse.id)).map((warehouse) => (
               <option key={warehouse.id} value={warehouse.id}>

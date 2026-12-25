@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef } from "react";
 import { useAccess } from "@/lib/access";
 import { cachedWarehouses, cachedBanks, cachedCompanySettings } from "@/lib/queries";
 import { useAppearance } from "@/lib/appearance";
@@ -18,6 +18,7 @@ import {
   productImages,
 } from "@/lib/api";
 import { writePosDisplay } from "@/lib/pos-cart";
+import { usePageStore } from "@/lib/use-page-store";
 
 type CartLine = {
   productId: string;
@@ -39,23 +40,28 @@ export function PosView() {
   const { t } = useAppearance();
   const searchRef = useRef<HTMLInputElement>(null);
   const overAlert = useRef("");
-  const [products, setProducts] = useState<Product[]>([]);
-  const [customers, setCustomers] = useState<Person[]>([]);
-  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
-  const [banks, setBanks] = useState<Bank[]>([]);
-  const [company, setCompany] = useState<CompanySettings | null>(null);
-  const [customerId, setCustomerId] = useState("");
-  const [warehouseId, setWarehouseId] = useState("");
-  const [lines, setLines] = useState<CartLine[]>([]);
-  const [query, setQuery] = useState("");
-  const [discount, setDiscount] = useState(0);
-  const [payments, setPayments] = useState<PosPayment[]>([blankPayment()]);
-  const [note, setNote] = useState("");
-  const [notice, setNotice] = useState<string | null>(null);
-  const [saved, setSaved] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
-  const [ready, setReady] = useState(false);
+  const [
+    { products, customers, warehouses, banks, company, customerId, warehouseId, lines, query, discount, payments, note, notice, saved, error, pending, ready },
+    set,
+  ] = usePageStore(() => ({
+    products: [] as Product[],
+    customers: [] as Person[],
+    warehouses: [] as Warehouse[],
+    banks: [] as Bank[],
+    company: null as CompanySettings | null,
+    customerId: "",
+    warehouseId: "",
+    lines: [] as CartLine[],
+    query: "",
+    discount: 0,
+    payments: [blankPayment()] as PosPayment[],
+    note: "",
+    notice: null as string | null,
+    saved: null as string | null,
+    error: null as string | null,
+    pending: false,
+    ready: false,
+  }));
 
   const charges = company?.taxDiscountEnabled !== false;
   const allowNegative = company?.allowNegativeSale === true;
@@ -84,35 +90,29 @@ export function PosView() {
       .then(([productRows, people, allWarehouses, bankRows, settings]) => {
         if (!active) return;
         const warehouseRows = allWarehouses.filter((warehouse) => access.allowsWarehouse(warehouse.id));
-        setProducts(productRows);
-        setCustomers(people);
-        setWarehouses(warehouseRows);
-        setBanks(bankRows);
-        setCompany(settings);
+        set({ products: productRows, customers: people, warehouses: warehouseRows, banks: bankRows, company: settings });
         const warehouse = settings?.defaultWarehouseId || warehouseRows[0]?.id || "";
-        setWarehouseId(warehouseRows.some((row) => row.id === warehouse) ? warehouse : warehouseRows[0]?.id ?? "");
+        set({ warehouseId: warehouseRows.some((row) => row.id === warehouse) ? warehouse : warehouseRows[0]?.id ?? "" });
         const customer = settings?.defaultCustomerId || people[0]?.id || "";
-        setCustomerId(people.some((row) => row.id === customer) ? customer : people[0]?.id ?? "");
-        setReady(true);
+        set({ customerId: people.some((row) => row.id === customer) ? customer : people[0]?.id ?? "", ready: true });
       })
       .catch((cause: unknown) => {
         if (!active) return;
-        setError(cause instanceof Error ? cause.message : t("somethingWrong"));
-        setReady(true);
+        set({ error: cause instanceof Error ? cause.message : t("somethingWrong"), ready: true });
       });
     return () => {
       active = false;
     };
-  }, [access, t]);
+  }, [access, t, set]);
 
   useEffect(() => {
-    setPayments((current) => {
-      if (current.length !== 1 || current[0].touched) return current;
+    set(({ payments: current }) => {
+      if (current.length !== 1 || current[0].touched) return { payments: current };
       const next = grandTotal > 0 ? grandTotal.toFixed(2) : "";
-      if (current[0].amount === next) return current;
-      return [{ ...current[0], amount: next }];
+      if (current[0].amount === next) return { payments: current };
+      return { payments: [{ ...current[0], amount: next }] };
     });
-  }, [grandTotal]);
+  }, [grandTotal, set]);
 
   useEffect(() => {
     writePosDisplay({
@@ -136,14 +136,14 @@ export function PosView() {
   }, [products, query]);
 
   function warn(message: string, mark: string) {
-    setNotice(message);
+    set({ notice: message });
     if (overAlert.current === mark) return;
     overAlert.current = mark;
     window.alert(message);
   }
 
   function addProduct(product: Product) {
-    setSaved(null);
+    set({ saved: null });
     if (!warehouseId) {
       warn(t("chooseWarehouseFirst"), "warehouse");
       return;
@@ -158,16 +158,16 @@ export function PosView() {
           : t("onlyQtyAvailable").replace("{qty}", available.toFixed(2)).replace("{warehouse}", warehouseName);
       warn(message, `${product.id}:${available}`);
       if (existing && available > 0 && existing.qty !== available) {
-        setLines((current) => current.map((line) => (line.productId === product.id ? { ...line, qty: available } : line)));
+        set(({ lines: current }) => ({ lines: current.map((line) => (line.productId === product.id ? { ...line, qty: available } : line)) }));
       }
       return;
     }
     overAlert.current = "";
-    setNotice(null);
-    setLines((current) => {
+    set({ notice: null });
+    set(({ lines: current }) => {
       const row = current.find((line) => line.productId === product.id);
-      if (row) return current.map((line) => (line.productId === product.id ? { ...line, qty: nextQty } : line));
-      return [
+      if (row) return { lines: current.map((line) => (line.productId === product.id ? { ...line, qty: nextQty } : line)) };
+      return { lines: [
         ...current,
         {
           productId: product.id,
@@ -177,9 +177,9 @@ export function PosView() {
           qty: 1,
           unitPrice: product.price,
         },
-      ];
+      ] };
     });
-    setQuery("");
+    set({ query: "" });
     searchRef.current?.focus();
   }
 
@@ -192,32 +192,29 @@ export function PosView() {
       warn(message, `${productId}:${available}`);
       next = available;
     } else {
-      setNotice(null);
+      set({ notice: null });
       if (overAlert.current.startsWith(`${productId}:`)) overAlert.current = "";
     }
     next = round2(Math.max(next, 0));
-    setLines((current) => current.map((line) => (line.productId === productId ? { ...line, qty: next } : line)));
+    set(({ lines: current }) => ({ lines: current.map((line) => (line.productId === productId ? { ...line, qty: next } : line)) }));
     return next;
   }
 
   function chooseWarehouse(nextId: string) {
-    setWarehouseId(nextId);
+    set({ warehouseId: nextId });
     if (allowNegative) return;
     const name = warehouses.find((warehouse) => warehouse.id === nextId)?.name ?? "";
-    setLines((current) =>
-      current.flatMap((line) => {
+    set(({ lines: current }) => ({ lines: current.flatMap((line) => {
         const product = catalog.get(line.productId);
         const available = product?.stocks.find((stock) => stock.warehouseId === nextId)?.qty ?? 0;
         if (available <= 0) return [];
         return [{ ...line, qty: Math.min(line.qty, available) }];
-      }),
-    );
-    if (name) setNotice(null);
+      }) }));
+    if (name) set({ notice: null });
   }
 
   function updatePaymentAmount(key: string, raw: string) {
-    setPayments((current) =>
-      current.map((item) => {
+    set(({ payments: current }) => ({ payments: current.map((item) => {
         if (item.key !== key) return item;
         if (item.accountId === "cash") return { ...item, amount: raw, touched: true };
         const others = current.filter((row) => row.key !== key);
@@ -225,15 +222,14 @@ export function PosView() {
         const typed = Number(raw);
         if (raw !== "" && Number.isFinite(typed) && typed > room + 0.001) return { ...item, amount: room.toFixed(2), touched: true };
         return { ...item, amount: raw, touched: true };
-      }),
-    );
+      }) }));
   }
 
   function addAccount() {
     if (settlement.due <= 0.001) return;
     const used = new Set(payments.map((row) => row.accountId));
     const nextBank = transferBanks.find((bank) => !used.has(bank.id))?.id ?? "cash";
-    setPayments((current) => [...current, { key: `pay-${Date.now()}`, accountId: nextBank, amount: settlement.due.toFixed(2), touched: true }]);
+    set(({ payments: current }) => ({ payments: [...current, { key: `pay-${Date.now()}`, accountId: nextBank, amount: settlement.due.toFixed(2), touched: true }] }));
   }
 
   function searchSubmit(event: FormEvent) {
@@ -246,25 +242,25 @@ export function PosView() {
   }
 
   async function checkout() {
-    setError(null);
+    set({ error: null });
     if (!priced.some((line) => line.qty > 0)) {
-      setError(t("addAtLeastOneProduct"));
+      set({ error: t("addAtLeastOneProduct") });
       return;
     }
     if (!customerId) {
-      setError(t("chooseCustomer"));
+      set({ error: t("chooseCustomer") });
       return;
     }
     if (!warehouseId) {
-      setError(t("chooseWarehouseFirst"));
+      set({ error: t("chooseWarehouseFirst") });
       return;
     }
     if (settlement.over) {
-      setError(t("posShort"));
+      set({ error: t("posShort") });
       return;
     }
     const paymentStatus = settlement.paid <= 0.001 ? "pending" : settlement.due <= 0.001 ? "paid" : "partial";
-    setPending(true);
+    set({ pending: true });
     try {
       const sale = await createSale({
         partyId: customerId,
@@ -288,18 +284,13 @@ export function PosView() {
           taxType: line.taxType,
         })),
       });
-      setSaved(sale.reference);
-      setLines([]);
-      setDiscount(0);
-      setNote("");
-      setNotice(null);
-      setPayments([blankPayment()]);
+      set({ saved: sale.reference, lines: [], discount: 0, note: "", notice: null, payments: [blankPayment()] });
       const fresh = await getProducts().catch(() => null);
-      if (fresh) setProducts(fresh);
+      if (fresh) set({ products: fresh });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t("somethingWrong"));
+      set({ error: cause instanceof Error ? cause.message : t("somethingWrong") });
     } finally {
-      setPending(false);
+      set({ pending: false });
     }
   }
 
@@ -315,7 +306,7 @@ export function PosView() {
               ref={searchRef}
               autoFocus
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => set({ query: event.target.value })}
               placeholder={t("scanSearchProduct")}
               className="mt-1 h-11 w-full rounded-md border border-[#e4e6ee] bg-white px-3 text-sm text-zinc-800 outline-none dark:border-white/10 dark:bg-[#12151c] dark:text-zinc-100"
             />
@@ -358,9 +349,7 @@ export function PosView() {
             <button
               type="button"
               onClick={() => {
-                setLines([]);
-                setNotice(null);
-                setPayments([blankPayment()]);
+                set({ lines: [], notice: null, payments: [blankPayment()] });
               }}
               className="text-sm text-zinc-500 hover:text-rose-500"
             >
@@ -370,7 +359,7 @@ export function PosView() {
         </div>
         <label className="mt-3 block text-sm text-zinc-500">
           {t("customer")}
-          <select value={customerId} onChange={(event) => setCustomerId(event.target.value)} className="mt-1 h-10 w-full rounded-md border border-[#e4e6ee] bg-white px-2 text-sm text-zinc-800 dark:border-white/10 dark:bg-[#12151c] dark:text-zinc-100">
+          <select value={customerId} onChange={(event) => set({ customerId: event.target.value })} className="mt-1 h-10 w-full rounded-md border border-[#e4e6ee] bg-white px-2 text-sm text-zinc-800 dark:border-white/10 dark:bg-[#12151c] dark:text-zinc-100">
             {customers.map((customer) => (
               <option key={customer.id} value={customer.id}>
                 {customer.name}
@@ -398,7 +387,7 @@ export function PosView() {
                   <p className="text-sm font-semibold text-zinc-800 dark:text-zinc-100">{line.name}</p>
                   <p className="text-xs text-zinc-400">{line.code}</p>
                 </div>
-                <button type="button" onClick={() => setLines((current) => current.filter((item) => item.productId !== line.productId))} className="text-xs text-rose-500">
+                <button type="button" onClick={() => set(({ lines: current }) => ({ lines: current.filter((item) => item.productId !== line.productId) }))} className="text-xs text-rose-500">
                   {t("remove")}
                 </button>
               </div>
@@ -435,7 +424,7 @@ export function PosView() {
                   min="0"
                   step="0.01"
                   value={discount}
-                  onChange={(event) => setDiscount(Number(event.target.value) || 0)}
+                  onChange={(event) => set({ discount: Number(event.target.value) || 0 })}
                   className="h-9 w-24 rounded-md border border-[#e4e6ee] bg-white px-2 text-right text-sm dark:border-white/10 dark:bg-[#12151c] dark:text-zinc-100"
                 />
               </dd>
@@ -463,7 +452,7 @@ export function PosView() {
                 <select
                   value={row.accountId}
                   onChange={(event) =>
-                    setPayments((current) => current.map((item) => (item.key === row.key ? { ...item, accountId: event.target.value, touched: true } : item)))
+                    set(({ payments: current }) => ({ payments: current.map((item) => (item.key === row.key ? { ...item, accountId: event.target.value, touched: true } : item)) }))
                   }
                   className="mt-1 h-10 w-full rounded-md border border-[#e4e6ee] bg-white px-2 text-sm text-zinc-800 dark:border-white/10 dark:bg-[#12151c] dark:text-zinc-100"
                 >
@@ -487,7 +476,7 @@ export function PosView() {
                 />
               </label>
               {payments.length > 1 ? (
-                <button type="button" onClick={() => setPayments((current) => current.filter((item) => item.key !== row.key))} className="text-sm text-rose-500">
+                <button type="button" onClick={() => set(({ payments: current }) => ({ payments: current.filter((item) => item.key !== row.key) }))} className="text-sm text-rose-500">
                   {t("removePayment")}
                 </button>
               ) : null}
@@ -505,7 +494,7 @@ export function PosView() {
         </div>
         <label className="mt-3 block text-sm text-zinc-500">
           {t("note")}
-          <input value={note} onChange={(event) => setNote(event.target.value)} className="mt-1 h-10 w-full rounded-md border border-[#e4e6ee] bg-white px-2 text-sm dark:border-white/10 dark:bg-[#12151c] dark:text-zinc-100" />
+          <input value={note} onChange={(event) => set({ note: event.target.value })} className="mt-1 h-10 w-full rounded-md border border-[#e4e6ee] bg-white px-2 text-sm dark:border-white/10 dark:bg-[#12151c] dark:text-zinc-100" />
         </label>
         {saved ? <p className="mt-3 text-sm font-medium text-emerald-600">{t("posSaved").replace("{reference}", saved)}</p> : null}
         {error ? (

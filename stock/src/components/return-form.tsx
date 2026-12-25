@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect } from "react";
 import { useAppearance } from "@/lib/appearance";
 import { ReturnKind, ReturnSource, createReturn, getReturn, getReturnSource, money, updateReturn } from "@/lib/api";
+import { usePageStore } from "@/lib/use-page-store";
 
 type DraftLine = {
   productId: string;
@@ -23,12 +24,14 @@ export function ReturnForm({ kind, returnId }: { kind: ReturnKind; returnId?: st
   const sourceFromQuery = useSearchParams().get("source");
   const listHref = sale ? "/sales-return" : "/purchases-return";
   const nounKey = sale ? "saleDoc" : "purchaseDoc";
-  const [source, setSource] = useState<ReturnSource | null>(null);
-  const [lines, setLines] = useState<DraftLine[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [notes, setNotes] = useState("");
-  const [pending, setPending] = useState(false);
-  const [ready, setReady] = useState(false);
+  const [{ source, lines, error, notes, pending, ready }, set] = usePageStore(() => ({
+    source: null as ReturnSource | null,
+    lines: [] as DraftLine[],
+    error: null as string | null,
+    notes: "",
+    pending: false,
+    ready: false,
+  }));
 
   useEffect(() => {
     let active = true;
@@ -39,17 +42,16 @@ export function ReturnForm({ kind, returnId }: { kind: ReturnKind; returnId?: st
         if (!sourceId) {
           if (active) {
             const noun = t(nounKey).toLowerCase();
-            setError(t("openDocChooseReturn").replaceAll("{noun}", noun));
-            setReady(true);
+            set({ error: t("openDocChooseReturn").replaceAll("{noun}", noun), ready: true });
           }
           return;
         }
         const loaded = await getReturnSource(kind, sourceId);
         if (!active) return;
-        setSource(loaded);
-        setNotes(current?.notes ?? "");
-        setLines(
-          loaded.lines.map((line) => {
+        set({
+          source: loaded,
+          notes: current?.notes ?? "",
+          lines: loaded.lines.map((line) => {
             const currentQty = current?.lines.find((item) => item.productId === line.productId)?.qty ?? 0;
             return {
               productId: line.productId,
@@ -61,12 +63,11 @@ export function ReturnForm({ kind, returnId }: { kind: ReturnKind; returnId?: st
               qty: currentQty,
             };
           }),
-        );
-        setReady(true);
+          ready: true,
+        });
       } catch (cause) {
         if (active) {
-          setError(cause instanceof Error ? cause.message : t("couldNotLoadThisReturn"));
-          setReady(true);
+          set({ error: cause instanceof Error ? cause.message : t("couldNotLoadThisReturn"), ready: true });
         }
       }
     }
@@ -74,18 +75,16 @@ export function ReturnForm({ kind, returnId }: { kind: ReturnKind; returnId?: st
     return () => {
       active = false;
     };
-  }, [kind, returnId, sourceFromQuery, t, nounKey]);
+  }, [kind, returnId, sourceFromQuery, t, nounKey, set]);
 
   const total = Math.round(lines.reduce((sum, line) => sum + line.qty * line.unitPrice, 0) * 100) / 100;
 
   function setQty(productId: string, raw: number) {
-    setLines((current) =>
-      current.map((line) => {
+    set(({ lines: current }) => ({ lines: current.map((line) => {
         if (line.productId !== productId) return line;
         const qty = Number.isFinite(raw) ? Math.round(Math.min(Math.max(raw, 0), line.availableQty) * 100) / 100 : 0;
         return { ...line, qty };
-      }),
-    );
+      }) }));
   }
 
   function bumpQty(productId: string, delta: number) {
@@ -107,16 +106,15 @@ export function ReturnForm({ kind, returnId }: { kind: ReturnKind; returnId?: st
     if (!source) return;
     const chosen = lines.filter((line) => line.qty > 0);
     if (!chosen.length) {
-      setError(t("enterReturnQtyOne"));
+      set({ error: t("enterReturnQtyOne") });
       return;
     }
     const over = chosen.find((line) => line.qty - line.availableQty > 0.001);
     if (over) {
-      setError(t("returnExceedsAvailable").replace("{name}", over.productName).replace("{qty}", over.availableQty.toFixed(2)));
+      set({ error: t("returnExceedsAvailable").replace("{name}", over.productName).replace("{qty}", over.availableQty.toFixed(2)) });
       return;
     }
-    setPending(true);
-    setError(null);
+    set({ pending: true, error: null });
     try {
       const body = { notes: notes.trim() || null, lines: chosen.map((line) => ({ productId: line.productId, qty: line.qty })) };
       if (returnId) await updateReturn(kind, returnId, body);
@@ -124,8 +122,7 @@ export function ReturnForm({ kind, returnId }: { kind: ReturnKind; returnId?: st
       router.push(listHref);
       router.refresh();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t("couldNotSaveReturn"));
-      setPending(false);
+      set({ error: cause instanceof Error ? cause.message : t("couldNotSaveReturn"), pending: false });
     }
   }
 
@@ -233,7 +230,7 @@ export function ReturnForm({ kind, returnId }: { kind: ReturnKind; returnId?: st
             {t("description")}
             <textarea
               value={notes}
-              onChange={(event) => setNotes(event.target.value)}
+              onChange={(event) => set({ notes: event.target.value })}
               rows={3}
               placeholder={t("optionalNote")}
               className="mt-1 w-full rounded-md border border-[#e6e6e6] px-3 py-2 text-sm text-zinc-700"

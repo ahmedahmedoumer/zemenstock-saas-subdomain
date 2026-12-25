@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { DataTable } from "@/components/data-table";
 import { ReportExports, ReportFilterBar } from "@/components/report-filters";
 import {
@@ -28,6 +28,7 @@ import {
   useTransfers,
 } from "@/lib/queries";
 import { dayOf, documentDay, useReportFilters } from "@/lib/report-range";
+import { usePageStore } from "@/lib/use-page-store";
 
 const features = [
   { id: "movements", labelKey: "stockMovements" },
@@ -149,7 +150,9 @@ export function StockReport({
 
 export function StockProductReport({ productId }: { productId: string }) {
   const { t } = useAppearance();
-  const [feature, setFeature] = useState<FeatureId>("movements");
+  const [{ feature }, set] = usePageStore(() => ({
+    feature: "movements" as FeatureId,
+  }));
   const { from, to, warehouseId, ready } = useReportFilters();
   const range = { from, to, warehouseId };
   const productQuery = useProduct(productId);
@@ -261,7 +264,7 @@ export function StockProductReport({ productId }: { productId: string }) {
             <button
               key={item.id}
               type="button"
-              onClick={() => setFeature(item.id)}
+              onClick={() => set({ feature: item.id })}
               className={`border-b-2 px-3 py-3 text-sm whitespace-nowrap ${
                 feature === item.id ? "border-[var(--theme)] font-medium text-[var(--theme)]" : "border-transparent text-zinc-500"
               }`}

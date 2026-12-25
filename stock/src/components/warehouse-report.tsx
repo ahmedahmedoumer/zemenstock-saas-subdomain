@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import { Pie, PieChart, Sector, type PieSectorShapeProps } from "recharts";
 import { DataTable } from "@/components/data-table";
 import { ReportExports, ReportFilterBar } from "@/components/report-filters";
@@ -19,6 +19,7 @@ import { useAccess } from "@/lib/access";
 import { useAppearance } from "@/lib/appearance";
 import { errorText, useExpenses, useProducts, usePurchases, useQuotations, useReturns, useSales, useWarehouses } from "@/lib/queries";
 import { dayOf, documentDay, useReportFilters } from "@/lib/report-range";
+import { usePageStore } from "@/lib/use-page-store";
 
 const tabs = [
   { id: "quotations", labelKey: "quotations" },
@@ -46,7 +47,9 @@ const pieColors = ["#7c5cfc", "#c4b5fd", "#5b2cdb", "#ddd6fe", "#a78bfa"];
 export function WarehouseReport() {
   const { t } = useAppearance();
   const access = useAccess();
-  const [tab, setTab] = useState<TabId>("quotations");
+  const [{ tab }, set] = usePageStore(() => ({
+    tab: "quotations" as TabId,
+  }));
   const { from, to, warehouseId, ready } = useReportFilters();
   const range = { from, to, warehouseId };
   const warehousesQuery = useWarehouses();
@@ -128,7 +131,7 @@ export function WarehouseReport() {
             <button
               key={item.id}
               type="button"
-              onClick={() => setTab(item.id)}
+              onClick={() => set({ tab: item.id })}
               className={`border-b-2 px-3 py-3 text-sm whitespace-nowrap ${
                 tab === item.id ? "border-[var(--theme)] font-medium text-[var(--theme)]" : "border-transparent text-zinc-500"
               }`}

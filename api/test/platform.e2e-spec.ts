@@ -73,6 +73,19 @@ describe('stocks, products, reports and accounts', () => {
     expect(await low(stranger)).toEqual([]);
   });
 
+  it('manages categories and brands under products, each stock its own', async () => {
+    for (const kind of ['categories', 'brands']) {
+      const names = async (login = owner) =>
+        ((await login.send('get', `/product-options/${kind}`).expect(200)).body[kind] as Array<{ name: string }>).map((row) => row.name);
+      const made = (await owner.send('post', `/product-options/${kind}`, { name: 'Spices' }).expect(201)).body as { id: string };
+      expect(await names()).toContain('Spices');
+      expect(await names(stranger)).not.toContain('Spices');
+      await stranger.send('delete', `/product-options/${kind}/${made.id}`).expect(404);
+      await owner.send('delete', `/product-options/${kind}/${made.id}`).expect(200);
+      expect(await names()).not.toContain('Spices');
+    }
+  });
+
   describe('a new stock', () => {
     it('starts with a warehouse, a unit, a category and a brand, in English', async () => {
       const names = async (sql: string, stock: Stock) => (await client.query(sql, [stock.id])).rows.map((row) => row.name);

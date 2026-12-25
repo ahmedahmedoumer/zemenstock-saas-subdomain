@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { useAppearance } from "@/lib/appearance";
+import { usePageStore } from "@/lib/use-page-store";
 
 export type ImportField = {
   name: string;
@@ -31,15 +32,16 @@ export function ImportModal({
   onImport: (file: File) => void;
 }) {
   const { t } = useAppearance();
-  const [file, setFile] = useState<File | null>(null);
-  const [formatError, setFormatError] = useState(false);
+  const [{ file, formatError }, set] = usePageStore(() => ({
+    file: null as File | null,
+    formatError: false,
+  }));
 
   useEffect(() => {
     if (!open) {
-      setFile(null);
-      setFormatError(false);
+      set({ file: null, formatError: false });
     }
-  }, [open]);
+  }, [open, set]);
 
   if (!open) return null;
 
@@ -56,10 +58,10 @@ export function ImportModal({
   function submit() {
     if (!file || pending) return;
     if (!file.name.toLowerCase().endsWith(".csv")) {
-      setFormatError(true);
+      set({ formatError: true });
       return;
     }
-    setFormatError(false);
+    set({ formatError: false });
     onImport(file);
   }
 
@@ -80,8 +82,7 @@ export function ImportModal({
               className="text-sm text-zinc-700"
               onChange={(event) => {
                 const next = event.target.files?.[0] ?? null;
-                setFile(next);
-                setFormatError(Boolean(next && !next.name.toLowerCase().endsWith(".csv")));
+                set({ file: next, formatError: Boolean(next && !next.name.toLowerCase().endsWith(".csv")) });
               }}
             />
           </label>

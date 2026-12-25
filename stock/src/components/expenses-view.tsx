@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect } from "react";
 import { confirmAction } from "@/components/confirm-dialog";
 import { CloseIcon, DataTable, FileIcon, FilterIcon, RowAction, ToolbarButton, ToolbarLink } from "@/components/data-table";
 import { FilterDrawer, drawerFieldClass } from "@/components/filter-drawer";
@@ -17,6 +17,7 @@ import { useAccess } from "@/lib/access";
 import { useAppearance } from "@/lib/appearance";
 import { downloadExcel, printTable } from "@/lib/export";
 import { errorText, queryKeys, useExpenseCategories, useExpenses, useInvalidate, useWarehouses } from "@/lib/queries";
+import { usePageStore } from "@/lib/use-page-store";
 
 const fieldClass = "h-10 w-full rounded-md border border-zinc-200 px-3 text-sm text-zinc-700";
 const emptyExpenseFilter = { categoryId: "", warehouseId: "", from: "", to: "", paymentMethod: "" };
@@ -24,9 +25,12 @@ const emptyExpenseFilter = { categoryId: "", warehouseId: "", from: "", to: "", 
 export function ExpensesView() {
   const access = useAccess();
   const { t } = useAppearance();
-  const [filterOpen, setFilterOpen] = useState(false);
-  const [draft, setDraft] = useState(emptyExpenseFilter);
-  const [applied, setApplied] = useState(emptyExpenseFilter);
+  const [{ filterOpen, draft, applied, actionError }, set] = usePageStore(() => ({
+    filterOpen: false,
+    draft: emptyExpenseFilter,
+    applied: emptyExpenseFilter,
+    actionError: null as string | null,
+  }));
   const expensesQuery = useExpenses({
     categoryId: applied.categoryId || undefined,
     warehouseId: applied.warehouseId || undefined,
@@ -42,7 +46,6 @@ export function ExpensesView() {
   );
   const categories = categoriesQuery.data ?? [];
   const warehouses = (warehousesQuery.data ?? []).filter((warehouse) => access.allowsWarehouse(warehouse.id));
-  const [actionError, setActionError] = useState<string | null>(null);
   const error =
     actionError ??
     errorText(expensesQuery.error, t("couldNotLoadExpenses")) ??
@@ -54,7 +57,7 @@ export function ExpensesView() {
       await deleteExpense(expense.id);
       await refresh();
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : t("couldNotDeleteExpense"));
+      set({ actionError: cause instanceof Error ? cause.message : t("couldNotDeleteExpense") });
     }
   }
 
@@ -75,20 +78,18 @@ export function ExpensesView() {
       <FilterDrawer
         open={filterOpen}
         title={t("filterExpenses")}
-        onClose={() => setFilterOpen(false)}
+        onClose={() => set({ filterOpen: false })}
         onFilter={() => {
-          setApplied(draft);
-          setFilterOpen(false);
+          set({ applied: draft, filterOpen: false });
         }}
         onReset={() => {
-          setDraft(emptyExpenseFilter);
-          setApplied(emptyExpenseFilter);
+          set({ draft: emptyExpenseFilter, applied: emptyExpenseFilter });
         }}
       >
         <SearchSelect
           label={t("category")}
           value={draft.categoryId}
-          onChange={(categoryId) => setDraft({ ...draft, categoryId })}
+          onChange={(categoryId) => set({ draft: { ...draft, categoryId } })}
           options={categories.map((category) => ({ value: category.id, label: category.name }))}
           placeholder={t("chooseCategory")}
           emptyLabel={t("all")}
@@ -99,7 +100,7 @@ export function ExpensesView() {
           {t("warehouse")}
           <select
             value={draft.warehouseId}
-            onChange={(event) => setDraft({ ...draft, warehouseId: event.target.value })}
+            onChange={(event) => set({ draft: { ...draft, warehouseId: event.target.value } })}
             className={drawerFieldClass}
           >
             <option value="">{t("all")}</option>
@@ -112,17 +113,17 @@ export function ExpensesView() {
         </label>
         <label className="block text-sm text-zinc-500">
           {t("fromDate")}
-          <input type="date" value={draft.from} onChange={(event) => setDraft({ ...draft, from: event.target.value })} className={drawerFieldClass} />
+          <input type="date" value={draft.from} onChange={(event) => set({ draft: { ...draft, from: event.target.value } })} className={drawerFieldClass} />
         </label>
         <label className="block text-sm text-zinc-500">
           {t("toDate")}
-          <input type="date" value={draft.to} onChange={(event) => setDraft({ ...draft, to: event.target.value })} className={drawerFieldClass} />
+          <input type="date" value={draft.to} onChange={(event) => set({ draft: { ...draft, to: event.target.value } })} className={drawerFieldClass} />
         </label>
         <label className="block text-sm text-zinc-500">
           {t("payment")}
           <select
             value={draft.paymentMethod}
-            onChange={(event) => setDraft({ ...draft, paymentMethod: event.target.value })}
+            onChange={(event) => set({ draft: { ...draft, paymentMethod: event.target.value } })}
             className={drawerFieldClass}
           >
             <option value="">{t("all")}</option>
@@ -217,8 +218,7 @@ export function ExpensesView() {
             <ToolbarButton
               tone="blue"
               onClick={() => {
-                setDraft(applied);
-                setFilterOpen(true);
+                set({ draft: applied, filterOpen: true });
               }}
             >
               <FilterIcon /> {t("filter")}
@@ -247,8 +247,10 @@ export function ExpenseCategoriesView() {
   const categoriesQuery = useExpenseCategories();
   const refresh = useInvalidate(queryKeys.expenseCategories);
   const categories = categoriesQuery.data ?? [];
-  const [open, setOpen] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [{ open, actionError }, set] = usePageStore(() => ({
+    open: false,
+    actionError: null as string | null,
+  }));
   const error = actionError ?? errorText(categoriesQuery.error, t("couldNotLoadExpenses"));
 
   async function onDeleteCategory(category: ExpenseCategory) {
@@ -257,7 +259,7 @@ export function ExpenseCategoriesView() {
       await deleteExpenseCategory(category.id);
       await refresh();
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : t("couldNotDeleteCategory"));
+      set({ actionError: cause instanceof Error ? cause.message : t("couldNotDeleteCategory") });
     }
   }
 
@@ -266,13 +268,12 @@ export function ExpenseCategoriesView() {
       {error ? <p className="text-sm text-rose-500">{error}</p> : null}
       <CategoryModal
         open={open}
-        onClose={() => setOpen(false)}
+        onClose={() => set({ open: false })}
         onSaved={() => {
-          setOpen(false);
-          setActionError(null);
+          set({ open: false, actionError: null });
           void refresh();
         }}
-        onError={setActionError}
+        onError={(actionError) => set({ actionError })}
       />
       <DataTable
         title={t("expenseCategories")}
@@ -307,8 +308,7 @@ export function ExpenseCategoriesView() {
             <ToolbarButton
               tone="purpleSolid"
               onClick={() => {
-                setActionError(null);
-                setOpen(true);
+                set({ actionError: null, open: true });
               }}
             >
               {t("create")}
@@ -332,17 +332,17 @@ function CategoryModal({
   onError: (message: string) => void;
 }) {
   const { t } = useAppearance();
-  const [name, setName] = useState("");
-  const [pending, setPending] = useState(false);
-  const [localError, setLocalError] = useState<string | null>(null);
+  const [{ name, pending, localError }, set] = usePageStore(() => ({
+    name: "",
+    pending: false,
+    localError: null as string | null,
+  }));
 
   useEffect(() => {
     if (!open) {
-      setName("");
-      setPending(false);
-      setLocalError(null);
+      set({ name: "", pending: false, localError: null });
     }
-  }, [open]);
+  }, [open, set]);
 
   if (!open) return null;
 
@@ -350,15 +350,15 @@ function CategoryModal({
     event.preventDefault();
     const trimmed = name.trim();
     if (!trimmed) return;
-    setPending(true);
+    set({ pending: true });
     try {
       await createExpenseCategory(trimmed);
       onSaved();
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : t("couldNotSaveCategory");
-      setLocalError(message);
+      set({ localError: message });
       onError(message);
-      setPending(false);
+      set({ pending: false });
     }
   }
 
@@ -377,7 +377,7 @@ function CategoryModal({
             {t("categoryName")}
             <input
               value={name}
-              onChange={(event) => setName(event.target.value)}
+              onChange={(event) => set({ name: event.target.value })}
               required
               autoFocus
               placeholder={t("categoryName")}

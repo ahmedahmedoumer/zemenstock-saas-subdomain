@@ -1,10 +1,11 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect } from "react";
 import { useAppearance } from "@/lib/appearance";
 import { slugError, slugifyStockName, stockOrigin } from "@/lib/tenant";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { usePageStore } from "@/lib/use-page-store";
 
 type Availability = {
   slug?: string | null;
@@ -20,11 +21,13 @@ function fullAddress(slug: string, availability: Availability | null) {
 
 export function CreateStockForm() {
   const { t } = useAppearance();
-  const [stockName, setStockName] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
-  const [availability, setAvailability] = useState<Availability | null>(null);
-  const [checking, setChecking] = useState(false);
+  const [{ stockName, error, pending, availability, checking }, set] = usePageStore(() => ({
+    stockName: "",
+    error: null as string | null,
+    pending: false,
+    availability: null as Availability | null,
+    checking: false,
+  }));
 
   const slug = slugifyStockName(stockName);
   const nameProblem = stockName.trim()
@@ -35,26 +38,25 @@ export function CreateStockForm() {
 
   useEffect(() => {
     if (!stockName.trim() || nameProblem || !slug) {
-      setAvailability(null);
-      setChecking(false);
+      set({ availability: null, checking: false });
       return;
     }
 
-    setAvailability(null);
+    set({ availability: null });
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      setChecking(true);
+      set({ checking: true });
       fetch(`/api/tenants/register?name=${encodeURIComponent(stockName)}`, { signal: controller.signal })
         .then(async (response) => {
           const body = (await response.json().catch(() => ({}))) as Availability;
-          setAvailability(body);
+          set({ availability: body });
         })
         .catch((reason: unknown) => {
           if (reason instanceof DOMException && reason.name === "AbortError") return;
-          setAvailability(null);
+          set({ availability: null });
         })
         .finally(() => {
-          if (!controller.signal.aborted) setChecking(false);
+          if (!controller.signal.aborted) set({ checking: false });
         });
     }, 350);
 
@@ -62,12 +64,12 @@ export function CreateStockForm() {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [stockName, slug, nameProblem]);
+  }, [stockName, slug, nameProblem, set]);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (nameProblem || taken) {
-      setError(nameProblem || t("subdomainTaken"));
+      set({ error: nameProblem || t("subdomainTaken") });
       return;
     }
 
@@ -76,8 +78,7 @@ export function CreateStockForm() {
     const email = String(form.get("email") ?? "").trim();
     const ownerEmail = String(form.get("ownerEmail") ?? "").trim();
     const password = String(form.get("password") ?? "");
-    setPending(true);
-    setError(null);
+    set({ pending: true, error: null });
 
     let response: Response;
     try {
@@ -87,22 +88,19 @@ export function CreateStockForm() {
         body: JSON.stringify({ stockName, phone, email, ownerEmail, password }),
       });
     } catch {
-      setError(t("cannotReachServer"));
-      setPending(false);
+      set({ error: t("cannotReachServer"), pending: false });
       return;
     }
 
     const body = (await response.json().catch(() => ({}))) as { message?: string; slug?: string; url?: string | null };
     if (!response.ok || !body.slug) {
-      setError(body.message || t("couldNotCreateStock"));
-      setPending(false);
+      set({ error: body.message || t("couldNotCreateStock"), pending: false });
       return;
     }
 
     const url = body.url || stockOrigin(body.slug);
     if (!url) {
-      setError(t("stockCreatedNoDomain"));
-      setPending(false);
+      set({ error: t("stockCreatedNoDomain"), pending: false });
       return;
     }
     window.location.assign(`${url}/login?email=${encodeURIComponent(ownerEmail || email)}`);
@@ -137,7 +135,7 @@ export function CreateStockForm() {
           minLength={2}
           autoComplete="organization"
           value={stockName}
-          onChange={(event) => setStockName(event.target.value)}
+          onChange={(event) => set({ stockName: event.target.value })}
           className="mt-1.5 h-11"
           placeholder="Abebe Shop"
         />

@@ -1,12 +1,13 @@
 "use client";
 
 import { ArrowRight, BarChart3, Boxes, Check, Languages, MonitorSmartphone, ScanLine, Users, Warehouse } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { type FormEvent } from "react";
 import { BrandMark } from "@/components/brand-mark";
 import { CreateStockForm } from "@/components/create-stock-form";
 import { LanguageToggle } from "@/components/language-toggle";
 import { useAppearance } from "@/lib/appearance";
 import { slugError, slugifyStockName, stockOrigin } from "@/lib/tenant";
+import { usePageStore } from "@/lib/use-page-store";
 
 const features = [
   { icon: Boxes, title: "landF1Title", text: "landF1Text" },
@@ -163,8 +164,10 @@ export function LandingSite() {
 /** Sign-in lives on the business address, so this only leads there. */
 function OpenStock() {
   const { t } = useAppearance();
-  const [name, setName] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [{ name, error }, set] = usePageStore(() => ({
+    name: "",
+    error: null as string | null,
+  }));
 
   function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -172,7 +175,7 @@ function OpenStock() {
     const problem = slug ? slugError(slug) : t("businessNameTwoChars");
     const origin = slug && !problem ? stockOrigin(slug) : null;
     if (!origin) {
-      setError(problem ?? t("businessNameTwoChars"));
+      set({ error: problem ?? t("businessNameTwoChars") });
       return;
     }
     window.location.assign(`${origin}/login`);
@@ -187,8 +190,7 @@ function OpenStock() {
           aria-label={t("businessName")}
           value={name}
           onChange={(event) => {
-            setName(event.target.value);
-            setError(null);
+            set({ name: event.target.value, error: null });
           }}
           placeholder="Abebe Shop"
           className="h-11 min-w-0 flex-1 rounded-xl border border-border bg-background px-3 outline-none focus-visible:border-[var(--theme)] focus-visible:ring-3 focus-visible:ring-[color-mix(in_srgb,var(--theme)_25%,transparent)]"

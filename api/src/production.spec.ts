@@ -69,5 +69,6 @@ describe('storefrontEnabled', () => {
     expect(storefrontEnabled()).toBe(false);
     expect(isStorefrontPath('/api/storefront/home')).toBe(true);
     expect(isStorefrontPath('/products')).toBe(false);
+    expect(isStorefrontPath('/product-options/categories')).toBe(false);
   });
 });

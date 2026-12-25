@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { BankPaymentFields, PayslipLink } from "@/components/bank-payment-fields";
 import { confirmAction } from "@/components/confirm-dialog";
 import { DataTable, RowMenu, ToolbarButton } from "@/components/data-table";
@@ -20,6 +20,7 @@ import {
 import { useAccess } from "@/lib/access";
 import { useAppearance } from "@/lib/appearance";
 import { errorText, queryKeys, useBanks, useInvalidate, useReturns } from "@/lib/queries";
+import { usePageStore } from "@/lib/use-page-store";
 
 export function ReturnList({ kind }: { kind: ReturnKind }) {
   const access = useAccess();
@@ -38,12 +39,14 @@ export function ReturnList({ kind }: { kind: ReturnKind }) {
   );
   const banks = banksQuery.data ?? [];
   const loading = returnsQuery.isPending || banksQuery.isPending;
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [{ actionError, panel }, set] = usePageStore(() => ({
+    actionError: null as string | null,
+    panel: null as { mode: "show" | "add"; document: StockReturn } | null,
+  }));
   const error =
     actionError ??
     errorText(returnsQuery.error, t("couldNotLoadReturns")) ??
     errorText(banksQuery.error, t("couldNotLoadReturns"));
-  const [panel, setPanel] = useState<{ mode: "show" | "add"; document: StockReturn } | null>(null);
 
   async function onDelete(document: StockReturn) {
     if (
@@ -57,7 +60,7 @@ export function ReturnList({ kind }: { kind: ReturnKind }) {
       await deleteReturn(kind, document.id);
       await refresh();
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : t("couldNotDeleteReturn"));
+      set({ actionError: cause instanceof Error ? cause.message : t("couldNotDeleteReturn") });
     }
   }
 
@@ -161,9 +164,9 @@ export function ReturnList({ kind }: { kind: ReturnKind }) {
                 items={[
                   ...(access.can(moduleId, "view") ? [{ label: t("returnDetail"), href: `${base}/${document.id}` }] : []),
                   ...(access.can(moduleId, "edit") ? [{ label: t("editReturn"), href: `${base}/${document.id}/edit` }] : []),
-                  ...(access.can(moduleId, "view") ? [{ label: t("showPayments"), onClick: () => setPanel({ mode: "show", document }) }] : []),
+                  ...(access.can(moduleId, "view") ? [{ label: t("showPayments"), onClick: () => set({ panel: { mode: "show", document } }) }] : []),
                   ...(document.due > 0 && access.can(moduleId, "edit")
-                    ? [{ label: t("createPayment"), onClick: () => setPanel({ mode: "add", document }) }]
+                    ? [{ label: t("createPayment"), onClick: () => set({ panel: { mode: "add", document } }) }]
                     : []),
                   { label: t("downloadPdf"), disabled: true },
                   { label: t("sendReturnOnEmail"), disabled: true },
@@ -182,10 +185,10 @@ export function ReturnList({ kind }: { kind: ReturnKind }) {
           mode={panel.mode}
           document={panel.document}
           banks={banks}
-          onClose={() => setPanel(null)}
+          onClose={() => set({ panel: null })}
           onSaved={() => {
             void refresh();
-            setPanel(null);
+            set({ panel: null });
           }}
         />
       ) : null}
@@ -209,31 +212,32 @@ function ReturnPaymentDialog({
   onSaved: (document: StockReturn) => void;
 }) {
   const { t } = useAppearance();
-  const [payments, setPayments] = useState<LedgerTransaction[]>([]);
-  const [method, setMethod] = useState<PaymentMethod>("cash");
-  const [bankId, setBankId] = useState(banks[0]?.id ?? "");
-  const [amount, setAmount] = useState(document.due);
-  const [payslip, setPayslip] = useState<File | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
+  const [{ payments, method, bankId, amount, payslip, error, pending }, set] = usePageStore(() => ({
+    payments: [] as LedgerTransaction[],
+    method: "cash" as PaymentMethod,
+    bankId: banks[0]?.id ?? "",
+    amount: document.due,
+    payslip: null as File | null,
+    error: null as string | null,
+    pending: false,
+  }));
 
   useEffect(() => {
     let active = true;
     getReturnPayments(kind, document.id)
       .then((rows) => {
-        if (active) setPayments(rows);
+        if (active) set({ payments: rows });
       })
       .catch((cause: unknown) => {
-        if (active) setError(cause instanceof Error ? cause.message : t("couldNotLoadPayments"));
+        if (active) set({ error: cause instanceof Error ? cause.message : t("couldNotLoadPayments") });
       });
     return () => {
       active = false;
     };
-  }, [document.id, kind, t]);
+  }, [document.id, kind, t, set]);
 
   async function savePayment() {
-    setPending(true);
-    setError(null);
+    set({ pending: true, error: null });
     try {
       const updated = await addReturnPayment(
         document.kind,
@@ -246,8 +250,7 @@ function ReturnPaymentDialog({
       );
       onSaved(updated);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t("couldNotAddPayment"));
-      setPending(false);
+      set({ error: cause instanceof Error ? cause.message : t("couldNotAddPayment"), pending: false });
     }
   }
 
@@ -313,7 +316,7 @@ function ReturnPaymentDialog({
                 step="0.01"
                 max={document.due}
                 value={amount}
-                onChange={(event) => setAmount(Number(event.target.value))}
+                onChange={(event) => set({ amount: Number(event.target.value) })}
                 className="mt-1 h-10 w-full rounded-md border border-[#e6e6e6] px-3"
               />
             </label>
@@ -321,7 +324,7 @@ function ReturnPaymentDialog({
               {t("method")}
               <select
                 value={method}
-                onChange={(event) => setMethod(event.target.value as PaymentMethod)}
+                onChange={(event) => set({ method: event.target.value as PaymentMethod })}
                 className="mt-1 h-10 w-full rounded-md border border-[#e6e6e6] px-3"
               >
                 <option value="cash">{t("cash")}</option>
@@ -330,7 +333,7 @@ function ReturnPaymentDialog({
             </label>
             {method === "bank" ? (
               <div className="sm:col-span-3">
-                <BankPaymentFields banks={banks} bankId={bankId} onBankId={setBankId} onFile={setPayslip} />
+                <BankPaymentFields banks={banks} bankId={bankId} onBankId={(bankId) => set({ bankId })} onFile={(payslip) => set({ payslip })} />
               </div>
             ) : null}
             <div className="sm:col-span-3">

@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { confirmAction } from "@/components/confirm-dialog";
@@ -19,6 +19,7 @@ import { useAccess } from "@/lib/access";
 import { useAppearance } from "@/lib/appearance";
 import { downloadExcel, printTable } from "@/lib/export";
 import { errorText, queryKeys, useBanks, useInvalidate, useTransactions } from "@/lib/queries";
+import { usePageStore } from "@/lib/use-page-store";
 
 const defaultColumns = accountExportColumns.filter((column) => column !== "payslip");
 
@@ -37,12 +38,14 @@ export function AccountingView() {
       createdById: transaction.createdById,
     }),
   );
-  const [open, setOpen] = useState(false);
-  const [exportOpen, setExportOpen] = useState(false);
-  const [accountId, setAccountId] = useState("");
-  const [selected, setSelected] = useState<AccountExportColumn[]>([...defaultColumns]);
-  const [exportError, setExportError] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [{ open, exportOpen, accountId, selected, exportError, actionError }, set] = usePageStore(() => ({
+    open: false,
+    exportOpen: false,
+    accountId: "",
+    selected: [...defaultColumns] as AccountExportColumn[],
+    exportError: null as string | null,
+    actionError: null as string | null,
+  }));
   const error =
     actionError ??
     errorText(banksQuery.error, t("couldNotLoadAccounting")) ??
@@ -53,23 +56,21 @@ export function AccountingView() {
   );
 
   function toggleColumn(column: string) {
-    setSelected((current) =>
-      current.includes(column as AccountExportColumn)
+    set(({ selected: current }) => ({ selected: current.includes(column as AccountExportColumn)
         ? current.filter((item) => item !== column)
-        : [...current, column as AccountExportColumn],
-    );
-    setExportError(null);
+        : [...current, column as AccountExportColumn] }));
+    set({ exportError: null });
   }
 
   function exportPayload() {
     const chosen = accountExportColumns.filter((column) => selected.includes(column));
     if (!chosen.length) {
-      setExportError(t("chooseAtLeastOneColumn"));
+      set({ exportError: t("chooseAtLeastOneColumn") });
       return null;
     }
     const rows = accountId ? transactionsForAccount(transactions, banks, accountId) : transactions;
     if (!rows.length) {
-      setExportError(t("noTransactionsToExport"));
+      set({ exportError: t("noTransactionsToExport") });
       return null;
     }
     const account = banks.find((bank) => bank.id === accountId);
@@ -82,8 +83,8 @@ export function AccountingView() {
   }
 
   useEffect(() => {
-    if (params.get("action") === "create") setOpen(true);
-  }, [params]);
+    if (params.get("action") === "create") set({ open: true });
+  }, [params, set]);
 
   async function onCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -96,11 +97,10 @@ export function AccountingView() {
         openingBalance: Number(data.get("openingBalance") || 0),
       });
       form.reset();
-      setOpen(false);
-      setActionError(null);
+      set({ open: false, actionError: null });
       void refresh();
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : t("couldNotSaveBank"));
+      set({ actionError: cause instanceof Error ? cause.message : t("couldNotSaveBank") });
     }
   }
 
@@ -110,7 +110,7 @@ export function AccountingView() {
       await deleteBank(bank.id);
       await refresh();
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : t("couldNotDeleteBank"));
+      set({ actionError: cause instanceof Error ? cause.message : t("couldNotDeleteBank") });
     }
   }
 
@@ -123,26 +123,26 @@ export function AccountingView() {
         columns={exportColumns}
         selected={selected}
         error={exportError}
-        onClose={() => setExportOpen(false)}
+        onClose={() => set({ exportOpen: false })}
         onToggle={toggleColumn}
-        onSelectAll={() => setSelected(selected.length === accountExportColumns.length ? [] : [...accountExportColumns])}
+        onSelectAll={() => set({ selected: selected.length === accountExportColumns.length ? [] : [...accountExportColumns] })}
         onPdf={() => {
           const payload = exportPayload();
           if (!payload) return;
           printTable(payload.title, payload.headers, payload.rows);
-          setExportOpen(false);
+          set({ exportOpen: false });
         }}
         onExcel={() => {
           const payload = exportPayload();
           if (!payload) return;
           downloadExcel(payload.filename, payload.headers, payload.rows);
-          setExportOpen(false);
+          set({ exportOpen: false });
         }}
       >
         <SearchSelect
           label={t("account")}
           value={accountId}
-          onChange={setAccountId}
+          onChange={(accountId) => set({ accountId })}
           options={banks.map((bank) => ({ value: bank.id, label: bank.name }))}
           placeholder={t("chooseAccount")}
           emptyLabel={t("allAccounts")}
@@ -155,7 +155,7 @@ export function AccountingView() {
           <form onSubmit={onCreate} className="w-full max-w-md space-y-3 rounded-2xl bg-white p-5 shadow-xl">
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-semibold text-zinc-800">{t("addBank")}</h2>
-              <button type="button" className="text-sm text-zinc-500" onClick={() => setOpen(false)}>
+              <button type="button" className="text-sm text-zinc-500" onClick={() => set({ open: false })}>
                 {t("close")}
               </button>
             </div>
@@ -236,14 +236,14 @@ export function AccountingView() {
         ]}
         toolbar={() => (
           <>
-            <ToolbarButton tone="green" onClick={() => { setExportError(null); setExportOpen(true); }}>
+            <ToolbarButton tone="green" onClick={() => { set({ exportError: null, exportOpen: true }); }}>
               <FileIcon /> {t("pdf")}
             </ToolbarButton>
-            <ToolbarButton tone="red" onClick={() => { setExportError(null); setExportOpen(true); }}>
+            <ToolbarButton tone="red" onClick={() => { set({ exportError: null, exportOpen: true }); }}>
               <FileIcon /> {t("excel")}
             </ToolbarButton>
             {access.can("accounting", "create") ? (
-              <ToolbarButton tone="purpleSolid" onClick={() => setOpen(true)}>
+              <ToolbarButton tone="purpleSolid" onClick={() => set({ open: true })}>
                 {t("addBank")}
               </ToolbarButton>
             ) : null}

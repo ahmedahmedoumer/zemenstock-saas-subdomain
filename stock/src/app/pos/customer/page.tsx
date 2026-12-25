@@ -1,15 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { useAppearance } from "@/lib/appearance";
 import { money } from "@/lib/api";
 import { readPosDisplay, subscribePosDisplay, type PosDisplay } from "@/lib/pos-cart";
+import { usePageStore } from "@/lib/use-page-store";
 
 export default function CustomerScreenPage() {
   const { t } = useAppearance();
-  const [cart, setCart] = useState<PosDisplay | null>(null);
+  const [{ cart }, set] = usePageStore(() => ({
+    cart: null as PosDisplay | null,
+  }));
 
-  useEffect(() => subscribePosDisplay(setCart), []);
+  useEffect(() => subscribePosDisplay((cart) => set({ cart })), [set]);
 
   const current = cart ?? readPosDisplay();
   const lines = current?.lines ?? [];

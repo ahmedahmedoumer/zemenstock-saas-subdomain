@@ -2,7 +2,7 @@
 
 import { ChevronDown, ChevronUp, GripVertical, Plus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useEffect, useRef } from "react";
 import {
   Product,
   Warehouse,
@@ -16,6 +16,7 @@ import {
 import { cachedCompanySettings } from "@/lib/queries";
 import { useAppearance } from "@/lib/appearance";
 import { matchUnit, readUnits, type StockUnit } from "@/lib/preferences";
+import { usePageStore } from "@/lib/use-page-store";
 
 type ImageSlot =
   | { key: string; kind: "existing"; url: string }
@@ -51,59 +52,62 @@ export function ProductForm({
 }) {
   const { t } = useAppearance();
   const router = useRouter();
-  const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
-  const [slots, setSlots] = useState<ImageSlot[]>(() => initialSlots(product));
-  const [dragKey, setDragKey] = useState<string | null>(null);
+  const [
+    { error, pending, slots, dragKey, units, categories, brands, category, brand, unit, purchaseUnit, salesUnit, taxType, charges, featured, hasCommission, commissionType, openings, alerts },
+    set,
+  ] = usePageStore(() => ({
+    error: null as string | null,
+    pending: false,
+    slots: initialSlots(product) as ImageSlot[],
+    dragKey: null as string | null,
+    units: readUnits() as StockUnit[],
+    categories: [] as string[],
+    brands: [] as string[],
+    category: product?.category ?? generalCategory,
+    brand: product?.brand ?? generalBrand,
+    unit: product?.unit ?? "pcs",
+    purchaseUnit: product?.purchaseUnit ?? product?.unit ?? "pcs",
+    salesUnit: product?.salesUnit ?? product?.unit ?? "pcs",
+    taxType: (product?.taxType === "inclusive" ? "inclusive" : "exclusive") as "inclusive" | "exclusive",
+    charges: true,
+    featured: product?.featured ?? false,
+    hasCommission: product?.hasCommission ?? false,
+    commissionType: (product?.commissionType === "fixed" ? "fixed" : "percent") as "percent" | "fixed",
+    openings: [] as WarehouseAmount[],
+    alerts: initialAlerts(product) as WarehouseAmount[],
+  }));
   const fileInput = useRef<HTMLInputElement>(null);
-  const [units, setUnits] = useState<StockUnit[]>(() => readUnits());
-  const [categories, setCategories] = useState<string[]>([]);
-  const [brands, setBrands] = useState<string[]>([]);
-  const [category, setCategory] = useState(product?.category ?? generalCategory);
-  const [brand, setBrand] = useState(product?.brand ?? generalBrand);
-  const [unit, setUnit] = useState(product?.unit ?? "pcs");
-  const [purchaseUnit, setPurchaseUnit] = useState(product?.purchaseUnit ?? product?.unit ?? "pcs");
-  const [salesUnit, setSalesUnit] = useState(product?.salesUnit ?? product?.unit ?? "pcs");
-  const [taxType, setTaxType] = useState<"inclusive" | "exclusive">(product?.taxType === "inclusive" ? "inclusive" : "exclusive");
-  const [charges, setCharges] = useState(true);
   useEffect(() => {
-    cachedCompanySettings().then((settings) => setCharges(settings.taxDiscountEnabled)).catch(() => setCharges(true));
-  }, []);
-  const [featured, setFeatured] = useState(product?.featured ?? false);
-  const [hasCommission, setHasCommission] = useState(product?.hasCommission ?? false);
-  const [commissionType, setCommissionType] = useState<"percent" | "fixed">(product?.commissionType === "fixed" ? "fixed" : "percent");
-  const [openings, setOpenings] = useState<WarehouseAmount[]>([]);
+    cachedCompanySettings().then((settings) => set({ charges: settings.taxDiscountEnabled })).catch(() => set({ charges: true }));
+  }, [set]);
   const openingsSet = useRef(false);
-  const [alerts, setAlerts] = useState<WarehouseAmount[]>(() => initialAlerts(product));
 
   useEffect(() => {
     if (product || openingsSet.current || !warehouses.length) return;
     openingsSet.current = true;
     // The first warehouse is the main one unless the settings name another.
-    setOpenings([{ warehouseId: warehouses[0].id, qty: "" }]);
+    set({ openings: [{ warehouseId: warehouses[0].id, qty: "" }] });
     cachedCompanySettings()
       .then((settings) => {
         const wanted = settings.defaultWarehouseId;
         if (!wanted || !warehouses.some((row) => row.id === wanted)) return;
-        setOpenings((rows) => (rows.length === 1 && !rows[0].qty ? [{ warehouseId: wanted, qty: "" }] : rows));
+        set(({ openings: rows }) => ({ openings: rows.length === 1 && !rows[0].qty ? [{ warehouseId: wanted, qty: "" }] : rows }));
       })
       .catch(() => undefined);
-  }, [product, warehouses]);
+  }, [product, warehouses, set]);
 
   useEffect(() => {
     const stored = readUnits();
     const apply = (source: StockUnit[]) => {
       const current = product?.unit ?? "";
       const known = current ? matchUnit(source, current) : undefined;
-      setUnits(current && !known ? [{ name: current, shortName: current }, ...source] : source);
-      if (known) setUnit(known.shortName);
+      set({ units: current && !known ? [{ name: current, shortName: current }, ...source] : source });
+      if (known) set({ unit: known.shortName });
       if (!product) {
         // Older stocks named their piece "pc", and some have neither.
         const piece = (matchUnit(source, "pcs") ?? matchUnit(source, "pc") ?? source[0])?.shortName ?? "pcs";
         const keep = (chosen: string) => (matchUnit(source, chosen) ? chosen : piece);
-        setUnit(keep);
-        setPurchaseUnit(keep);
-        setSalesUnit(keep);
+        set((state) => ({ unit: keep(state.unit), purchaseUnit: keep(state.purchaseUnit), salesUnit: keep(state.salesUnit) }));
       }
     };
     apply(stored);
@@ -114,14 +118,15 @@ export function ProductForm({
       .catch(() => undefined);
     getProducts()
       .then((rows) => {
-        setCategories(uniqueNames([generalCategory, ...rows.map((item) => item.category)]));
-        setBrands(uniqueNames([generalBrand, ...rows.map((item) => item.brand)]));
+        set({
+          categories: uniqueNames([generalCategory, ...rows.map((item) => item.category)]),
+          brands: uniqueNames([generalBrand, ...rows.map((item) => item.brand)]),
+        });
       })
       .catch(() => {
-        setCategories(product?.category ? [product.category] : []);
-        setBrands(product?.brand ? [product.brand] : []);
+        set({ categories: product?.category ? [product.category] : [], brands: product?.brand ? [product.brand] : [] });
       });
-  }, [product]);
+  }, [product, set]);
 
   function addFiles(list: FileList | null) {
     const files = [...(list ?? [])].filter((file) => file.size > 0);
@@ -129,12 +134,12 @@ export function ProductForm({
     if (!files.length) return;
     const room = imageLimit - slots.length;
     if (room <= 0) {
-      setError(t("maxThreeImages"));
+      set({ error: t("maxThreeImages") });
       return;
     }
     const accepted = files.slice(0, room);
-    setError(accepted.length < files.length ? t("maxThreeImages") : null);
-    setSlots((current) => [
+    set({ error: accepted.length < files.length ? t("maxThreeImages") : null });
+    set(({ slots: current }) => ({ slots: [
       ...current,
       ...accepted.map((file) => ({
         key: `${file.name}-${file.size}-${crypto.randomUUID()}`,
@@ -142,41 +147,41 @@ export function ProductForm({
         file,
         preview: URL.createObjectURL(file),
       })),
-    ]);
+    ] }));
   }
 
   function removeSlot(key: string) {
-    setSlots((current) => {
+    set(({ slots: current }) => {
       const slot = current.find((item) => item.key === key);
       if (slot?.kind === "new") URL.revokeObjectURL(slot.preview);
-      return current.filter((item) => item.key !== key);
+      return { slots: current.filter((item) => item.key !== key) };
     });
   }
 
   function moveSlot(key: string, direction: -1 | 1) {
-    setSlots((current) => {
+    set(({ slots: current }) => {
       const index = current.findIndex((item) => item.key === key);
       const nextIndex = index + direction;
-      if (index < 0 || nextIndex < 0 || nextIndex >= current.length) return current;
+      if (index < 0 || nextIndex < 0 || nextIndex >= current.length) return { slots: current };
       const next = [...current];
       const [item] = next.splice(index, 1);
       next.splice(nextIndex, 0, item);
-      return next;
+      return { slots: next };
     });
   }
 
   function dropOn(key: string) {
     if (!dragKey || dragKey === key) return;
-    setSlots((current) => {
+    set(({ slots: current }) => {
       const from = current.findIndex((item) => item.key === dragKey);
       const to = current.findIndex((item) => item.key === key);
-      if (from < 0 || to < 0) return current;
+      if (from < 0 || to < 0) return { slots: current };
       const next = [...current];
       const [item] = next.splice(from, 1);
       next.splice(to, 0, item);
-      return next;
+      return { slots: next };
     });
-    setDragKey(null);
+    set({ dragKey: null });
   }
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -189,16 +194,14 @@ export function ProductForm({
       return { kind: "new" };
     });
     form.set("imageOrder", JSON.stringify(order));
-    setPending(true);
-    setError(null);
+    set({ pending: true, error: null });
     try {
       if (product) await updateProduct(product.id, form);
       else await createProduct(form);
       router.push("/products");
       router.refresh();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t("couldNotSaveProduct"));
-      setPending(false);
+      set({ error: cause instanceof Error ? cause.message : t("couldNotSaveProduct"), pending: false });
     }
   }
 
@@ -220,10 +223,10 @@ export function ProductForm({
           name="category"
           value={category}
           options={categories}
-          onChange={setCategory}
+          onChange={(category) => set({ category })}
           onCreate={(name) => {
-            setCategories((current) => (current.includes(name) ? current : [...current, name]));
-            setCategory(name);
+            set(({ categories: current }) => ({ categories: current.includes(name) ? current : [...current, name] }));
+            set({ category: name });
           }}
         />
         <NameChoice
@@ -231,10 +234,10 @@ export function ProductForm({
           name="brand"
           value={brand}
           options={brands}
-          onChange={setBrand}
+          onChange={(brand) => set({ brand })}
           onCreate={(name) => {
-            setBrands((current) => (current.includes(name) ? current : [...current, name]));
-            setBrand(name);
+            set(({ brands: current }) => ({ brands: current.includes(name) ? current : [...current, name] }));
+            set({ brand: name });
           }}
         />
         <Field label={t("name")} required>
@@ -274,13 +277,13 @@ export function ProductForm({
           />
         </Field>
         <Field label={t("productUnit")} required>
-          <UnitSelect name="unit" value={unit} units={units} onChange={setUnit} />
+          <UnitSelect name="unit" value={unit} units={units} onChange={(unit) => set({ unit })} />
         </Field>
         <Field label={t("purchaseUnit")} required>
-          <UnitSelect name="purchaseUnit" value={purchaseUnit} units={units} onChange={setPurchaseUnit} />
+          <UnitSelect name="purchaseUnit" value={purchaseUnit} units={units} onChange={(purchaseUnit) => set({ purchaseUnit })} />
         </Field>
         <Field label={t("salesUnit")} required>
-          <UnitSelect name="salesUnit" value={salesUnit} units={units} onChange={setSalesUnit} />
+          <UnitSelect name="salesUnit" value={salesUnit} units={units} onChange={(salesUnit) => set({ salesUnit })} />
         </Field>
         {charges ? <>
         <Field label={t("discount")}>
@@ -296,7 +299,7 @@ export function ProductForm({
           </span>
         </Field>
         <Field label={t("taxType")} required>
-          <select name="taxType" value={taxType} onChange={(event) => setTaxType(event.target.value as "inclusive" | "exclusive")} className={fieldClass}>
+          <select name="taxType" value={taxType} onChange={(event) => set({ taxType: event.target.value as "inclusive" | "exclusive" })} className={fieldClass}>
             <option value="exclusive">{t("exclusiveLabel")}</option>
             <option value="inclusive">{t("inclusiveLabel")}</option>
           </select>
@@ -337,7 +340,7 @@ export function ProductForm({
               <p className="mt-2 text-xs text-zinc-400">{t("openingQtyFooter")}</p>
             </div>
           ) : (
-            <InitialStock warehouses={warehouses} rows={openings} unit={unit} onChange={setOpenings} />
+            <InitialStock warehouses={warehouses} rows={openings} unit={unit} onChange={(openings) => set({ openings })} />
           )}
         </div>
         <div className="sm:col-span-2">
@@ -347,19 +350,19 @@ export function ProductForm({
             amountLabel={t("alertQuantity")}
             warehouses={warehouses}
             rows={alerts}
-            onChange={setAlerts}
+            onChange={(alerts) => set({ alerts })}
             name="alerts"
           />
         </div>
-        <SwitchField label={t("featuredProduct")} checked={featured} onChange={setFeatured} name="featured" />
-        <SwitchField label={t("hasCommission")} checked={hasCommission} onChange={setHasCommission} name="hasCommission" />
+        <SwitchField label={t("featuredProduct")} checked={featured} onChange={(featured) => set({ featured })} name="featured" />
+        <SwitchField label={t("hasCommission")} checked={hasCommission} onChange={(hasCommission) => set({ hasCommission })} name="hasCommission" />
         {hasCommission ? (
           <>
             <Field label={t("commissionType")}>
               <select
                 name="commissionType"
                 value={commissionType}
-                onChange={(event) => setCommissionType(event.target.value as "percent" | "fixed")}
+                onChange={(event) => set({ commissionType: event.target.value as "percent" | "fixed" })}
                 className={fieldClass}
               >
                 <option value="percent">{t("percentage")}</option>
@@ -396,7 +399,7 @@ export function ProductForm({
           onAdd={addFiles}
           onRemove={removeSlot}
           onMove={moveSlot}
-          onDragKey={setDragKey}
+          onDragKey={(dragKey) => set({ dragKey })}
           onDrop={dropOn}
         />
       </aside>
@@ -532,8 +535,10 @@ function NameChoice({
   required?: boolean;
 }) {
   const { t } = useAppearance();
-  const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState("");
+  const [{ open, draft }, set] = usePageStore(() => ({
+    open: false,
+    draft: "",
+  }));
   const choices = value && !options.includes(value) ? [value, ...options] : options;
 
   return (
@@ -554,7 +559,7 @@ function NameChoice({
         <button
           type="button"
           aria-label={`Add ${label.toLowerCase()}`}
-          onClick={() => setOpen((current) => !current)}
+          onClick={() => set(({ open: current }) => ({ open: !current }))}
           className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-zinc-500 hover:bg-zinc-100 hover:text-[var(--theme)]"
         >
           <Plus className="size-5" />
@@ -564,7 +569,7 @@ function NameChoice({
         <div className="mt-2 flex gap-2">
           <input
             value={draft}
-            onChange={(event) => setDraft(event.target.value)}
+            onChange={(event) => set({ draft: event.target.value })}
             placeholder={t("nameForLabel").replace("{label}", label)}
             className={fieldClass}
           />
@@ -575,8 +580,7 @@ function NameChoice({
               const next = draft.trim();
               if (!next) return;
               onCreate(next);
-              setDraft("");
-              setOpen(false);
+              set({ draft: "", open: false });
             }}
           >
             {t("save")}
@@ -689,26 +693,26 @@ function WarehouseLines({
   name: string;
 }) {
   const { t } = useAppearance();
-  const [warehouseId, setWarehouseId] = useState("");
-  const [amount, setAmount] = useState("");
-  const [lineError, setLineError] = useState<string | null>(null);
+  const [{ warehouseId, amount, lineError }, set] = usePageStore(() => ({
+    warehouseId: "",
+    amount: "",
+    lineError: null as string | null,
+  }));
   const used = new Set(rows.map((row) => row.warehouseId));
   const remaining = warehouses.filter((warehouse) => !used.has(warehouse.id));
 
   function add() {
     if (!warehouseId) {
-      setLineError(t("chooseWarehouseRequired"));
+      set({ lineError: t("chooseWarehouseRequired") });
       return;
     }
     const qty = Number(amount);
     if (amount.trim() === "" || !Number.isFinite(qty) || qty < 0) {
-      setLineError(t("enterZeroOrGreater"));
+      set({ lineError: t("enterZeroOrGreater") });
       return;
     }
     onChange([...rows, { warehouseId, qty: String(qty) }]);
-    setWarehouseId("");
-    setAmount("");
-    setLineError(null);
+    set({ warehouseId: "", amount: "", lineError: null });
   }
 
   return (
@@ -718,7 +722,7 @@ function WarehouseLines({
       <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end">
         <label className="min-w-0 flex-1 text-sm text-zinc-500">
           {t("warehouse")}
-          <select value={warehouseId} onChange={(event) => setWarehouseId(event.target.value)} className={`${fieldClass} mt-1`}>
+          <select value={warehouseId} onChange={(event) => set({ warehouseId: event.target.value })} className={`${fieldClass} mt-1`}>
             <option value="">{t("chooseWarehouseShort")}</option>
             {remaining.map((warehouse) => (
               <option key={warehouse.id} value={warehouse.id}>
@@ -729,7 +733,7 @@ function WarehouseLines({
         </label>
         <label className="w-full text-sm text-zinc-500 sm:w-36">
           {amountLabel}
-          <input value={amount} onChange={(event) => setAmount(event.target.value)} type="number" min="0" step="0.01" className={`${fieldClass} mt-1`} />
+          <input value={amount} onChange={(event) => set({ amount: event.target.value })} type="number" min="0" step="0.01" className={`${fieldClass} mt-1`} />
         </label>
         <button type="button" aria-label={`Add ${label.toLowerCase()}`} onClick={add} className="flex h-11 w-11 shrink-0 items-center justify-center self-end rounded-xl text-zinc-500 hover:bg-zinc-100 hover:text-[var(--theme)]">
           <Plus className="size-5" />

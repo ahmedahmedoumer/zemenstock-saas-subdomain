@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, Suspense, useEffect, useState } from "react";
+import { FormEvent, Suspense, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAppearance } from "@/lib/appearance";
 import { authClient } from "@/lib/auth-client";
@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { BrandMark } from "@/components/brand-mark";
 import { LanguageToggle } from "@/components/language-toggle";
 import { Eye, EyeOff } from "lucide-react";
+import { usePageStore } from "@/lib/use-page-store";
 
 function safeNext(value: string | null) {
   if (!value || !value.startsWith("/") || value.startsWith("//") || value.startsWith("/login")) {
@@ -40,11 +41,13 @@ function LoginForm() {
   const searchParams = useSearchParams();
   const next = safeNext(searchParams.get("next"));
   const { data: session, isPending: sessionPending } = authClient.useSession();
-  const [error, setError] = useState<string | null>(() => (searchParams.get("off") ? t("accountIsDisabled") : null));
-  const [pending, setPending] = useState(false);
-  const [visible, setVisible] = useState(false);
-  const [hostStock, setHostStock] = useState<string | null>(null);
-  const [checkedHost, setCheckedHost] = useState(false);
+  const [{ error, pending, visible, hostStock, checkedHost }, set] = usePageStore(() => ({
+    error: (searchParams.get("off") ? t("accountIsDisabled") : null) as string | null,
+    pending: false,
+    visible: false,
+    hostStock: null as string | null,
+    checkedHost: false,
+  }));
   const showSeededAccount = process.env.NODE_ENV === "development" && hostStock === defaultTenantSlug();
   const presetEmail = searchParams.get("email") || (showSeededAccount ? seededEmail : undefined);
   const originalStock = stockOrigin(defaultTenantSlug());
@@ -52,10 +55,9 @@ function LoginForm() {
 
   useEffect(() => {
     const fromHost = slugFromHost(window.location.host, stockRootDomain());
-    setHostStock(fromHost);
-    setCheckedHost(true);
+    set({ hostStock: fromHost, checkedHost: true });
     if (!fromHost) window.location.replace("/login");
-  }, []);
+  }, [set]);
 
   useEffect(() => {
     if (sessionPending || !session || !hostStock) return;
@@ -74,13 +76,11 @@ function LoginForm() {
       return;
     }
     const password = String(form.get("password") ?? "");
-    setPending(true);
-    setError(null);
+    set({ pending: true, error: null });
 
     const result = await authClient.signIn.email({ email, password });
     if (result.error) {
-      setError(signInMessage(t, result.error, showSeededAccount));
-      setPending(false);
+      set({ error: signInMessage(t, result.error, showSeededAccount), pending: false });
       return;
     }
 
@@ -121,7 +121,7 @@ function LoginForm() {
               <button
                 type="button"
                 aria-label={t(visible ? "hidePassword" : "showPassword")}
-                onClick={() => setVisible(!visible)}
+                onClick={() => set({ visible: !visible })}
                 className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
               >
                 {visible ? <EyeOff className="size-4" /> : <Eye className="size-4" />}

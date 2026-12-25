@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
 import { BankPaymentFields } from "@/components/bank-payment-fields";
@@ -30,6 +30,7 @@ import { Switch } from "@/components/ui/switch";
 import { AccountHistory } from "@/components/account-history";
 import { confirmAction } from "@/components/confirm-dialog";
 import { errorText, queryKeys, useBanks, useInvalidate, usePeople, usePermissionGroups, useWarehouses } from "@/lib/queries";
+import { usePageStore } from "@/lib/use-page-store";
 
 function roleFromParams(value: string | null): PersonRole {
   if (value === "customer" || value === "user" || value === "supplier") return value;
@@ -40,6 +41,8 @@ function roleFromParams(value: string | null): PersonRole {
 function mayManagePeople(access: ReturnType<typeof useAccess>, role: PersonRole, action: "create" | "edit" | "delete") {
   return access.can("people", action) && (role !== "user" || access.can("user-role", action));
 }
+
+const emptyFilter = { name: "", phone: "", email: "" };
 
 export function PeopleView() {
   const access = useAccess();
@@ -62,19 +65,24 @@ export function PeopleView() {
   const people = peopleQuery.data ?? [];
   const warehouses = warehousesQuery.data ?? [];
   const banks = banksQuery.data ?? [];
-  const [open, setOpen] = useState(false);
-  const [editing, setEditing] = useState<Person | null>(null);
-  const [telegramUsername, setTelegramUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [filterOpen, setFilterOpen] = useState(false);
-  const emptyFilter = { name: "", phone: "", email: "" };
-  const [draft, setDraft] = useState(emptyFilter);
-  const [applied, setApplied] = useState(emptyFilter);
-  const [importOpen, setImportOpen] = useState(false);
-  const [importing, setImporting] = useState(false);
-  const [importResult, setImportResult] = useState<ImportResult | null>(null);
-  const [payer, setPayer] = useState<{ person: Person; mode: "due" | "return" } | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [
+    { open, editing, telegramUsername, password, filterOpen, draft, applied, importOpen, importing, importResult, payer, actionError, switching },
+    set,
+  ] = usePageStore(() => ({
+    open: false,
+    editing: null as Person | null,
+    telegramUsername: "",
+    password: "",
+    filterOpen: false,
+    draft: emptyFilter,
+    applied: emptyFilter,
+    importOpen: false,
+    importing: false,
+    importResult: null as ImportResult | null,
+    payer: null as { person: Person; mode: "due" | "return" } | null,
+    actionError: null as string | null,
+    switching: null as string | null,
+  }));
   const error = actionError ?? errorText(peopleQuery.error, t("couldNotLoadPeople"));
 
   useEffect(() => {
@@ -82,34 +90,29 @@ export function PeopleView() {
     router.replace(`/people?role=supplier`);
   }, [roleParam, router]);
 
+  const mayCreate = can("create");
   useEffect(() => {
-    setEditing(null);
-    setTelegramUsername("");
-    setPassword("");
-    setActionError(null);
-    setOpen(actionParam === "create" && mayManagePeople(access, role, "create"));
-  }, [roleParam, actionParam]);
+    set({
+      editing: null,
+      telegramUsername: "",
+      password: "",
+      actionError: null,
+      open: actionParam === "create" && mayCreate,
+    });
+  }, [roleParam, actionParam, mayCreate, set]);
 
   function load() {
-    setActionError(null);
+    set({ actionError: null });
     void refresh();
   }
 
   function openCreate() {
-    setEditing(null);
-    setTelegramUsername("");
-    setPassword("");
-    setActionError(null);
-    setOpen(true);
+    set({ editing: null, telegramUsername: "", password: "", actionError: null, open: true });
   }
 
   function openEdit(person: Person) {
     if (person.owner) return;
-    setEditing(person);
-    setTelegramUsername(person.telegramUsername ?? "");
-    setPassword("");
-    setActionError(null);
-    setOpen(true);
+    set({ editing: person, telegramUsername: person.telegramUsername ?? "", password: "", actionError: null, open: true });
   }
 
   async function onSave(event: FormEvent<HTMLFormElement>) {
@@ -123,28 +126,28 @@ export function PeopleView() {
     const nextPassword = password.trim();
     const nextTelegram = telegramUsername.trim() || null;
     if (!name) {
-      setActionError(t("nameRequired"));
+      set({ actionError: t("nameRequired") });
       return;
     }
     if (role === "user") {
       if (!email) {
-        setActionError(t("emailRequiredForUser"));
+        set({ actionError: t("emailRequiredForUser") });
         return;
       }
       if (!permissionGroupId) {
-        setActionError(t("choosePermissionGroupError"));
+        set({ actionError: t("choosePermissionGroupError") });
         return;
       }
       if (!editing && !nextPassword) {
-        setActionError(t("passwordRequiredError"));
+        set({ actionError: t("passwordRequiredError") });
         return;
       }
       if (nextPassword && nextPassword.length < 8) {
-        setActionError(t("passwordMinLength"));
+        set({ actionError: t("passwordMinLength") });
         return;
       }
       if (!allWarehouses && warehouseIds.length === 0) {
-        setActionError(t("assignAtLeastOneWarehouse"));
+        set({ actionError: t("assignAtLeastOneWarehouse") });
         return;
       }
     }
@@ -162,14 +165,10 @@ export function PeopleView() {
       };
       if (editing) await updatePerson(editing.id, body);
       else await createPerson({ role, ...body });
-      event.currentTarget.reset();
-      setEditing(null);
-      setTelegramUsername("");
-      setPassword("");
-      setOpen(false);
+      set({ editing: null, telegramUsername: "", password: "", open: false });
       load();
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : t("somethingWrong"));
+      set({ actionError: cause instanceof Error ? cause.message : t("somethingWrong") });
     }
   }
 
@@ -179,11 +178,10 @@ export function PeopleView() {
       await deletePerson(person.id);
       await refresh();
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : t("somethingWrong"));
+      set({ actionError: cause instanceof Error ? cause.message : t("somethingWrong") });
     }
   }
 
-  const [switching, setSwitching] = useState<string | null>(null);
 
   async function onToggle(person: Person) {
     const active = person.active === false;
@@ -192,15 +190,14 @@ export function PeopleView() {
       confirmLabel: t(active ? "enableAccountConfirm" : "disableAccountConfirm"),
     });
     if (!sure) return;
-    setSwitching(person.id);
-    setActionError(null);
+    set({ switching: person.id, actionError: null });
     try {
       await setPersonActive(person.id, active);
       await Promise.all([refresh(), client.invalidateQueries({ queryKey: ["audit-logs"] })]);
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : t("somethingWrong"));
+      set({ actionError: cause instanceof Error ? cause.message : t("somethingWrong") });
     } finally {
-      setSwitching(null);
+      set({ switching: null });
     }
   }
 
@@ -222,7 +219,7 @@ export function PeopleView() {
             tone="purpleSolid"
             onClick={() => {
               if (open && !editing) {
-                setOpen(false);
+                set({ open: false });
                 return;
               }
               openCreate();
@@ -236,27 +233,25 @@ export function PeopleView() {
       <FilterDrawer
         open={filterOpen}
         title={t("filterTopic").replace("{topic}", label.toLowerCase())}
-        onClose={() => setFilterOpen(false)}
+        onClose={() => set({ filterOpen: false })}
         onFilter={() => {
-          setApplied(draft);
-          setFilterOpen(false);
+          set({ applied: draft, filterOpen: false });
         }}
         onReset={() => {
-          setDraft(emptyFilter);
-          setApplied(emptyFilter);
+          set({ draft: emptyFilter, applied: emptyFilter });
         }}
       >
         <label className="block text-sm text-zinc-500">
           {t("name")}
-          <input value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} className={drawerFieldClass} />
+          <input value={draft.name} onChange={(event) => set({ draft: { ...draft, name: event.target.value } })} className={drawerFieldClass} />
         </label>
         <label className="block text-sm text-zinc-500">
           {t("phone")}
-          <input value={draft.phone} onChange={(event) => setDraft({ ...draft, phone: event.target.value })} className={drawerFieldClass} />
+          <input value={draft.phone} onChange={(event) => set({ draft: { ...draft, phone: event.target.value } })} className={drawerFieldClass} />
         </label>
         <label className="block text-sm text-zinc-500">
           {t("email")}
-          <input value={draft.email} onChange={(event) => setDraft({ ...draft, email: event.target.value })} className={drawerFieldClass} />
+          <input value={draft.email} onChange={(event) => set({ draft: { ...draft, email: event.target.value } })} className={drawerFieldClass} />
         </label>
       </FilterDrawer>
       {open ? (
@@ -298,7 +293,7 @@ export function PeopleView() {
                   required={!editing}
                   minLength={editing ? undefined : 8}
                   value={password}
-                  onChange={(event) => setPassword(event.target.value)}
+                  onChange={(event) => set({ password: event.target.value })}
                   placeholder={editing ? t("passwordOptionalHint") : t("passwordRequiredHint")}
                   className={`${fieldClass} mt-1 w-full`}
                 />
@@ -308,7 +303,7 @@ export function PeopleView() {
                 <input
                   name="telegramUsername"
                   value={telegramUsername}
-                  onChange={(event) => setTelegramUsername(event.target.value)}
+                  onChange={(event) => set({ telegramUsername: event.target.value })}
                   placeholder="@username"
                   className={`${fieldClass} mt-1 w-full`}
                 />
@@ -359,8 +354,7 @@ export function PeopleView() {
             <button
               type="button"
               onClick={() => {
-                setOpen(false);
-                setEditing(null);
+                set({ open: false, editing: null });
               }}
               className="h-10 px-3 text-sm text-zinc-500"
             >
@@ -462,12 +456,12 @@ export function PeopleView() {
             cell: (person) => (
               <span className="inline-flex items-center gap-2">
                 {role !== "user" && person.due > 0 && access.can("people", "edit") ? (
-                  <ToolbarButton tone="blue" onClick={() => setPayer({ person, mode: "due" })}>
+                  <ToolbarButton tone="blue" onClick={() => set({ payer: { person, mode: "due" } })}>
                     {t("payAllDue")}
                   </ToolbarButton>
                 ) : null}
                 {role !== "user" && (person.returnDue ?? 0) > 0 && access.can("people", "edit") ? (
-                  <ToolbarButton tone="green" onClick={() => setPayer({ person, mode: "return" })}>
+                  <ToolbarButton tone="green" onClick={() => set({ payer: { person, mode: "return" } })}>
                     {t("payAllReturnDue")}
                   </ToolbarButton>
                 ) : null}
@@ -487,7 +481,7 @@ export function PeopleView() {
         ]}
         toolbar={(filtered) => (
           <>
-            <ToolbarButton tone="blue" onClick={() => setFilterOpen(true)}>
+            <ToolbarButton tone="blue" onClick={() => set({ filterOpen: true })}>
               <FilterIcon /> {t("filter")}
             </ToolbarButton>
             {role !== "user" && access.can("people", "create") ? (
@@ -531,8 +525,7 @@ export function PeopleView() {
                 <ToolbarButton
                   tone="blueSolid"
                   onClick={() => {
-                    setImportResult(null);
-                    setImportOpen(true);
+                    set({ importResult: null, importOpen: true });
                   }}
                 >
                   {t("importRole").replace("{role}", label.toLowerCase())}
@@ -556,19 +549,16 @@ export function PeopleView() {
           sampleCsv={"name,phone,email\nSample person,0911000000,sample@example.com\n"}
           pending={importing}
           result={importResult}
-          onClose={() => setImportOpen(false)}
+          onClose={() => set({ importOpen: false })}
           onImport={(file) => {
-            setImporting(true);
-            setActionError(null);
+            set({ importing: true, actionError: null });
             importPeople(role, file)
               .then((result) => {
-                setImportResult(result);
-                setImporting(false);
+                set({ importResult: result, importing: false });
                 load();
               })
               .catch((cause: unknown) => {
-                setActionError(cause instanceof Error ? cause.message : t("couldNotImport"));
-                setImporting(false);
+                set({ actionError: cause instanceof Error ? cause.message : t("couldNotImport"), importing: false });
               });
           }}
         />
@@ -578,9 +568,9 @@ export function PeopleView() {
           person={payer.person}
           mode={payer.mode}
           banks={banks}
-          onClose={() => setPayer(null)}
+          onClose={() => set({ payer: null })}
           onPaid={() => {
-            setPayer(null);
+            set({ payer: null });
             load();
           }}
         />
@@ -604,30 +594,30 @@ function PayDueDialog({
 }) {
   const { t } = useAppearance();
   const due = mode === "return" ? person.returnDue ?? 0 : person.due;
-  const [amount, setAmount] = useState(due);
-  const [method, setMethod] = useState<PaymentMethod>("cash");
-  const [bankId, setBankId] = useState(banks[0]?.id ?? "");
-  const [payslip, setPayslip] = useState<File | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
+  const [{ amount, method, bankId, payslip, error, pending }, set] = usePageStore(() => ({
+    amount: due,
+    method: "cash" as PaymentMethod,
+    bankId: banks[0]?.id ?? "",
+    payslip: null as File | null,
+    error: null as string | null,
+    pending: false,
+  }));
   const remaining = Math.max(0, Math.round((due - (Number.isFinite(amount) ? amount : 0)) * 100) / 100);
   const title = mode === "return" ? t("payAllReturnDueTitle") : t("payAllDue");
 
   async function save() {
     if (!Number.isFinite(amount) || amount <= 0 || amount - due > 0.001) {
-      setError(t("invalidPaymentAmount"));
+      set({ error: t("invalidPaymentAmount") });
       return;
     }
-    setPending(true);
-    setError(null);
+    set({ pending: true, error: null });
     try {
       const body = await withPayslip(method, payslip, { amount, paymentMethod: method, bankId: method === "bank" ? bankId : null });
       if (mode === "return") await payReturnDue(person.id, body);
       else await payDue(person.id, body);
       onPaid();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t("couldNotRecordPayment"));
-      setPending(false);
+      set({ error: cause instanceof Error ? cause.message : t("couldNotRecordPayment"), pending: false });
     }
   }
 
@@ -646,7 +636,7 @@ function PayDueDialog({
               step="0.01"
               max={due}
               value={amount}
-              onChange={(event) => setAmount(Number(event.target.value))}
+              onChange={(event) => set({ amount: Number(event.target.value) })}
               className="mt-1 h-10 w-full rounded-md border border-[#e6e6e6] px-3 text-[#222]"
             />
           </label>
@@ -655,12 +645,12 @@ function PayDueDialog({
           </p>
           <label className="block text-[#222]">
             {t("method")}
-            <select value={method} onChange={(event) => setMethod(event.target.value as PaymentMethod)} className="mt-1 h-10 w-full rounded-md border border-[#e6e6e6] px-3">
+            <select value={method} onChange={(event) => set({ method: event.target.value as PaymentMethod })} className="mt-1 h-10 w-full rounded-md border border-[#e6e6e6] px-3">
               <option value="cash">{t("cash")}</option>
               <option value="bank">{t("bank")}</option>
             </select>
           </label>
-          {method === "bank" ? <BankPaymentFields banks={banks} bankId={bankId} onBankId={setBankId} onFile={setPayslip} /> : null}
+          {method === "bank" ? <BankPaymentFields banks={banks} bankId={bankId} onBankId={(bankId) => set({ bankId })} onFile={(payslip) => set({ payslip })} /> : null}
           <div className="flex gap-2">
             <ToolbarButton tone="purpleSolid" disabled={pending} onClick={save}>
               {pending ? t("saving") : title}

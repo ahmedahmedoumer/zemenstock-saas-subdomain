@@ -1,10 +1,11 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect } from "react";
 import { getStoreSettings, saveStoreSettings } from "@/lib/api";
 import { useAccess } from "@/lib/access";
 import { useAppearance } from "@/lib/appearance";
 import { useWarehouses } from "@/lib/queries";
+import { usePageStore } from "@/lib/use-page-store";
 
 const fieldClass = "mt-1 h-10 w-full rounded-md border border-[#e6e6e6] bg-white px-3 text-sm text-[#222] outline-none focus:border-[#b9cdfb]";
 
@@ -12,31 +13,35 @@ export function StoreManageView() {
   const access = useAccess();
   const { t } = useAppearance();
   const warehouses = useWarehouses();
-  const [storeName, setStoreName] = useState("");
-  const [currency, setCurrency] = useState("ETB");
-  const [currencySymbol, setCurrencySymbol] = useState("Br");
-  const [supportEmail, setSupportEmail] = useState("");
-  const [taxPercent, setTaxPercent] = useState("0");
-  const [warehouseId, setWarehouseId] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
+  const [{ storeName, currency, currencySymbol, supportEmail, taxPercent, warehouseId, error, saved }, set] = usePageStore(() => ({
+    storeName: "",
+    currency: "ETB",
+    currencySymbol: "Br",
+    supportEmail: "",
+    taxPercent: "0",
+    warehouseId: "",
+    error: null as string | null,
+    saved: false,
+  }));
 
   useEffect(() => {
     getStoreSettings()
       .then((settings) => {
-        setStoreName(settings.storeName);
-        setCurrency(settings.currency);
-        setCurrencySymbol(settings.currencySymbol);
-        setSupportEmail(settings.supportEmail ?? "");
-        setTaxPercent(String(settings.taxPercent));
-        setWarehouseId(settings.warehouse?.id ?? "");
+        set({
+          storeName: settings.storeName,
+          currency: settings.currency,
+          currencySymbol: settings.currencySymbol,
+          supportEmail: settings.supportEmail ?? "",
+          taxPercent: String(settings.taxPercent),
+          warehouseId: settings.warehouse?.id ?? "",
+        });
       })
-      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : t("couldNotLoadStore")));
-  }, [t]);
+      .catch((cause: unknown) => set({ error: cause instanceof Error ? cause.message : t("couldNotLoadStore") }));
+  }, [t, set]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setSaved(false);
+    set({ saved: false });
     try {
       const settings = await saveStoreSettings({
         storeName,
@@ -46,11 +51,9 @@ export function StoreManageView() {
         taxPercent: Number(taxPercent) || 0,
         onlineWarehouseId: warehouseId || null,
       });
-      setWarehouseId(settings.warehouse?.id ?? "");
-      setError(null);
-      setSaved(true);
+      set({ warehouseId: settings.warehouse?.id ?? "", error: null, saved: true });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t("couldNotSaveStore"));
+      set({ error: cause instanceof Error ? cause.message : t("couldNotSaveStore") });
     }
   }
 
@@ -62,29 +65,29 @@ export function StoreManageView() {
       {saved ? <p className="text-sm text-emerald-600">{t("savedDot")}</p> : null}
       <label className="block text-sm text-zinc-500">
         {t("storeName")}
-        <input value={storeName} onChange={(event) => setStoreName(event.target.value)} required className={fieldClass} />
+        <input value={storeName} onChange={(event) => set({ storeName: event.target.value })} required className={fieldClass} />
       </label>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block text-sm text-zinc-500">
           {t("currency")}
-          <input value={currency} onChange={(event) => setCurrency(event.target.value)} required className={fieldClass} />
+          <input value={currency} onChange={(event) => set({ currency: event.target.value })} required className={fieldClass} />
         </label>
         <label className="block text-sm text-zinc-500">
           {t("symbol")}
-          <input value={currencySymbol} onChange={(event) => setCurrencySymbol(event.target.value)} required className={fieldClass} />
+          <input value={currencySymbol} onChange={(event) => set({ currencySymbol: event.target.value })} required className={fieldClass} />
         </label>
       </div>
       <label className="block text-sm text-zinc-500">
         {t("supportEmail")}
-        <input type="email" value={supportEmail} onChange={(event) => setSupportEmail(event.target.value)} className={fieldClass} />
+        <input type="email" value={supportEmail} onChange={(event) => set({ supportEmail: event.target.value })} className={fieldClass} />
       </label>
       <label className="block text-sm text-zinc-500">
         {t("taxPercent")}
-        <input type="number" min="0" max="100" step="0.01" value={taxPercent} onChange={(event) => setTaxPercent(event.target.value)} className={fieldClass} />
+        <input type="number" min="0" max="100" step="0.01" value={taxPercent} onChange={(event) => set({ taxPercent: event.target.value })} className={fieldClass} />
       </label>
       <label className="block text-sm text-zinc-500">
         {t("onlineWarehouse")}
-        <select value={warehouseId} onChange={(event) => setWarehouseId(event.target.value)} className={fieldClass}>
+        <select value={warehouseId} onChange={(event) => set({ warehouseId: event.target.value })} className={fieldClass}>
           <option value="">{t("automaticWarehouse")}</option>
           {(warehouses.data ?? []).map((warehouse) => (
             <option key={warehouse.id} value={warehouse.id}>

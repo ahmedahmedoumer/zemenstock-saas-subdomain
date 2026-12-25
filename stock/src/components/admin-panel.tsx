@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { FormEvent, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { FormEvent, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { authClient } from "@/lib/auth-client";
 import { allPackageModules, packageModules } from "@/lib/package-modules";
 import { slugError, slugifyStockName, stockOrigin } from "@/lib/tenant";
@@ -9,6 +9,7 @@ import { RemindersView } from "@/components/admin-reminders";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { needsReminder } from "@/lib/reminder-message";
+import { usePageStore } from "@/lib/use-page-store";
 
 type Cycle = "monthly" | "yearly";
 type BillingStatus = "trial" | "due" | "paid";
@@ -146,58 +147,57 @@ function StatusPill({ tone, children }: { tone: "good" | "warn" | "bad" | "neutr
 export function AdminPanel() {
   const { data: session, isPending } = authClient.useSession();
   const userId = session?.user?.id;
-  const [desk, setDesk] = useState<DeskData | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [signingIn, setSigningIn] = useState(false);
-  const [signInError, setSignInError] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>("dashboard");
+  const [{ desk, loadError, signingIn, signInError, tab }, set] = usePageStore(() => ({
+    desk: null as DeskData | null,
+    loadError: null as string | null,
+    signingIn: false,
+    signInError: null as string | null,
+    tab: "dashboard" as Tab,
+  }));
 
   useEffect(() => {
     if (isPending || !userId) {
-      setDesk(null);
+      set({ desk: null });
       return;
     }
     let cancelled = false;
-    setLoadError(null);
+    set({ loadError: null });
     fetch("/api/admin/overview")
       .then(async (response) => {
         const body = (await response.json().catch(() => ({}))) as { message?: string } & Partial<DeskData>;
         if (cancelled) return;
         if (response.status === 403) {
-          setLoadError(body.message || "That account cannot manage clients.");
+          set({ loadError: body.message || "That account cannot manage clients." });
           await authClient.signOut();
           return;
         }
         if (!response.ok) {
-          setLoadError(body.message || "Could not load the admin desk.");
-          setDesk({ clients: [], packages: [], payments: [] });
+          set({ loadError: body.message || "Could not load the admin desk.", desk: { clients: [], packages: [], payments: [] } });
           return;
         }
-        setDesk({ clients: body.clients ?? [], packages: body.packages ?? [], payments: body.payments ?? [] });
+        set({ desk: { clients: body.clients ?? [], packages: body.packages ?? [], payments: body.payments ?? [] } });
       })
       .catch(() => {
-        if (!cancelled) setLoadError("Cannot reach the server. The connection failed.");
+        if (!cancelled) set({ loadError: "Cannot reach the server. The connection failed." });
       });
     return () => {
       cancelled = true;
     };
-  }, [isPending, userId]);
+  }, [isPending, userId, set]);
 
   async function onSignIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    setSigningIn(true);
-    setSignInError(null);
+    set({ signingIn: true, signInError: null });
     const result = await authClient.signIn.email({
       email: String(form.get("email") ?? "").trim(),
       password: String(form.get("password") ?? ""),
     });
     if (result.error) {
-      setSignInError(result.error.message || "Could not sign in.");
-      setSigningIn(false);
+      set({ signInError: result.error.message || "Could not sign in.", signingIn: false });
       return;
     }
-    setSigningIn(false);
+    set({ signingIn: false });
   }
 
   if (isPending || (session?.user && desk === null && !loadError)) {
@@ -281,7 +281,7 @@ export function AdminPanel() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setTab(item.id)}
+                onClick={() => set({ tab: item.id })}
                 className={`flex items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm font-semibold transition-colors ${
                   active ? "text-white shadow-sm" : `${muted} hover:bg-[#f4f6fb] dark:hover:bg-white/5`
                 }`}
@@ -321,11 +321,11 @@ export function AdminPanel() {
         </header>
         <main className="min-h-0 flex-1 overflow-y-auto px-5 py-6">
           {loadError ? <p className="mb-4 rounded-xl bg-rose-500/10 px-3 py-2 text-sm text-rose-600 dark:text-rose-300">{loadError}</p> : null}
-          {tab === "dashboard" ? <DashboardView desk={desk} onOpen={setTab} /> : null}
-          {tab === "clients" ? <ClientsView desk={desk} onDesk={setDesk} /> : null}
+          {tab === "dashboard" ? <DashboardView desk={desk} onOpen={(tab) => set({ tab })} /> : null}
+          {tab === "clients" ? <ClientsView desk={desk} onDesk={(desk) => set({ desk })} /> : null}
           {tab === "reminders" ? <RemindersView clients={desk.clients} /> : null}
-          {tab === "packages" ? <PackagesView desk={desk} onDesk={setDesk} /> : null}
-          {tab === "payments" ? <PaymentsView desk={desk} onDesk={setDesk} /> : null}
+          {tab === "packages" ? <PackagesView desk={desk} onDesk={(desk) => set({ desk })} /> : null}
+          {tab === "payments" ? <PaymentsView desk={desk} onDesk={(desk) => set({ desk })} /> : null}
         </main>
       </div>
     </div>
@@ -405,9 +405,11 @@ function DashboardView({ desk, onOpen }: { desk: DeskData; onOpen: (tab: Tab) =>
 }
 
 function ClientsView({ desk, onDesk }: { desk: DeskData; onDesk: (desk: DeskData) => void }) {
-  const [query, setQuery] = useState("");
-  const [creating, setCreating] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [{ query, creating, notice }, set] = usePageStore(() => ({
+    query: "",
+    creating: false,
+    notice: null as string | null,
+  }));
   const shown = useMemo(() => {
     const needle = query.trim().toLowerCase();
     if (!needle) return desk.clients;
@@ -432,8 +434,8 @@ function ClientsView({ desk, onDesk }: { desk: DeskData; onDesk: (desk: DeskData
           <p className={`text-sm ${muted}`}>Each client selects a package when the stock is created.</p>
         </div>
         <div className="flex w-full flex-wrap gap-2 sm:w-auto">
-          <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search clients" className="h-9 w-full sm:w-56" aria-label="Search clients" />
-          <Button type="button" variant="brand" onClick={() => setCreating(true)}>
+          <Input value={query} onChange={(event) => set({ query: event.target.value })} placeholder="Search clients" className="h-9 w-full sm:w-56" aria-label="Search clients" />
+          <Button type="button" variant="brand" onClick={() => set({ creating: true })}>
             Create client
           </Button>
         </div>
@@ -464,11 +466,10 @@ function ClientsView({ desk, onDesk }: { desk: DeskData; onDesk: (desk: DeskData
       {creating ? (
         <CreateClientForm
           packages={desk.packages}
-          onCancel={() => setCreating(false)}
+          onCancel={() => set({ creating: false })}
           onCreated={(client) => {
             replaceClient(client, true);
-            setCreating(false);
-            setNotice(`Created ${addressLabel(client.url, client.slug)} on ${client.packageName}.`);
+            set({ creating: false, notice: `Created ${addressLabel(client.url, client.slug)} on ${client.packageName}.` });
           }}
         />
       ) : null}
@@ -506,13 +507,15 @@ function CreateClientForm({
   onCancel: () => void;
   onCreated: (client: ClientRow) => void;
 }) {
-  const [stockName, setStockName] = useState("");
-  const [packageId, setPackageId] = useState(packages[0]?.id ?? "");
-  const [cycle, setCycle] = useState<Cycle>("monthly");
-  const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
-  const [availability, setAvailability] = useState<{ available?: boolean | null; message?: string | null; slug?: string | null; url?: string | null } | null>(null);
-  const [checking, setChecking] = useState(false);
+  const [{ stockName, packageId, cycle, error, pending, availability, checking }, set] = usePageStore(() => ({
+    stockName: "",
+    packageId: packages[0]?.id ?? "",
+    cycle: "monthly" as Cycle,
+    error: null as string | null,
+    pending: false,
+    availability: null as { available?: boolean | null; message?: string | null; slug?: string | null; url?: string | null } | null,
+    checking: false,
+  }));
   const slug = slugifyStockName(stockName);
   const nameProblem = stockName.trim() ? (!slug ? "Use a business name with at least two letters or numbers." : slugError(slug)) : null;
   const selected = packages.find((item) => item.id === packageId) ?? null;
@@ -527,44 +530,42 @@ function CreateClientForm({
 
   useEffect(() => {
     if (!stockName.trim() || nameProblem || !slug) {
-      setAvailability(null);
-      setChecking(false);
+      set({ availability: null, checking: false });
       return;
     }
-    setAvailability(null);
+    set({ availability: null });
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      setChecking(true);
+      set({ checking: true });
       fetch(`/api/tenants/register?name=${encodeURIComponent(stockName)}`, { signal: controller.signal })
-        .then(async (response) => setAvailability((await response.json().catch(() => ({}))) as { available?: boolean | null; message?: string | null; slug?: string | null; url?: string | null }))
+        .then(async (response) => set({ availability: (await response.json().catch(() => ({}))) as { available?: boolean | null; message?: string | null; slug?: string | null; url?: string | null } }))
         .catch((reason: unknown) => {
           if (reason instanceof DOMException && reason.name === "AbortError") return;
-          setAvailability(null);
+          set({ availability: null });
         })
         .finally(() => {
-          if (!controller.signal.aborted) setChecking(false);
+          if (!controller.signal.aborted) set({ checking: false });
         });
     }, 350);
     return () => {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [stockName, slug, nameProblem]);
+  }, [stockName, slug, nameProblem, set]);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selected) {
-      setError("Create a package before adding a client.");
+      set({ error: "Create a package before adding a client." });
       return;
     }
     if (nameProblem || taken) {
-      setError(nameProblem || "This address already exists. Try another name.");
+      set({ error: nameProblem || "This address already exists. Try another name." });
       return;
     }
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
-    setPending(true);
-    setError(null);
+    set({ pending: true, error: null });
     let response: Response;
     try {
       response = await fetch("/api/admin/clients", {
@@ -581,19 +582,16 @@ function CreateClientForm({
         }),
       });
     } catch {
-      setError("Cannot reach the server. The connection failed.");
-      setPending(false);
+      set({ error: "Cannot reach the server. The connection failed.", pending: false });
       return;
     }
     const body = (await response.json().catch(() => ({}))) as { message?: string; client?: ClientRow };
     if (!response.ok || !body.client) {
-      setError(body.message || "Could not create the client.");
-      setPending(false);
+      set({ error: body.message || "Could not create the client.", pending: false });
       return;
     }
     onCreated(body.client);
-    setStockName("");
-    setPending(false);
+    set({ stockName: "", pending: false });
     formElement.reset();
   }
 
@@ -631,11 +629,11 @@ function CreateClientForm({
         <form onSubmit={onSubmit} className="grid gap-3 px-5 py-5 md:grid-cols-2">
       <label className="block text-sm text-zinc-600 dark:text-zinc-300">
         Business name
-        <Input name="stockName" required minLength={2} autoFocus value={stockName} onChange={(event) => setStockName(event.target.value)} className="mt-1.5 h-10" placeholder="Abebe Shop" />
+        <Input name="stockName" required minLength={2} autoFocus value={stockName} onChange={(event) => set({ stockName: event.target.value })} className="mt-1.5 h-10" placeholder="Abebe Shop" />
       </label>
       <label className="block text-sm text-zinc-600">
         Package
-        <select className={fieldClass()} value={packageId} onChange={(event) => setPackageId(event.target.value)} required disabled={packages.length === 0}>
+        <select className={fieldClass()} value={packageId} onChange={(event) => set({ packageId: event.target.value })} required disabled={packages.length === 0}>
           {packages.length === 0 ? <option value="">No packages yet</option> : null}
           {packages.map((item) => (
             <option key={item.id} value={item.id}>
@@ -665,7 +663,7 @@ function CreateClientForm({
         <div className="mt-1.5 flex flex-wrap gap-3">
           {(["monthly", "yearly"] as const).map((option) => (
             <label key={option} className={`flex items-center gap-2 rounded-xl px-3 py-2 text-sm ${soft}`}>
-              <input type="radio" name="cycle" value={option} checked={cycle === option} onChange={() => setCycle(option)} />
+              <input type="radio" name="cycle" value={option} checked={cycle === option} onChange={() => set({ cycle: option })} />
               {option === "monthly" ? "Monthly" : "Yearly"}
               {selected ? <span className="text-zinc-500">{formatMoney(option === "monthly" ? selected.monthlyPrice : selected.yearlyPrice)}</span> : null}
             </label>
@@ -727,14 +725,15 @@ function ClientLine({
   packages: PackageRow[];
   onChange: (client: ClientRow) => void;
 }) {
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [{ pending, error }, set] = usePageStore(() => ({
+    pending: false,
+    error: null as string | null,
+  }));
   const nextStatus = client.status === "active" ? "suspended" : "active";
   const chosen = packages.find((item) => item.id === client.packageId) ?? null;
 
   async function patch(body: Record<string, string | null>) {
-    setPending(true);
-    setError(null);
+    set({ pending: true, error: null });
     let response: Response;
     try {
       response = await fetch(`/api/admin/clients/${client.id}`, {
@@ -743,18 +742,16 @@ function ClientLine({
         body: JSON.stringify(body),
       });
     } catch {
-      setError("Cannot reach the server.");
-      setPending(false);
+      set({ error: "Cannot reach the server.", pending: false });
       return;
     }
     const payload = (await response.json().catch(() => ({}))) as { message?: string; client?: ClientRow };
     if (!response.ok || !payload.client) {
-      setError(payload.message || "Could not update the client.");
-      setPending(false);
+      set({ error: payload.message || "Could not update the client.", pending: false });
       return;
     }
     onChange(payload.client);
-    setPending(false);
+    set({ pending: false });
   }
 
   return (
@@ -838,8 +835,10 @@ function ClientLine({
 }
 
 function PackagesView({ desk, onDesk }: { desk: DeskData; onDesk: (desk: DeskData) => void }) {
-  const [creating, setCreating] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [{ creating, editingId }, set] = usePageStore(() => ({
+    creating: false,
+    editingId: null as string | null,
+  }));
   const formRef = useRef<HTMLDivElement>(null);
   const editing = desk.packages.find((item) => item.id === editingId) ?? null;
   const formOpen = creating || Boolean(editing);
@@ -863,8 +862,8 @@ function PackagesView({ desk, onDesk }: { desk: DeskData; onDesk: (desk: DeskDat
           type="button"
           variant="brand"
           onClick={() => {
-            setEditingId(null);
-            setCreating((open) => !open || Boolean(editing));
+            set({ editingId: null });
+            set(({ creating: open }) => ({ creating: !open || Boolean(editing) }));
           }}
         >
           {creating ? "Close" : "Create package"}
@@ -912,8 +911,7 @@ function PackagesView({ desk, onDesk }: { desk: DeskData; onDesk: (desk: DeskDat
                         variant="outline"
                         size="sm"
                         onClick={() => {
-                          setCreating(false);
-                          setEditingId(editingId === item.id ? null : item.id);
+                          set({ creating: false, editingId: editingId === item.id ? null : item.id });
                         }}
                       >
                         {editingId === item.id ? "Close" : "Edit"}
@@ -946,8 +944,7 @@ function PackagesView({ desk, onDesk }: { desk: DeskData; onDesk: (desk: DeskDat
                   return client?.packageId === saved.id ? { ...payment, packageName: saved.name } : payment;
                 }),
               });
-              setCreating(false);
-              setEditingId(null);
+              set({ creating: false, editingId: null });
             }}
           />
         </div>
@@ -957,19 +954,20 @@ function PackagesView({ desk, onDesk }: { desk: DeskData; onDesk: (desk: DeskDat
 }
 
 function PackageForm({ pack, onSaved }: { pack: PackageRow | null; onSaved: (saved: PackageRow) => void }) {
-  const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
-  const [modules, setModules] = useState<string[]>(pack?.modules ?? allPackageModules);
+  const [{ error, pending, modules }, set] = usePageStore(() => ({
+    error: null as string | null,
+    pending: false,
+    modules: (pack?.modules ?? allPackageModules) as string[],
+  }));
 
   function toggle(id: string) {
-    setModules((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
+    set(({ modules: current }) => ({ modules: current.includes(id) ? current.filter((item) => item !== id) : [...current, id] }));
   }
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    setPending(true);
-    setError(null);
+    set({ pending: true, error: null });
     let response: Response;
     try {
       response = await fetch(pack ? `/api/admin/packages/${pack.id}` : "/api/admin/packages", {
@@ -986,17 +984,15 @@ function PackageForm({ pack, onSaved }: { pack: PackageRow | null; onSaved: (sav
         }),
       });
     } catch {
-      setError("Cannot reach the server. The connection failed.");
-      setPending(false);
+      set({ error: "Cannot reach the server. The connection failed.", pending: false });
       return;
     }
     const body = (await response.json().catch(() => ({}))) as { message?: string; package?: PackageRow };
     if (!response.ok || !body.package) {
-      setError(body.message || (pack ? "Could not save the package." : "Could not create the package."));
-      setPending(false);
+      set({ error: body.message || (pack ? "Could not save the package." : "Could not create the package."), pending: false });
       return;
     }
-    setPending(false);
+    set({ pending: false });
     onSaved(body.package);
   }
 
@@ -1033,10 +1029,10 @@ function PackageForm({ pack, onSaved }: { pack: PackageRow | null; onSaved: (sav
             Modules <span className="text-zinc-400">· {modules.length} of {allPackageModules.length} on</span>
           </legend>
           <div className="flex gap-3 text-sm">
-            <button type="button" className="hover:underline" style={{ color: brandBlue }} onClick={() => setModules(allPackageModules)}>
+            <button type="button" className="hover:underline" style={{ color: brandBlue }} onClick={() => set({ modules: allPackageModules })}>
               Turn all on
             </button>
-            <button type="button" className={`${muted} hover:underline`} onClick={() => setModules([])}>
+            <button type="button" className={`${muted} hover:underline`} onClick={() => set({ modules: [] })}>
               Turn all off
             </button>
           </div>
@@ -1082,25 +1078,24 @@ function PackageForm({ pack, onSaved }: { pack: PackageRow | null; onSaved: (sav
 }
 
 function PaymentsView({ desk, onDesk }: { desk: DeskData; onDesk: (desk: DeskData) => void }) {
-  const [pendingId, setPendingId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [{ pendingId, error }, set] = usePageStore(() => ({
+    pendingId: null as string | null,
+    error: null as string | null,
+  }));
 
   async function markPaid(payment: PaymentRow) {
-    setPendingId(payment.id);
-    setError(null);
+    set({ pendingId: payment.id, error: null });
     let response: Response;
     try {
       response = await fetch(`/api/admin/payments/${payment.id}`, { method: "PATCH" });
     } catch {
-      setError("Cannot reach the server.");
-      setPendingId(null);
+      set({ error: "Cannot reach the server.", pendingId: null });
       return;
     }
     const body = (await response.json().catch(() => ({}))) as { message?: string; payment?: PaymentRow };
     const saved = body.payment;
     if (!response.ok || !saved) {
-      setError(body.message || "Could not record the payment.");
-      setPendingId(null);
+      set({ error: body.message || "Could not record the payment.", pendingId: null });
       return;
     }
     onDesk({
@@ -1110,7 +1105,7 @@ function PaymentsView({ desk, onDesk }: { desk: DeskData; onDesk: (desk: DeskDat
         client.id === saved.tenantId ? { ...client, billingStatus: "paid", amount: saved.amount, cycle: saved.cycle, expiresAt: saved.expiresAt } : client,
       ),
     });
-    setPendingId(null);
+    set({ pendingId: null });
   }
 
   return (

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 import { BankPaymentFields, PayslipLink } from "@/components/bank-payment-fields";
 import { Input } from "@/components/ui/input";
 import { DataTable, FileIcon, FilterIcon, ToolbarButton } from "@/components/data-table";
@@ -36,6 +36,7 @@ import {
   useSales,
   useTransactions,
 } from "@/lib/queries";
+import { usePageStore } from "@/lib/use-page-store";
 
 export function PaymentsView({ kind }: { kind: "purchase" | "sale" }) {
   const access = useAccess();
@@ -90,8 +91,10 @@ export function PaymentsView({ kind }: { kind: "purchase" | "sale" }) {
   );
   const people = peopleQuery.data ?? [];
   const banks = banksQuery.data ?? [];
-  const [open, setOpen] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [{ open, actionError }, set] = usePageStore(() => ({
+    open: false,
+    actionError: null as string | null,
+  }));
   const error =
     actionError ??
     errorText(salePaymentsQuery.error, t("couldNotLoadPayments")) ??
@@ -100,7 +103,7 @@ export function PaymentsView({ kind }: { kind: "purchase" | "sale" }) {
   const documents = (purchase ? purchases : sales).filter((document) => document.due > 0);
 
   function load() {
-    setActionError(null);
+    set({ actionError: null });
     void refresh();
   }
 
@@ -112,9 +115,9 @@ export function PaymentsView({ kind }: { kind: "purchase" | "sale" }) {
           purchase={purchase}
           documents={documents}
           banks={banks}
-          onCancel={() => setOpen(false)}
+          onCancel={() => set({ open: false })}
           onSaved={() => {
-            setOpen(false);
+            set({ open: false });
             load();
           }}
         />
@@ -195,7 +198,7 @@ export function PaymentsView({ kind }: { kind: "purchase" | "sale" }) {
         ]}
         toolbar={() =>
           access.can(moduleId, "edit") ? (
-            <ToolbarButton tone="purpleSolid" onClick={() => setOpen((value) => !value)}>
+            <ToolbarButton tone="purpleSolid" onClick={() => set(({ open: value }) => ({ open: !value }))}>
               {t("create")}
             </ToolbarButton>
           ) : null
@@ -253,39 +256,41 @@ function PaymentForm({
   onSaved: () => void;
 }) {
   const { t } = useAppearance();
-  const [documentId, setDocumentId] = useState(documents[0]?.id ?? "");
+  const [{ documentId }, set] = usePageStore(() => ({
+    documentId: documents[0]?.id ?? "",
+  }));
   const selected = documents.find((document) => document.id === documentId);
-  const [amount, setAmount] = useState(selected?.due ?? 0);
-  const [method, setMethod] = useState<PaymentMethod>("cash");
-  const [bankId, setBankId] = useState(banks[0]?.id ?? "");
-  const [payslip, setPayslip] = useState<File | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
+  const [{ amount, method, bankId, payslip, error, pending }, setPayment] = usePageStore(() => ({
+    amount: selected?.due ?? 0,
+    method: "cash" as PaymentMethod,
+    bankId: banks[0]?.id ?? "",
+    payslip: null as File | null,
+    error: null as string | null,
+    pending: false,
+  }));
 
   useEffect(() => {
     if (documents.some((document) => document.id === documentId)) return;
-    setDocumentId(documents[0]?.id ?? "");
-  }, [documents, documentId]);
+    set({ documentId: documents[0]?.id ?? "" });
+  }, [documents, documentId, set]);
 
   useEffect(() => {
-    if (selected) setAmount(selected.due);
-  }, [documentId, selected]);
+    if (selected) setPayment({ amount: selected.due });
+  }, [documentId, selected, setPayment]);
 
   async function save() {
     if (!selected) {
-      setError(t("chooseDocumentWithDue"));
+      setPayment({ error: t("chooseDocumentWithDue") });
       return;
     }
-    setPending(true);
-    setError(null);
+    setPayment({ pending: true, error: null });
     try {
       const body = await withPayslip(method, payslip, { amount, paymentMethod: method, bankId: method === "bank" ? bankId : null });
       if (purchase) await addPurchasePayment(selected.id, body);
       else await addSalePayment(selected.id, body);
       onSaved();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t("couldNotSavePayment"));
-      setPending(false);
+      setPayment({ error: cause instanceof Error ? cause.message : t("couldNotSavePayment"), pending: false });
     }
   }
 
@@ -298,7 +303,7 @@ function PaymentForm({
           {purchase ? t("purchases") : t("sales")}
           <select
             value={documentId}
-            onChange={(event) => setDocumentId(event.target.value)}
+            onChange={(event) => set({ documentId: event.target.value })}
             className="mt-1 h-10 w-full rounded-xl border border-zinc-200 px-3 text-zinc-800"
           >
             {documents.length === 0 ? <option value="">{t("nothingIsDue")}</option> : null}
@@ -317,20 +322,20 @@ function PaymentForm({
             step="0.01"
             max={selected?.due}
             value={amount}
-            onChange={(event) => setAmount(Number(event.target.value))}
+            onChange={(event) => setPayment({ amount: Number(event.target.value) })}
             className="mt-1 h-10 w-full rounded-xl border border-zinc-200 px-3"
           />
         </label>
         <label className="block text-sm text-zinc-500">
           {t("method")}
-          <select value={method} onChange={(event) => setMethod(event.target.value as PaymentMethod)} className="mt-1 h-10 w-full rounded-xl border border-zinc-200 px-3">
+          <select value={method} onChange={(event) => setPayment({ method: event.target.value as PaymentMethod })} className="mt-1 h-10 w-full rounded-xl border border-zinc-200 px-3">
             <option value="cash">{t("cash")}</option>
             <option value="bank">{t("bank")}</option>
           </select>
         </label>
         {method === "bank" ? (
           <div className="sm:col-span-2">
-            <BankPaymentFields banks={banks} bankId={bankId} onBankId={setBankId} onFile={setPayslip} />
+            <BankPaymentFields banks={banks} bankId={bankId} onBankId={(bankId) => setPayment({ bankId })} onFile={(payslip) => setPayment({ payslip })} />
           </div>
         ) : null}
       </div>
@@ -434,10 +439,12 @@ function PaymentDocumentList({
   people: Person[];
 }) {
   const { t } = useAppearance();
-  const [query, setQuery] = useState("");
-  const [filterOpen, setFilterOpen] = useState(false);
-  const [draft, setDraft] = useState(emptyListFilter);
-  const [applied, setApplied] = useState(emptyListFilter);
+  const [{ query, filterOpen, draft, applied }, set] = usePageStore(() => ({
+    query: "",
+    filterOpen: false,
+    draft: emptyListFilter,
+    applied: emptyListFilter,
+  }));
 
   const partyOptions = useMemo(() => {
     const names = new Map<string, string>();
@@ -504,7 +511,7 @@ function PaymentDocumentList({
             </span>
             <Input
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => set({ query: event.target.value })}
               placeholder={t("searchTopic").replace("{topic}", title.toLowerCase())}
               className="h-10 w-full pl-9 text-sm"
             />
@@ -514,8 +521,7 @@ function PaymentDocumentList({
           <ToolbarButton
             tone="blue"
             onClick={() => {
-              setDraft(applied);
-              setFilterOpen(true);
+              set({ draft: applied, filterOpen: true });
             }}
           >
             <FilterIcon /> {t("filter")}
@@ -531,14 +537,12 @@ function PaymentDocumentList({
       <FilterDrawer
         open={filterOpen}
         title={t("filterTopic").replace("{topic}", title.toLowerCase())}
-        onClose={() => setFilterOpen(false)}
+        onClose={() => set({ filterOpen: false })}
         onFilter={() => {
-          setApplied(draft);
-          setFilterOpen(false);
+          set({ applied: draft, filterOpen: false });
         }}
         onReset={() => {
-          setDraft(emptyListFilter);
-          setApplied(emptyListFilter);
+          set({ draft: emptyListFilter, applied: emptyListFilter });
         }}
       >
         <SearchSelect
@@ -548,11 +552,11 @@ function PaymentDocumentList({
             const allowed = new Set(
               documents.filter((document) => !partyId || document.partyId === partyId).map((document) => document.matchReference),
             );
-            setDraft({
+            set({ draft: {
               ...draft,
               partyId,
               reference: allowed.has(draft.reference) ? draft.reference : "",
-            });
+            } });
           }}
           options={partyOptions.map((person) => ({ value: person.id, label: person.name }))}
           placeholder={partyLabel}
@@ -564,7 +568,7 @@ function PaymentDocumentList({
           {t("paymentChoice")}
           <select
             value={draft.method}
-            onChange={(event) => setDraft({ ...draft, method: event.target.value as "" | PaymentMethod })}
+            onChange={(event) => set({ draft: { ...draft, method: event.target.value as "" | PaymentMethod } })}
             className={drawerFieldClass}
           >
             <option value="">{t("all")}</option>
@@ -576,7 +580,7 @@ function PaymentDocumentList({
           {referenceLabel}
           <select
             value={draft.reference}
-            onChange={(event) => setDraft({ ...draft, reference: event.target.value })}
+            onChange={(event) => set({ draft: { ...draft, reference: event.target.value } })}
             className={drawerFieldClass}
           >
             <option value="">{t("all")}</option>
@@ -591,7 +595,7 @@ function PaymentDocumentList({
           {t("paymentReference")}
           <input
             value={draft.paymentReference}
-            onChange={(event) => setDraft({ ...draft, paymentReference: event.target.value })}
+            onChange={(event) => set({ draft: { ...draft, paymentReference: event.target.value } })}
             className={drawerFieldClass}
           />
         </label>
@@ -703,9 +707,11 @@ function sourceLabel(t: (key: string) => string, source: PaymentLine["source"]) 
 
 function PaymentReport({ lines, people }: { lines: PaymentLine[]; people: Person[] }) {
   const { t } = useAppearance();
-  const [filterOpen, setFilterOpen] = useState(false);
-  const [draft, setDraft] = useState(emptyReportFilter);
-  const [applied, setApplied] = useState(emptyReportFilter);
+  const [{ filterOpen, draft, applied }, set] = usePageStore(() => ({
+    filterOpen: false,
+    draft: emptyReportFilter,
+    applied: emptyReportFilter,
+  }));
   const ordered = useMemo(() => [...lines].sort((left, right) => right.date.localeCompare(left.date)), [lines]);
   const partyOptions = useMemo(() => {
     const names = new Map<string, string>();
@@ -776,21 +782,19 @@ function PaymentReport({ lines, people }: { lines: PaymentLine[]; people: Person
       <FilterDrawer
         open={filterOpen}
         title={t("filterPaymentReport")}
-        onClose={() => setFilterOpen(false)}
+        onClose={() => set({ filterOpen: false })}
         onFilter={() => {
-          setApplied(draft);
-          setFilterOpen(false);
+          set({ applied: draft, filterOpen: false });
         }}
         onReset={() => {
-          setDraft(emptyReportFilter);
-          setApplied(emptyReportFilter);
+          set({ draft: emptyReportFilter, applied: emptyReportFilter });
         }}
       >
         <label className="block text-sm text-zinc-500">
           {t("type")}
           <select
             value={draft.source}
-            onChange={(event) => setDraft({ ...draft, source: event.target.value as ReportFilter["source"] })}
+            onChange={(event) => set({ draft: { ...draft, source: event.target.value as ReportFilter["source"] } })}
             className={drawerFieldClass}
           >
             <option value="">{t("all")}</option>
@@ -805,7 +809,7 @@ function PaymentReport({ lines, people }: { lines: PaymentLine[]; people: Person
           value={draft.partyId}
           onChange={(partyId) => {
             const allowed = new Set(ordered.filter((line) => !partyId || line.partyId === partyId).map((line) => line.matchReference));
-            setDraft({ ...draft, partyId, reference: allowed.has(draft.reference) ? draft.reference : "" });
+            set({ draft: { ...draft, partyId, reference: allowed.has(draft.reference) ? draft.reference : "" } });
           }}
           options={partyOptions.map((person) => ({ value: person.id, label: person.name }))}
           placeholder={t("customerOrSupplier")}
@@ -817,7 +821,7 @@ function PaymentReport({ lines, people }: { lines: PaymentLine[]; people: Person
           {t("paymentChoice")}
           <select
             value={draft.method}
-            onChange={(event) => setDraft({ ...draft, method: event.target.value as "" | PaymentMethod })}
+            onChange={(event) => set({ draft: { ...draft, method: event.target.value as "" | PaymentMethod } })}
             className={drawerFieldClass}
           >
             <option value="">{t("all")}</option>
@@ -827,7 +831,7 @@ function PaymentReport({ lines, people }: { lines: PaymentLine[]; people: Person
         </label>
         <label className="block text-sm text-zinc-500">
           {t("saleOrPurchaseRef")}
-          <select value={draft.reference} onChange={(event) => setDraft({ ...draft, reference: event.target.value })} className={drawerFieldClass}>
+          <select value={draft.reference} onChange={(event) => set({ draft: { ...draft, reference: event.target.value } })} className={drawerFieldClass}>
             <option value="">{t("all")}</option>
             {referenceOptions.map((reference) => (
               <option key={reference} value={reference}>
@@ -840,7 +844,7 @@ function PaymentReport({ lines, people }: { lines: PaymentLine[]; people: Person
           {t("paymentReference")}
           <input
             value={draft.paymentReference}
-            onChange={(event) => setDraft({ ...draft, paymentReference: event.target.value })}
+            onChange={(event) => set({ draft: { ...draft, paymentReference: event.target.value } })}
             className={drawerFieldClass}
           />
         </label>
@@ -912,8 +916,7 @@ function PaymentReport({ lines, people }: { lines: PaymentLine[]; people: Person
             <ToolbarButton
               tone="blue"
               onClick={() => {
-                setDraft(applied);
-                setFilterOpen(true);
+                set({ draft: applied, filterOpen: true });
               }}
             >
               <FilterIcon /> {t("filter")}

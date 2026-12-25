@@ -1448,27 +1448,27 @@ export type StoreOrderRow = {
 const json = { "Content-Type": "application/json" };
 
 export function getStoreCategories() {
-  return request<{ categories: StoreCategory[]; virtual: string[] }>("/store/admin/categories");
+  return request<{ categories: StoreCategory[]; virtual: string[] }>("/product-options/categories");
 }
 
 export function createStoreCategory(body: { name: string; description?: string | null; published?: boolean }) {
-  return request<StoreCategory>("/store/admin/categories", { method: "POST", headers: json, body: JSON.stringify(body) });
+  return request<StoreCategory>("/product-options/categories", { method: "POST", headers: json, body: JSON.stringify(body) });
 }
 
 export function deleteStoreCategory(id: string) {
-  return request<{ deleted: boolean }>(`/store/admin/categories/${id}`, { method: "DELETE" });
+  return request<{ deleted: boolean }>(`/product-options/categories/${id}`, { method: "DELETE" });
 }
 
 export function getStoreBrands() {
-  return request<{ brands: StoreBrand[]; virtual: string[] }>("/store/admin/brands");
+  return request<{ brands: StoreBrand[]; virtual: string[] }>("/product-options/brands");
 }
 
 export function createStoreBrand(body: { name: string; description?: string | null; published?: boolean }) {
-  return request<StoreBrand>("/store/admin/brands", { method: "POST", headers: json, body: JSON.stringify(body) });
+  return request<StoreBrand>("/product-options/brands", { method: "POST", headers: json, body: JSON.stringify(body) });
 }
 
 export function deleteStoreBrand(id: string) {
-  return request<{ deleted: boolean }>(`/store/admin/brands/${id}`, { method: "DELETE" });
+  return request<{ deleted: boolean }>(`/product-options/brands/${id}`, { method: "DELETE" });
 }
 
 export function getStoreCollections() {
