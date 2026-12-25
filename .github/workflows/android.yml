@@ -49,7 +49,7 @@ jobs:
           apk=android/app/build/outputs/apk/release/app-release.apk
           aapt2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
           "$aapt2" dump badging "$apk" | tee badging.txt | grep -E "^(package|sdkVersion|minSdkVersion|targetSdkVersion|uses-permission)"
-          grep -q "package: name='com.fortixtech.zemenstock'" badging.txt
+          grep -q "package: name='com.zemenstocks.app'" badging.txt
           target=$(sed -n "s/^targetSdkVersion:'\([0-9]*\)'/\1/p" badging.txt)
           if [ "$target" -lt 36 ]; then echo "::error::Google Play needs target SDK 36, this is $target"; exit 1; fi
           for bad in RECORD_AUDIO SYSTEM_ALERT_WINDOW READ_EXTERNAL_STORAGE WRITE_EXTERNAL_STORAGE FOREGROUND_SERVICE_MEDIA_PLAYBACK; do

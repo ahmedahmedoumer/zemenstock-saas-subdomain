@@ -3,7 +3,7 @@
 set -uo pipefail
 apk=$1
 out=$2
-app=com.fortixtech.zemenstock
+app=com.zemenstocks.app
 mkdir -p "$out"
 
 adb install -r "$apk" || exit 1
@@ -15,7 +15,7 @@ for _ in $(seq 1 20); do
   sleep 3
   adb shell uiautomator dump /sdcard/screen.xml >/dev/null 2>&1
   adb shell cat /sdcard/screen.xml > "$out/screen.xml" 2>/dev/null
-  if grep -qE 'package="com.fortixtech.zemenstock"' "$out/screen.xml" && grep -qE 'text="[^"]+"' "$out/screen.xml"; then
+  if grep -qE 'package="com.zemenstocks.app"' "$out/screen.xml" && grep -qE 'text="[^"]+"' "$out/screen.xml"; then
     seen=yes
     break
   fi
