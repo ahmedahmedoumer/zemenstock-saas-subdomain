@@ -30,12 +30,17 @@ function packagerHost() {
   return Platform.OS === "android" ? "10.0.2.2" : "localhost";
 }
 
-function configuredUrl(name: "EXPO_PUBLIC_API_URL" | "EXPO_PUBLIC_AUTH_URL") {
-  const value = process.env[name]?.trim().replace(/\/$/, "") ?? "";
-  return value || null;
+// Written out in full: a release build only receives the values that the code reads by their own name.
+const configured = {
+  EXPO_PUBLIC_API_URL: process.env.EXPO_PUBLIC_API_URL,
+  EXPO_PUBLIC_AUTH_URL: process.env.EXPO_PUBLIC_AUTH_URL,
+};
+
+function configuredUrl(name: keyof typeof configured) {
+  return configured[name]?.trim().replace(/\/$/, "") || null;
 }
 
-function productionUrl(name: "EXPO_PUBLIC_API_URL" | "EXPO_PUBLIC_AUTH_URL") {
+function productionUrl(name: keyof typeof configured) {
   const value = configuredUrl(name);
   if (!value) {
     throw new Error(`${name} is required in a production build.`);
