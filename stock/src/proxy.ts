@@ -3,7 +3,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { isStorefrontPage, storefrontEnabled } from "@/lib/storefront";
 import { apexOrigin, mangledLocalHost, slugFromHost, stockOrigin, stockRootDomain } from "@/lib/tenant";
 
-const apexPages = new Set(["/", "/register", "/admin"]);
+/** Belong to the main site whichever stock address they are opened on. */
+const mainSiteOnly = new Set(["/register", "/admin", "/privacy", "/delete-account"]);
+const apexPages = new Set(["/", ...mainSiteOnly]);
 
 function continueWithPath(request: NextRequest, slug: string | null) {
   const headers = new Headers(request.headers);
@@ -48,8 +50,8 @@ export function proxy(request: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  if (pathname === "/register" || pathname === "/admin") {
-    const sent = sendToApex(pathname === "/admin" ? "/admin" : "/register");
+  if (mainSiteOnly.has(pathname)) {
+    const sent = sendToApex(pathname);
     if (sent) return sent;
   }
 

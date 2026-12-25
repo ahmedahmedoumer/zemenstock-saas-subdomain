@@ -1,0 +1,64 @@
+name: Android
+
+# Checks that the phone app still builds as a release after its packages or its settings change, and leaves an
+# APK to try on a phone. The build for Google Play is made and signed by EAS, see STORES.md.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "mobile/package.json"
+      - "mobile/package-lock.json"
+      - "mobile/app.json"
+      - ".github/workflows/android.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: mobile
+    env:
+      EXPO_NO_TELEMETRY: "1"
+      EXPO_PUBLIC_API_URL: ${{ vars.ZEMENSTOCK_API_URL || 'https://api.zemenstocks.com' }}
+      EXPO_PUBLIC_AUTH_URL: ${{ vars.ZEMENSTOCK_URL || 'https://zemenstocks.com' }}
+      EXPO_PUBLIC_STOREFRONT_ENABLED: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: npm ci
+      - run: npx expo prebuild --platform android --no-install
+      - name: Build
+        working-directory: mobile/android
+        run: ./gradlew :app:assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a
+      - name: Check what Google Play looks at
+        run: |
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          aapt2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          "$aapt2" dump badging "$apk" | tee badging.txt | grep -E "^(package|sdkVersion|minSdkVersion|targetSdkVersion|uses-permission)"
+          grep -q "package: name='com.zemenstocks.app'" badging.txt
+          target=$(sed -n "s/^targetSdkVersion:'\([0-9]*\)'/\1/p" badging.txt)
+          if [ "$target" -lt 36 ]; then echo "::error::Google Play needs target SDK 36, this is $target"; exit 1; fi
+          for bad in RECORD_AUDIO SYSTEM_ALERT_WINDOW READ_EXTERNAL_STORAGE WRITE_EXTERNAL_STORAGE FOREGROUND_SERVICE_MEDIA_PLAYBACK; do
+            if grep -q "android.permission.$bad'" badging.txt; then echo "::error::The app asks for $bad"; exit 1; fi
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zemenstock-android-test
+          if-no-files-found: error
+          path: mobile/android/app/build/outputs/apk/release/app-release.apk

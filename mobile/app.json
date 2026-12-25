@@ -8,9 +8,11 @@
     "scheme": "zemenstock",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.zemenstocks.app"
     },
     "android": {
+      "package": "com.zemenstocks.app",
       "adaptiveIcon": {
         "backgroundColor": "#0B3D91",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -18,7 +20,16 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "allowBackup": false
+      "allowBackup": false,
+      "permissions": [
+        "android.permission.CAMERA"
+      ],
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ]
     },
     "web": {
       "bundler": "metro",
@@ -27,6 +38,7 @@
     },
     "plugins": [
       "expo-router",
+      "expo-asset",
       [
         "expo-splash-screen",
         {
@@ -49,15 +61,24 @@
         "expo-camera",
         {
           "cameraPermission": "Allow $(PRODUCT_NAME) to use the camera to scan product barcodes.",
+          "microphonePermission": false,
           "recordAudioAndroid": false
         }
       ],
-      "expo-audio",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "enableBackgroundPlayback": false
+        }
+      ],
       "expo-sqlite",
       "expo-background-task"
     ],
     "experiments": {
       "typedRoutes": true
-    }
+    },
+    "description": "Stock, sales and purchases for shops and warehouses. Works without internet."
   }
 }

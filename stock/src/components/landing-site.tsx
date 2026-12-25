@@ -152,7 +152,13 @@ export function LandingSite() {
         <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-5 py-8 text-sm text-muted-foreground">
           <span className="font-semibold text-foreground">Zemen Stock</span>
           <span>{t("landFooter")}</span>
-          <a href="/admin" className="ml-auto transition-colors hover:text-[var(--theme)]">
+          <a href="/privacy" className="ml-auto transition-colors hover:text-[var(--theme)]">
+            {t("privacyPolicy")}
+          </a>
+          <a href="/delete-account" className="transition-colors hover:text-[var(--theme)]">
+            {t("deleteAccount")}
+          </a>
+          <a href="/admin" className="transition-colors hover:text-[var(--theme)]">
             {t("landAdmin")}
           </a>
         </div>

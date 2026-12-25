@@ -1,20 +1,8 @@
 import { NextResponse } from "next/server";
 import { auth, pool } from "@/lib/auth";
-import { requestOriginAllowed } from "@/lib/origin";
+import { appHeaders } from "@/lib/origin";
 
-function headers(request: Request): Record<string, string> {
-  const origin = request.headers.get("origin");
-  const base = { "Cache-Control": "private, no-store" };
-  if (!origin) return base;
-  if (process.env.NODE_ENV === "production" && !requestOriginAllowed(origin)) return base;
-  return {
-    ...base,
-    "Access-Control-Allow-Origin": origin,
-    "Access-Control-Allow-Headers": "authorization, content-type",
-    "Access-Control-Allow-Methods": "GET, OPTIONS",
-    Vary: "Origin",
-  };
-}
+const headers = (request: Request) => appHeaders(request, "GET, OPTIONS");
 
 export function OPTIONS(request: Request) {
   return new NextResponse(null, { status: 204, headers: headers(request) });

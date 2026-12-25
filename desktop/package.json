@@ -15,13 +15,15 @@
     "start": "electron .",
     "test": "node --test test/*.test.js",
     "pack": "electron-builder --win --x64 --dir",
-    "dist": "electron-builder --win --x64"
+    "dist": "electron-builder --win --x64",
+    "dist:store": "node store/build.js"
   },
   "build": {
     "appId": "com.zemenstock.desktop",
     "productName": "Zemen Stock",
     "directories": {
-      "output": "release"
+      "output": "release",
+      "buildResources": "resources"
     },
     "files": [
       "main.js",
@@ -30,7 +32,8 @@
       "app/**/*",
       "assets/**/*",
       "!node_modules/better-sqlite3-multiple-ciphers/{deps,src}/**",
-      "!node_modules/better-sqlite3-multiple-ciphers/prebuilds/{darwin,linux,win32-arm64}*"
+      "!node_modules/better-sqlite3-multiple-ciphers/prebuilds/{darwin,linux,win32-arm64}*",
+      "!store/**"
     ],
     "win": {
       "target": [
@@ -51,6 +54,22 @@
     },
     "portable": {
       "artifactName": "ZemenStock-Portable-${version}.exe"
+    },
+    "appx": {
+      "applicationId": "ZemenStock",
+      "displayName": "Zemen Stock",
+      "backgroundColor": "#0B3D91",
+      "languages": [
+        "en-US",
+        "am-ET"
+      ],
+      "minVersion": "10.0.17763.0",
+      "capabilities": [
+        "runFullTrust",
+        "webcam"
+      ],
+      "artifactName": "ZemenStock-Store-${version}.${ext}",
+      "maxVersionTested": "10.0.26100.0"
     },
     "asarUnpack": [
       "node_modules/better-sqlite3-multiple-ciphers/prebuilds/**"

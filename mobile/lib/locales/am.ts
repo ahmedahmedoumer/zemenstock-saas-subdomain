@@ -4,6 +4,15 @@
  */
 const screens: Record<string, string> = {
   // Shared
+  "Delete account": "መለያ ሰርዝ",
+  "Privacy policy": "የግላዊነት ፖሊሲ",
+  "{names} will be deleted with everything in it: products, sales, purchases, payments, people, photos and reports. Staff lose their access.": "{names} በውስጡ ካለው ሁሉ ጋር ይሰረዛል፦ እቃዎች፣ ሽያጮች፣ ግዢዎች፣ ክፍያዎች፣ ሰዎች፣ ፎቶዎች እና ሪፖርቶች። ሰራተኞችም መግባት አይችሉም።",
+  "You will be removed from {names}. The owner keeps the sales and other records you made.": "ከ{names} ይወጣሉ። እርስዎ የመዘገቧቸው ሽያጮች እና ሌሎች መዝገቦች ለባለቤቱ ይቆያሉ።",
+  "Your login {email} is closed for good. This cannot be undone. Export the reports you want to keep first.": "መግቢያዎ {email} ለዘለቄታው ይዘጋል። ይህ ሊመለስ አይችልም። ሊያስቀምጧቸው የሚፈልጓቸውን ሪፖርቶች መጀመሪያ ያውርዱ።",
+  "Type {name} to confirm": "ለማረጋገጥ {name} ብለው ይጻፉ",
+  "Your password": "የይለፍ ቃልዎ",
+  "Keep my account": "መለያዬን አቆይ",
+  "Delete my account": "መለያዬን ሰርዝ",
   All: "ሁሉም",
   Add: "ጨምር",
   Cancel: "ተው",
@@ -759,6 +768,14 @@ const screens: Record<string, string> = {
 };
 
 const messages: Record<string, string> = {
+  "Sign in again to delete your account": "መለያዎን ለመሰረዝ እንደገና ይግቡ።",
+  "Could not reach your account. Try again in a moment": "መለያዎን ማግኘት አልተቻለም። ከጥቂት ጊዜ በኋላ እንደገና ይሞክሩ።",
+  "That password is not right": "የይለፍ ቃሉ ትክክል አይደለም።",
+  "Enter your password": "የይለፍ ቃልዎን ያስገቡ።",
+  "Too many wrong passwords. Try again in 10 minutes": "የተሳሳተ የይለፍ ቃል ብዙ ጊዜ ገብቷል። ከ10 ደቂቃ በኋላ እንደገና ይሞክሩ።",
+  "The list of stocks has changed. Check it and try again": "የክምችቶቹ ዝርዝር ተቀይሯል። አይተው እንደገና ይሞክሩ።",
+  "This account does not exist": "ይህ መለያ የለም።",
+  "This account runs Zemen Stock itself and cannot be deleted here": "ይህ መለያ ዘመን ስቶክን ራሱን የሚያስተዳድር ስለሆነ እዚህ መሰረዝ አይቻልም።",
   // Connection and sign-in
   "Cannot reach the server. Check the internet connection and try again.": "ሰርቨሩን ማግኘት አልተቻለም። የኢንተርኔት ግንኙነትዎን ያረጋግጡ እና እንደገና ይሞክሩ።",
   "The server sent an answer the app could not read. Try again.": "መተግበሪያው የሰርቨሩን መልስ ማንበብ አልቻለም። እንደገና ይሞክሩ።",

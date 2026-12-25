@@ -64,10 +64,10 @@ export function Button({
   label: string;
   onPress: () => void;
   disabled?: boolean;
-  tone?: "brand" | "plain";
+  tone?: "brand" | "plain" | "danger";
 }) {
-  const surface = tone === "brand" ? "bg-brand" : "border border-line bg-card";
-  const ink = tone === "brand" ? "text-white" : "text-ink";
+  const surface = { brand: "bg-brand", plain: "border border-line bg-card", danger: "bg-bad" }[tone];
+  const ink = tone === "plain" ? "text-ink" : "text-white";
   return (
     <Pressable
       disabled={disabled}

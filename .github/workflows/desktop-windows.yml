@@ -81,6 +81,51 @@ jobs:
             desktop/release/*.blockmap
             desktop/release/latest.yml
             desktop/release/installed.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zemenstock-screens
+          if-no-files-found: error
+          path: desktop/app
+
+  # The package for the Microsoft Store. It is a job of its own, so a problem here never holds back the installer.
+  store:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: zemenstock-screens
+          path: desktop/app
+      - run: npm run dist:store
+        env:
+          # From Partner Center, "Product identity". Without them the package is only good for this test.
+          MS_STORE_IDENTITY_NAME: ${{ vars.MS_STORE_IDENTITY_NAME }}
+          MS_STORE_PUBLISHER: ${{ vars.MS_STORE_PUBLISHER }}
+          MS_STORE_PUBLISHER_NAME: ${{ vars.MS_STORE_PUBLISHER_NAME }}
+          API_URL: ${{ vars.ZEMENSTOCK_API_URL || 'https://api.zemenstocks.com' }}
+          WEB_URL: ${{ vars.ZEMENSTOCK_URL || 'https://zemenstocks.com' }}
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Install the package the way the Store does, and start it
+        shell: pwsh
+        timeout-minutes: 8
+        run: ./test/store.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zemenstock-microsoft-store
+          if-no-files-found: error
+          path: desktop/release/*.appx
 
   # Only what is live gets offered to customers. Installed apps read latest.yml, so it goes last.
   publish:
