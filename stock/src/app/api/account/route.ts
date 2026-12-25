@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { demoSettings, ensureDemoStock } from "@/lib/demo-stock";
 import { internalApiToken } from "@/lib/internal-token";
 import { appHeaders } from "@/lib/origin";
 import { backendBaseUrl } from "@/lib/production";
@@ -57,5 +58,8 @@ export async function DELETE(request: Request) {
     return answer(request, { message: "That password is not right." }, 403);
   }
   passwordTries.clear(session.user.id);
-  return askApi(request, session.user.id, "DELETE", { stocks });
+  const closed = await askApi(request, session.user.id, "DELETE", { stocks });
+  // Anyone may try this with the demo login, so a fresh demo shop takes the place of the deleted one.
+  if (closed.ok && session.user.email.toLowerCase() === demoSettings()?.email) void ensureDemoStock();
+  return closed;
 }

@@ -22,8 +22,10 @@ link to the website, so the website has to be live with the new pages first.
       receives it".
 - [ ] **Release the website and the API**, then open both pages without signing in:
       <https://zemenstocks.com/privacy> and <https://zemenstocks.com/delete-account>.
-- [ ] **Make a stock for the reviewers**, for example "Zemen Demo", with a few products and sales, a password nobody
-      else uses, and a package that does not run out. Both stores sign in with it, and refuse an app they cannot open.
+- [ ] **Check the demo shop for the reviewers.** The website makes it by itself when it starts:
+      <https://demo.zemenstocks.com>, `demo@gmail.com`, `demo1234`, with three products, a purchase and a sale, on a free
+      package that never ends. Both stores sign in with it, and refuse an app they cannot open. `DEMO_EMAIL`, `DEMO_PASSWORD` and `DEMO_STOCK=false` in
+      `/var/www/zemenstocks/stock/.env` change the login before it is made, or stop it.
 
 ## 2. Google Play
 
