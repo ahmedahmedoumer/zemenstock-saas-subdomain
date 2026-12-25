@@ -8,6 +8,7 @@ import { Pool } from "pg";
 import { requestOriginAllowed } from "@/lib/origin";
 import { stripEnvQuotes } from "@/lib/production";
 import { stockRootDomain } from "@/lib/tenant";
+import { visitorAddress, visitorLimit } from "@/lib/visitor-limit";
 
 const connectionString =
   process.env.DATABASE_URL ??
@@ -71,7 +72,9 @@ export const auth = betterAuth({
     },
   },
   trustedOrigins: (request) => trustedAuthOrigins(request),
+  rateLimit: visitorLimit,
   advanced: {
+    ipAddress: visitorAddress,
     useSecureCookies: process.env.NODE_ENV === "production",
     defaultCookieAttributes: {
       sameSite: "lax",
