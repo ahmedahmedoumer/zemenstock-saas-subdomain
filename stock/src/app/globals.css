@@ -6,6 +6,7 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
+  --side-width: 9rem;
   --theme: #7c5cfc;
   --sidebar-bg: #ffffff;
   --sidebar-text: #4a4a4a;

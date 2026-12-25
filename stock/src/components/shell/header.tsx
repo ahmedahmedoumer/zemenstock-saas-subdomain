@@ -19,7 +19,7 @@ export const Header = memo(function Header({ showPos }: { showPos: boolean }) {
   return (
     <header className="z-40 flex h-16 shrink-0 items-center justify-between gap-3 border-b border-border bg-card pr-4 md:h-20 md:pr-6">
       <div className="flex min-w-0 items-center">
-        <BrandLogo className="h-12 w-20 px-2 md:h-[3.75rem] md:w-[7.5rem] md:px-3" />
+        <BrandLogo className="h-12 w-20 px-2 md:h-[3.75rem] md:w-[var(--side-width)] md:px-3" />
         <button
           type="button"
           aria-label={sidebarOpen ? t("hideSidebar") : t("showSidebar")}

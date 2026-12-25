@@ -50,11 +50,11 @@ export const Sidebar = memo(function Sidebar({ items }: { items: NavItem[] }) {
   return (
     <div ref={root} onPointerEnter={stay} onPointerLeave={leave} className="relative z-30 hidden h-full shrink-0 md:block">
       <aside
-        className={`side-tabs h-full overflow-x-hidden overflow-y-auto overscroll-contain border-border transition-[width] duration-200 ease-out ${open ? "w-[7.5rem] border-r" : "w-0"}`}
+        className={`side-tabs h-full overflow-x-hidden overflow-y-auto overscroll-contain border-border transition-[width] duration-200 ease-out ${open ? "w-[var(--side-width)] border-r" : "w-0"}`}
         inert={!open}
       >
         <nav>
-          <ul className="w-[7.5rem]">
+          <ul className="w-[var(--side-width)]">
             {items.map((item) => (
               <SidebarTab key={item.href} item={item} active={item.href === activeHref} />
             ))}

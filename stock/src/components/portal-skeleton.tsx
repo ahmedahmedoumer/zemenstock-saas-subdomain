@@ -4,7 +4,7 @@ export function PortalSkeleton() {
     <div className="flex h-dvh flex-col bg-background" aria-busy="true" suppressHydrationWarning>
       <div className="h-16 shrink-0 border-b border-border bg-card md:h-20" />
       <div className="flex min-h-0 flex-1">
-        <div className="hidden w-[7.5rem] shrink-0 flex-col border-r border-border bg-card md:flex">
+        <div className="hidden w-[var(--side-width)] shrink-0 flex-col border-r border-border bg-card md:flex">
           {Array.from({ length: 8 }, (_, index) => (
             <div key={index} className="flex flex-1 flex-col items-center justify-center gap-2 border-b border-border">
               <div className="skeleton size-7" />
