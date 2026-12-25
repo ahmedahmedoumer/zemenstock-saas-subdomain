@@ -4,5 +4,8 @@ export async function register() {
     assertStockProductionConfig();
     const { ensureAdmin } = await import("./lib/auth");
     await ensureAdmin();
+    // Not waited for: filling it needs the API, which may still be starting.
+    const { ensureDemoStock } = await import("./lib/demo-stock");
+    void ensureDemoStock();
   }
 }
