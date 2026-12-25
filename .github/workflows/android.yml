@@ -1,15 +1,12 @@
 name: Android
 
-# Checks that the phone app still builds as a release after its packages or its settings change, and leaves an
+# Checks that the phone app still builds as a release after a change, and leaves an
 # APK to try on a phone. Then it opens that APK on an emulator, since one that builds can still close at the start. The build for Google Play is made and signed by EAS, see STORES.md.
 on:
   workflow_dispatch:
   push:
     paths:
-      - "mobile/package.json"
-      - "mobile/package-lock.json"
-      - "mobile/app.json"
-      - "mobile/test/android/**"
+      - "mobile/**"
       - ".github/workflows/android.yml"
 
 permissions:
