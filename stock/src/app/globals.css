@@ -236,6 +236,57 @@ main::-webkit-scrollbar-thumb:hover {
     line-height: 18px;
     text-align: center;
   }
+  /* Eight tabs fill the height under the 5rem header. A very low window shows fewer instead of crushing them. */
+  .side-tabs {
+    background: var(--sidebar-bg);
+    color: var(--sidebar-text);
+    scroll-snap-type: y proximity;
+    scrollbar-width: thin;
+  }
+  .side-tab {
+    position: relative;
+    display: flex;
+    width: 100%;
+    height: max(3.5rem, calc((100dvh - 5rem) / 8));
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: clamp(0.25rem, 1.2dvh, 0.75rem);
+    padding: 0 0.25rem;
+    border-bottom: 1px solid var(--border);
+    font-size: 0.8125rem;
+    text-align: center;
+    cursor: pointer;
+    transition: background-color 0.15s, color 0.15s;
+  }
+  .side-tab:hover,
+  .side-tab:focus-visible,
+  .side-tab.is-open {
+    background: color-mix(in srgb, var(--theme) 7%, transparent);
+    color: var(--theme);
+  }
+  .side-tab:focus-visible {
+    outline: 2px solid var(--theme);
+    outline-offset: -2px;
+  }
+  .side-tab.is-active {
+    background: color-mix(in srgb, var(--theme) 10%, transparent);
+    color: var(--theme);
+    font-weight: 600;
+  }
+  .side-tab.is-active::after {
+    content: "";
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    border-style: solid;
+    border-width: 0 0 1.75rem 1.75rem;
+    border-color: transparent transparent var(--theme) transparent;
+  }
+  .side-icon {
+    font-size: clamp(1.25rem, 3.4dvh, 2rem);
+    line-height: 1;
+  }
   .tab-icon {
     display: block;
     width: 22px;

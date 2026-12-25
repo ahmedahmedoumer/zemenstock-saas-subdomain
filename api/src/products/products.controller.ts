@@ -36,6 +36,12 @@ export class ProductsController {
     return this.productsService.findAll(query);
   }
 
+  /** Must stay above ':id'. */
+  @Get('low-stock')
+  lowStock() {
+    return this.productsService.lowStock();
+  }
+
   @Get('export')
   @RequiresPermission('products', { action: 'open' })
   async exportCsv(@Res() response: Response) {

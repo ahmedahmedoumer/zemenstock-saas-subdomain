@@ -174,6 +174,21 @@ export type ProductsListParams = {
   brand?: string;
 };
 
+export type LowStock = {
+  id: string;
+  name: string;
+  /** Null when the alert is on the product as a whole. */
+  warehouseId: string | null;
+  warehouseName: string | null;
+  qty: number;
+  alert: number;
+  updatedAt: string;
+};
+
+export function getLowStock() {
+  return request<LowStock[]>("/products/low-stock", { noStore: true });
+}
+
 export function getProducts() {
   return request<Product[]>("/products");
 }

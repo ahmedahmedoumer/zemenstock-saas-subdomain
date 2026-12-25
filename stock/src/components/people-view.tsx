@@ -47,16 +47,18 @@ export function PeopleView() {
   const { t } = useAppearance();
   const router = useRouter();
   const params = useSearchParams();
-  const groupsQuery = usePermissionGroups();
-  const groups = groupsQuery.data ?? [];
   const roleParam = params.get("role");
   const actionParam = params.get("action");
   const role = roleFromParams(roleParam);
   const can = (action: "create" | "edit" | "delete") => mayManagePeople(access, role, action);
   const peopleQuery = usePeople(role);
-  const warehousesQuery = useWarehouses();
-  const banksQuery = useBanks();
+  // Roles and warehouses belong to staff, and bank accounts to the payments of the others.
+  const staff = role === "user";
+  const groupsQuery = usePermissionGroups(staff);
+  const warehousesQuery = useWarehouses(staff);
+  const banksQuery = useBanks(!staff);
   const refresh = useInvalidate(queryKeys.people(role));
+  const groups = groupsQuery.data ?? [];
   const people = peopleQuery.data ?? [];
   const warehouses = warehousesQuery.data ?? [];
   const banks = banksQuery.data ?? [];

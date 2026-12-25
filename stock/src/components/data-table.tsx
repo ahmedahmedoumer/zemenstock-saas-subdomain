@@ -334,8 +334,8 @@ const tones = {
   blue: "border-[#6ea8fe] text-[#3b82f6] hover:bg-[color-mix(in_srgb,var(--blue)_8%,var(--card))]",
   green: "border-[#69d391] text-[#22a35a] hover:bg-[color-mix(in_srgb,var(--green)_8%,var(--card))]",
   red: "border-[#f3a3a3] text-[#ef5350] hover:bg-[color-mix(in_srgb,var(--red)_8%,var(--card))]",
-  blueSolid: "border-[#3b82f6] bg-[#3b82f6] text-white hover:bg-[#3474db]",
-  purpleSolid: "border-[var(--theme)] bg-[var(--theme)] text-white hover:bg-[color-mix(in_srgb,var(--theme)_85%,black)]",
+  blueSolid: "border-[#3b82f6] bg-[#3b82f6] dark:bg-[#3b82f6] text-white hover:bg-[#3474db]",
+  purpleSolid: "border-[var(--theme)] bg-[var(--theme)] dark:bg-[var(--theme)] text-white hover:bg-[color-mix(in_srgb,var(--theme)_85%,black)]",
 };
 
 export function ToolbarButton({

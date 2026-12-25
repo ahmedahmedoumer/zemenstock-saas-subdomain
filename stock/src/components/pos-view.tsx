@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useAccess } from "@/lib/access";
+import { cachedWarehouses, cachedBanks, cachedCompanySettings } from "@/lib/queries";
 import { useAppearance } from "@/lib/appearance";
 import {
   Bank,
@@ -10,12 +11,9 @@ import {
   Product,
   Warehouse,
   createSale,
-  getBanks,
-  getCompanySettings,
-  getPeople,
+      getPeople,
   getProducts,
-  getWarehouses,
-  imageSrc,
+    imageSrc,
   money,
   productImages,
 } from "@/lib/api";
@@ -82,7 +80,7 @@ export function PosView() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([getProducts(), getPeople("customer"), getWarehouses(), getBanks(), getCompanySettings().catch(() => null)])
+    Promise.all([getProducts(), getPeople("customer"), cachedWarehouses(), cachedBanks(), cachedCompanySettings().catch(() => null)])
       .then(([productRows, people, allWarehouses, bankRows, settings]) => {
         if (!active) return;
         const warehouseRows = allWarehouses.filter((warehouse) => access.allowsWarehouse(warehouse.id));

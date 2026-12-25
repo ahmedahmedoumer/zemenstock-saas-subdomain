@@ -2,40 +2,22 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Component, useState, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import { AppAlerts } from "@/components/app-alerts";
-import { NavigationProgress, NotificationsMenu, ProfileMenu } from "@/components/renderer";
-import { Button } from "@/components/ui/button";
+import { NavigationProgress } from "@/components/shell/navigation-progress";
+import { NotificationsMenu } from "@/components/shell/notifications-menu";
+import { PageBoundary } from "@/components/shell/page-boundary";
+import { ProfileMenu } from "@/components/shell/profile-menu";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { PageGuard, useAccess } from "@/lib/access";
 import { ResponsiveTables } from "@/components/responsive-tables";
-import { useAppearance } from "@/lib/appearance";
-import { pushAlert } from "@/lib/alerts";
+import { StockTexts, useAppearance } from "@/lib/appearance";
 import { navLabel } from "@/lib/i18n";
 import { isNavActive, mobileTabs, primaryNav, visiblePrimaryNav, type NavItem } from "@/lib/navigation";
 import { isTelegramTabRoot, telegramHref, toAppPath } from "@/lib/telegram";
 import { useTelegramWebApp } from "@/lib/telegram-router";
-
-type BoundaryProps = { children: ReactNode; fallback: ReactNode };
-type BoundaryState = { error: Error | null };
-
-class ContentBoundary extends Component<BoundaryProps, BoundaryState> {
-  state: BoundaryState = { error: null };
-
-  static getDerivedStateFromError(error: Error): BoundaryState {
-    return { error };
-  }
-
-  componentDidCatch(error: Error) {
-    pushAlert("error", error.message || "Something went wrong");
-  }
-
-  render() {
-    if (this.state.error) return this.props.fallback;
-    return this.props.children;
-  }
-}
+import { useShell } from "@/stores/shell";
 
 export function TelegramRuntime() {
   useTelegramWebApp(usePathname());
@@ -56,7 +38,6 @@ export function TelegramShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const { language, setLanguage, strings, t } = useAppearance();
   const access = useAccess();
-  const [attempt, setAttempt] = useState(0);
   const appPath = toAppPath(pathname);
   const current = primaryNav.find((item) => isNavActive(item.href, appPath));
   const title = current ? navLabel(language, current.href, current.label, strings) : "Zemen Stock";
@@ -64,6 +45,7 @@ export function TelegramShell({ children }: { children: ReactNode }) {
 
   return (
     <TelegramFrame>
+      <StockTexts />
       <NavigationProgress />
       <AppAlerts />
       <header className="z-40 flex h-14 shrink-0 items-center gap-1 border-b border-[#eef0f6] bg-white px-2">
@@ -89,7 +71,7 @@ export function TelegramShell({ children }: { children: ReactNode }) {
             {t("pos")}
           </Link>
         ) : null}
-        <NotificationsMenu title={t("notifications")} empty={t("noNotifications")} />
+        <NotificationsMenu />
         <button
           type="button"
           aria-label={t("language")}
@@ -103,20 +85,7 @@ export function TelegramShell({ children }: { children: ReactNode }) {
       <main className="page-frame min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3">
         <PageGuard>
           <ResponsiveTables>
-          <ContentBoundary
-            key={`${pathname}:${attempt}`}
-            fallback={
-              <div className="rounded-lg border border-[#f3c1c1] bg-white p-6 text-zinc-700">
-                <p className="font-medium">{t("somethingWrong")}</p>
-                <p className="mt-1 text-sm text-zinc-500">{t("pageError")}</p>
-                <Button type="button" variant="brand" className="mt-4" onClick={() => setAttempt((value) => value + 1)}>
-                  {t("retry")}
-                </Button>
-              </div>
-            }
-          >
-            {children}
-          </ContentBoundary>
+            <PageBoundary key={pathname}>{children}</PageBoundary>
           </ResponsiveTables>
         </PageGuard>
       </main>
@@ -135,7 +104,8 @@ function parentPath(appPath: string) {
 function TelegramTabs({ pathname }: { pathname: string }) {
   const access = useAccess();
   const { language, strings, t } = useAppearance();
-  const [moreOpen, setMoreOpen] = useState(false);
+  const moreOpen = useShell((state) => state.popover === "more");
+  const setPopover = useShell((state) => state.setPopover);
   const visibleNav = visiblePrimaryNav().filter((item) => access.canOpenAny(item.modules));
   const visibleTabs = mobileTabs.filter((tab) => visibleNav.some((item) => item.href === tab.href));
   const moreItems = visibleNav.filter((item) => !mobileTabs.some((tab) => tab.href === item.href));
@@ -147,7 +117,7 @@ function TelegramTabs({ pathname }: { pathname: string }) {
       <nav aria-label="Primary" className="shrink-0 border-t border-[#e8e8e8] bg-white pb-[env(safe-area-inset-bottom)]">
         <div className="grid h-16" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
           {visibleTabs.map((item) => (
-            <TabLink key={item.href} item={item} pathname={pathname} language={language} strings={strings} onNavigate={() => setMoreOpen(false)} />
+            <TabLink key={item.href} item={item} pathname={pathname} language={language} strings={strings} onNavigate={() => setPopover(null)} />
           ))}
           {moreItems.length ? (
             <button
@@ -155,7 +125,7 @@ function TelegramTabs({ pathname }: { pathname: string }) {
               className="flex min-w-0 flex-col items-center justify-center gap-1 px-1 text-[13px] leading-none"
               style={{ color: moreActive ? "var(--theme)" : "var(--muted-foreground)" }}
               aria-expanded={moreOpen}
-              onClick={() => setMoreOpen(true)}
+              onClick={() => setPopover("more")}
             >
               <svg viewBox="0 0 24 24" className="h-[22px] w-[22px]" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
                 <circle cx="6" cy="12" r="1.4" fill="currentColor" />
@@ -167,7 +137,7 @@ function TelegramTabs({ pathname }: { pathname: string }) {
           ) : null}
         </div>
       </nav>
-      <Sheet open={moreOpen} onOpenChange={setMoreOpen}>
+      <Sheet open={moreOpen} onOpenChange={(next) => setPopover(next ? "more" : null)}>
         <SheetContent side="bottom" className="max-h-[78vh] rounded-t-2xl pb-[env(safe-area-inset-bottom)]">
           <SheetHeader>
             <SheetTitle>{t("more")}</SheetTitle>
@@ -181,7 +151,7 @@ function TelegramTabs({ pathname }: { pathname: string }) {
                     key={item.href}
                     href={telegramHref(item.href)}
                     aria-current={active ? "page" : undefined}
-                    onClick={() => setMoreOpen(false)}
+                    onClick={() => setPopover(null)}
                     className="flex min-h-12 items-center gap-3 rounded-xl px-3 py-3 text-[13px]"
                     style={{ color: active ? "var(--theme)" : "var(--foreground)", background: active ? "color-mix(in srgb, var(--theme) 16%, transparent)" : undefined }}
                   >

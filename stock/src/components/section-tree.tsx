@@ -72,10 +72,10 @@ export function SectionTree({
                           ? "border-l-[var(--theme)] bg-[color-mix(in_srgb,var(--theme)_16%,transparent)] font-medium text-[var(--theme)]"
                           : "border-l-transparent text-[#4a4a4a] hover:bg-[#fafafa] dark:text-zinc-200 dark:hover:bg-white/10"
                       }`
-                    : `flex items-center gap-2 rounded-lg px-3 py-2 text-[13px] transition-colors ${
+                    : `flex items-center gap-3 px-6 py-3 text-sm transition-colors ${
                         active
-                          ? "font-semibold text-[var(--theme)]"
-                          : "opacity-85 hover:bg-[color-mix(in_srgb,var(--theme)_7%,transparent)] hover:text-[var(--theme)] hover:opacity-100"
+                          ? "bg-[color-mix(in_srgb,var(--theme)_9%,transparent)] font-semibold text-[var(--theme)]"
+                          : "hover:bg-[color-mix(in_srgb,var(--theme)_7%,transparent)] hover:text-[var(--theme)]"
                       }`
                 }
               >
@@ -87,7 +87,7 @@ export function SectionTree({
                 className={
                   variant === "panel"
                     ? "px-4 pt-2 text-xs font-semibold uppercase tracking-wide text-zinc-400"
-                    : "px-3 pt-3 pb-1 text-xs font-semibold opacity-60"
+                    : "px-6 pt-3 pb-1 text-xs font-semibold opacity-60"
                 }
               >
                 {label}

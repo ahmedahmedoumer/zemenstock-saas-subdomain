@@ -14,14 +14,13 @@ import {
   deleteAdjustment,
   getAdjustment,
   getProducts,
-  getWarehouses,
-  nextAdjustmentReference,
+    nextAdjustmentReference,
   updateAdjustment,
 } from "@/lib/api";
 import { NotAuthorized, useAccess } from "@/lib/access";
 import { useAppearance } from "@/lib/appearance";
 import { downloadExcel, printTable } from "@/lib/export";
-import { errorText, queryKeys, useAdjustments, useInvalidate, useWarehouses } from "@/lib/queries";
+import { cachedWarehouses, errorText, queryKeys, useAdjustments, useInvalidate, useWarehouses } from "@/lib/queries";
 
 type DraftLine = {
   productId: string;
@@ -244,7 +243,7 @@ export function AdjustmentForm({ documentId }: { documentId?: string }) {
   const [owned, setOwned] = useState<StockAdjustment | null>(null);
 
   useEffect(() => {
-    Promise.all([getWarehouses(), getProducts(), documentId ? getAdjustment(documentId) : nextAdjustmentReference()])
+    Promise.all([cachedWarehouses(), getProducts(), documentId ? getAdjustment(documentId) : nextAdjustmentReference()])
       .then(([warehouseRows, productRows, extra]) => {
         setWarehouses(warehouseRows);
         setProducts(productRows);

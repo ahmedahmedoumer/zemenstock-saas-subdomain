@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { create } from "zustand";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -11,56 +11,36 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { useAppearance } from "@/lib/appearance";
-
-type ConfirmRequest = {
-  title: string;
-  description: string;
-  confirmLabel: string;
-  resolve: (confirmed: boolean) => void;
-};
+import { useT } from "@/lib/appearance";
 
 type ConfirmInput = {
   title?: string;
   confirmLabel?: string;
 };
 
-let ask: ((description: string, options?: ConfirmInput) => Promise<boolean>) | null = null;
+type ConfirmRequest = ConfirmInput & {
+  description: string;
+  resolve: (confirmed: boolean) => void;
+};
+
+/** The request stays after it closes, so the text does not vanish while the dialog fades. */
+const useConfirm = create<{ open: boolean; request: ConfirmRequest | null }>()(() => ({ open: false, request: null }));
 
 export function confirmAction(description: string, options?: ConfirmInput) {
-  if (!ask) return Promise.resolve(false);
-  return ask(description, options);
+  finish(false);
+  return new Promise<boolean>((resolve) => useConfirm.setState({ open: true, request: { ...options, description, resolve } }));
+}
+
+function finish(confirmed: boolean) {
+  const { open, request } = useConfirm.getState();
+  if (!open) return;
+  useConfirm.setState({ open: false });
+  request?.resolve(confirmed);
 }
 
 export function ConfirmHost() {
-  const { t } = useAppearance();
-  const [request, setRequest] = useState<ConfirmRequest | null>(null);
-  const [open, setOpen] = useState(false);
-  const settled = useRef(false);
-
-  useEffect(() => {
-    ask = (description, options) =>
-      new Promise((resolve) => {
-        settled.current = false;
-        setRequest({
-          title: options?.title ?? t("confirm"),
-          description,
-          confirmLabel: options?.confirmLabel ?? t("confirm"),
-          resolve,
-        });
-        setOpen(true);
-      });
-    return () => {
-      ask = null;
-    };
-  }, [t]);
-
-  function finish(confirmed: boolean) {
-    if (settled.current) return;
-    settled.current = true;
-    request?.resolve(confirmed);
-    setOpen(false);
-  }
+  const t = useT();
+  const { open, request } = useConfirm();
 
   return (
     <AlertDialog open={open} onOpenChange={(next) => { if (!next) finish(false); }}>

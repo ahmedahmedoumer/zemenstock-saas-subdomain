@@ -1,6 +1,8 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, useTransition } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { createContext, useContext, useEffect, useMemo } from "react";
+import { createStore, useStore, type StoreApi } from "zustand";
 import { builtinCatalogs } from "@/lib/builtin-catalog";
 import { CopyKey, Language, translate } from "@/lib/i18n";
 import { i18nService } from "@/lib/i18n-service";
@@ -23,13 +25,13 @@ type Appearance = {
   colorMode: ColorMode;
   setColorMode: (next: ColorMode) => void;
   resolvedTheme: "light" | "dark";
-  sidebarOpen: boolean;
-  setSidebarOpen: (next: boolean | ((value: boolean) => boolean)) => void;
   strings: Record<string, string>;
   t: (key: CopyKey | string) => string;
 };
 
-const AppearanceContext = createContext<Appearance | null>(null);
+type AppearanceStore = StoreApi<Appearance>;
+
+const AppearanceContext = createContext<AppearanceStore | null>(null);
 
 function systemDark() {
   return typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches;
@@ -48,6 +50,48 @@ function normalizeLanguage(value: string | null | undefined): Language {
   return code || "en";
 }
 
+function translator(language: Language, strings: Record<string, string>): Appearance["t"] {
+  return (key) => {
+    const translated =
+      strings[key] || catalogFor(language)[key] || catalogFor("en")[key] || translate(language, key as CopyKey, strings);
+    if (translated === key) return catalogFor("en")[key] ?? translate("en", key as CopyKey) ?? key;
+    return translated;
+  };
+}
+
+/** The language and its texts change together, so no page is drawn with half of each. */
+function speak(language: Language, strings = catalogFor(language)) {
+  return { language, strings, t: translator(language, strings) };
+}
+
+function createAppearance(startLanguage: Language): AppearanceStore {
+  return createStore<Appearance>()((set) => {
+    const change = (next: Language) => {
+      const code = normalizeLanguage(next);
+      localStorage.setItem(languageKey, code);
+      writeLanguageCookie(code);
+      set((state) => (state.language === code ? state : speak(code)));
+    };
+    return {
+      settings: defaultSystemSettings,
+      ...speak(startLanguage),
+      colorMode: "system",
+      resolvedTheme: "light",
+      setLanguage: (next) => {
+        localStorage.setItem(languageChosenKey, "1");
+        change(next);
+      },
+      offerLanguage: (next) => {
+        if (localStorage.getItem(languageChosenKey) !== "1") change(next);
+      },
+      setColorMode: (next) => {
+        localStorage.setItem(colorModeKey, next);
+        set({ colorMode: next });
+      },
+    };
+  });
+}
+
 export function AppearanceProvider({
   children,
   initialLanguage = "en",
@@ -56,49 +100,55 @@ export function AppearanceProvider({
   initialLanguage?: Language;
 }) {
   const startLanguage = normalizeLanguage(initialLanguage);
-  const [settings, setSettings] = useState<SystemSettings>(defaultSystemSettings);
-  const [language, setLanguageState] = useState<Language>(startLanguage);
-  const [colorMode, setColorModeState] = useState<ColorMode>("system");
-  const [resolvedTheme, setResolvedTheme] = useState<"light" | "dark">("light");
-  const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [strings, setStrings] = useState<Record<string, string>>(() => catalogFor(startLanguage));
-  const [, startTransition] = useTransition();
+  // A store for each page load, not one for the module: the server answers many people at once.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const store = useMemo(() => createAppearance(startLanguage), []);
 
   useEffect(() => {
-    const storedLanguage = normalizeLanguage(localStorage.getItem(languageKey) || startLanguage);
+    const storedLanguage = normalizeLanguage(localStorage.getItem(languageKey) || store.getState().language);
     // Before the stock had a language of its own, only a choice could have made it something else.
     if (storedLanguage !== "en") localStorage.setItem(languageChosenKey, "1");
     localStorage.setItem(languageKey, storedLanguage);
     writeLanguageCookie(storedLanguage);
-    if (storedLanguage !== language) setLanguageState(storedLanguage);
+    if (storedLanguage !== store.getState().language) store.setState(speak(storedLanguage));
 
     const storedMode = localStorage.getItem(colorModeKey);
-    if (storedMode === "light" || storedMode === "dark" || storedMode === "system") setColorModeState(storedMode);
+    if (storedMode === "light" || storedMode === "dark" || storedMode === "system") store.setState({ colorMode: storedMode });
 
-    function loadSettings() {
-      setSettings(readSystemSettings());
-    }
+    const loadSettings = () => store.setState({ settings: readSystemSettings() });
     loadSettings();
     window.addEventListener(settingsEvent, loadSettings);
     return () => window.removeEventListener(settingsEvent, loadSettings);
-    // Only run on mount — sync cookie/localStorage once.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [store]);
+
+  return (
+    <AppearanceContext.Provider value={store}>
+      <AppearanceEffects store={store} />
+      {children}
+    </AppearanceContext.Provider>
+  );
+}
+
+/** Puts the look on the document. It draws nothing, so a change here does not draw the page again. */
+function AppearanceEffects({ store }: { store: AppearanceStore }) {
+  const colorMode = useStore(store, (state) => state.colorMode);
+  const resolvedTheme = useStore(store, (state) => state.resolvedTheme);
+  const settings = useStore(store, (state) => state.settings);
+  const language = useStore(store, (state) => state.language);
 
   useEffect(() => {
     function apply() {
       const dark = colorMode === "dark" || (colorMode === "system" && systemDark());
-      setResolvedTheme(dark ? "dark" : "light");
+      store.setState({ resolvedTheme: dark ? "dark" : "light" });
       document.documentElement.classList.toggle("dark", dark);
       document.documentElement.dataset.theme = dark ? "dark" : "light";
     }
     apply();
     if (colorMode !== "system") return;
     const media = window.matchMedia("(prefers-color-scheme: dark)");
-    const onChange = () => apply();
-    media.addEventListener("change", onChange);
-    return () => media.removeEventListener("change", onChange);
-  }, [colorMode]);
+    media.addEventListener("change", apply);
+    return () => media.removeEventListener("change", apply);
+  }, [colorMode, store]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -117,78 +167,32 @@ export function AppearanceProvider({
     }
   }, [language, resolvedTheme, settings]);
 
+  return null;
+}
+
+/** The texts this stock has changed. Only a signed-in person may read them, so the portal draws this and the sign-in page does not. */
+export function StockTexts() {
+  const store = useContext(AppearanceContext);
+  const language = useAppearance((state) => state.language);
+  const { data } = useQuery({ queryKey: ["locales", "catalog", language], queryFn: () => i18nService.catalog(language), staleTime: 5 * 60_000 });
   useEffect(() => {
-    let cancelled = false;
-    const fallback = catalogFor(language);
-    setStrings(fallback);
-    startTransition(() => {
-      void i18nService
-        .catalog(language)
-        .then((catalog) => {
-          if (cancelled) return;
-          const remote = catalog?.strings && typeof catalog.strings === "object" ? catalog.strings : {};
-          setStrings({ ...fallback, ...remote });
-        })
-        .catch(() => {
-          if (!cancelled) setStrings(fallback);
-        });
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [language]);
-
-  const setLanguage = useCallback((next: Language) => {
-    const code = normalizeLanguage(next);
-    localStorage.setItem(languageKey, code);
-    localStorage.setItem(languageChosenKey, "1");
-    writeLanguageCookie(code);
-    setLanguageState(code);
-  }, []);
-
-  const offerLanguage = useCallback((next: Language) => {
-    if (localStorage.getItem(languageChosenKey) === "1") return;
-    const code = normalizeLanguage(next);
-    localStorage.setItem(languageKey, code);
-    writeLanguageCookie(code);
-    setLanguageState(code);
-  }, []);
-
-  const setColorMode = useCallback((next: ColorMode) => {
-    localStorage.setItem(colorModeKey, next);
-    setColorModeState(next);
-  }, []);
-
-  const value = useMemo<Appearance>(
-    () => ({
-      settings,
-      language,
-      setLanguage,
-      offerLanguage,
-      colorMode,
-      setColorMode,
-      resolvedTheme,
-      sidebarOpen,
-      setSidebarOpen,
-      strings,
-      t: (key) => {
-        const translated =
-          strings[key] ||
-          catalogFor(language)[key] ||
-          catalogFor("en")[key] ||
-          translate(language, key as CopyKey, strings);
-        if (translated === key) return catalogFor("en")[key] ?? translate("en", key as CopyKey) ?? key;
-        return translated;
-      },
-    }),
-    [colorMode, language, resolvedTheme, setColorMode, setLanguage, offerLanguage, settings, sidebarOpen, strings],
-  );
-
-  return <AppearanceContext.Provider value={value}>{children}</AppearanceContext.Provider>;
+    if (data) store?.setState(speak(language, { ...catalogFor(language), ...data.strings }));
+  }, [data, language, store]);
+  return null;
 }
 
-export function useAppearance() {
-  const value = useContext(AppearanceContext);
-  if (!value) throw new Error("useAppearance must be used inside AppearanceProvider");
-  return value;
+/** Everything about the look. Give a selector to be drawn again only when that part changes. */
+export function useAppearance(): Appearance;
+export function useAppearance<T>(selector: (state: Appearance) => T): T;
+export function useAppearance<T>(selector?: (state: Appearance) => T) {
+  const store = useContext(AppearanceContext);
+  if (!store) throw new Error("useAppearance must be used inside AppearanceProvider");
+  return useStore(store, selector ?? ((state) => state as T));
 }
+
+/** Only the texts. */
+export function useT() {
+  return useAppearance(readTexts);
+}
+
+const readTexts = (state: Appearance) => state.t;
